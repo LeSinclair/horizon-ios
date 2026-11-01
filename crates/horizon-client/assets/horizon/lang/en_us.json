@@ -213,5 +213,22 @@
   "horizon.multiplayer.not_signed_in": "This server is in online mode. Sign in with your Microsoft account in the Horizon launcher to join it.",
   "horizon.multiplayer.invalid_address": "Invalid server address: %s",
   "horizon.multiplayer.connected_friend_direct": "Connected straight to your friend...",
-  "horizon.multiplayer.connected_friend_relay": "Connected to your friend through the relay..."
+  "horizon.multiplayer.connected_friend_relay": "Connected to your friend through the relay...",
+  "horizon.options.touch_controls": "Touch Controls",
+  "horizon.options.touch_controls.auto": "Auto",
+  "horizon.options.touch_scheme": "Control Scheme",
+  "horizon.options.touch_scheme.joystick": "Joystick & Tap",
+  "horizon.options.touch_scheme.crosshair": "Joystick & Crosshair",
+  "horizon.options.touch_scheme.dpad": "Classic D-Pad",
+  "horizon.options.touch_joystick": "Joystick",
+  "horizon.options.touch_joystick.fixed": "Fixed",
+  "horizon.options.touch_joystick.floating": "Floating",
+  "horizon.options.touch_swap": "Swap Jump/Sneak",
+  "horizon.options.touch_sensitivity": "Touch Sensitivity",
+  "horizon.options.touch_invert_y": "Invert Y-Axis",
+  "horizon.options.touch_size": "Button Size",
+  "horizon.options.touch_opacity": "Interface Opacity",
+  "horizon.pages.touch": "Touch Controls",
+  "horizon.pages.open.touch": "Touch Controls...",
+  "horizon.pages.touch.tooltip": "Touch controls laid out like Minecraft: Bedrock Edition's: control scheme, joystick, buttons and look sensitivity."
 }

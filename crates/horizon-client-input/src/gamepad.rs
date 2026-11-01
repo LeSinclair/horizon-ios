@@ -338,6 +338,51 @@ impl MenuNav {
     }
 }
 
+/// On-screen button hints, as Java Edition's controller mods draw them (Controllable's hint bar
+/// along the bottom of a screen, MidnightControls' button indicators beside the hotbar).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonHints {
+    Off,
+    /// Along the bottom of menus and inventories.
+    Menus,
+    /// In menus, and the main actions beside the hotbar while playing.
+    Always,
+}
+impl Default for ButtonHints {
+    /// On where a pad is the only input (iPhone, iPad); off elsewhere, where the keyboard and
+    /// mouse are there too and the screens stay as vanilla draws them.
+    fn default() -> Self {
+        if cfg!(target_os = "ios") {
+            ButtonHints::Always
+        } else {
+            ButtonHints::Off
+        }
+    }
+}
+impl ButtonHints {
+    pub fn name(self) -> &'static str {
+        match self {
+            ButtonHints::Off => "off",
+            ButtonHints::Menus => "menus",
+            ButtonHints::Always => "always",
+        }
+    }
+    pub fn parse(name: &str) -> Self {
+        match name {
+            "off" => ButtonHints::Off,
+            "menus" => ButtonHints::Menus,
+            "always" => ButtonHints::Always,
+            _ => ButtonHints::default(),
+        }
+    }
+    pub fn in_menus(self) -> bool {
+        self != ButtonHints::Off
+    }
+    pub fn in_game(self) -> bool {
+        self == ButtonHints::Always
+    }
+}
+
 /// The on-screen keyboard A opens on a text field in focus mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TextKeyboard {
@@ -402,6 +447,19 @@ pub struct PadSettings {
     /// How the pad drives menus: a focus highlight or a virtual pointer.
     pub menu_nav: MenuNav,
     pub keyboard: TextKeyboard,
+    pub hints: ButtonHints,
+    /// The on-screen touch controls (`touch.rs`, after Bedrock Edition's): on phones and
+    /// tablets by default.
+    pub touch: crate::touch::TouchMode,
+    pub touch_scheme: crate::touch::Scheme,
+    /// 0..1; how far the view turns per swipe, 0.5 the default.
+    pub touch_sensitivity: f32,
+    pub touch_invert_y: bool,
+    pub touch_swap_jump_sneak: bool,
+    pub touch_floating_stick: bool,
+    /// 0..1: the buttons' size (0.5 = 100 %) and how opaque they are.
+    pub touch_size: f32,
+    pub touch_opacity: f32,
     /// Action name -> button, `None` for unbound; missing means the default.
     bindings: BTreeMap<&'static str, Option<Button>>,
 }
@@ -422,6 +480,15 @@ impl Default for PadSettings {
             glyphs: GlyphStyle::Auto,
             menu_nav: MenuNav::Focus,
             keyboard: TextKeyboard::Auto,
+            hints: ButtonHints::default(),
+            touch: crate::touch::TouchMode::Auto,
+            touch_scheme: crate::touch::Scheme::Joystick,
+            touch_sensitivity: 0.5,
+            touch_invert_y: false,
+            touch_swap_jump_sneak: false,
+            touch_floating_stick: false,
+            touch_size: 0.5,
+            touch_opacity: 0.5,
             bindings: BTreeMap::new(),
         }
     }
@@ -479,6 +546,15 @@ impl PadSettings {
                 "glyphs" => s.glyphs = GlyphStyle::parse(value),
                 "menuNavigation" => s.menu_nav = MenuNav::parse(value),
                 "keyboard" => s.keyboard = TextKeyboard::parse(value),
+                "buttonHints" => s.hints = ButtonHints::parse(value),
+                "touchControls" => s.touch = crate::touch::TouchMode::parse(value),
+                "touchScheme" => s.touch_scheme = crate::touch::Scheme::parse(value),
+                "touchSensitivity" => s.touch_sensitivity = unit(s.touch_sensitivity),
+                "touchInvertY" => s.touch_invert_y = flag(s.touch_invert_y),
+                "touchSwapJumpSneak" => s.touch_swap_jump_sneak = flag(s.touch_swap_jump_sneak),
+                "touchFloatingStick" => s.touch_floating_stick = flag(s.touch_floating_stick),
+                "touchSize" => s.touch_size = unit(s.touch_size),
+                "touchOpacity" => s.touch_opacity = unit(s.touch_opacity),
                 other => {
                     if let Some(action) = other.strip_prefix("bind_") {
                         let button = if value == "none" {
@@ -513,6 +589,45 @@ impl PadSettings {
             self.menu_nav.name(),
             self.keyboard.name(),
         );
+        // Only when changed, so files written before it (and tests reading them) stay the same.
+        if self.hints != ButtonHints::default() {
+            text.push_str(&format!("buttonHints:{}\n", self.hints.name()));
+        }
+        if self.touch != crate::touch::TouchMode::Auto {
+            text.push_str(&format!("touchControls:{}\n", self.touch.name()));
+        }
+        // The touch settings too, only once changed.
+        let d = Self::default();
+        let touch: [(&str, String, bool); 7] = [
+            ("touchScheme", self.touch_scheme.name().into(), self.touch_scheme != d.touch_scheme),
+            (
+                "touchSensitivity",
+                self.touch_sensitivity.to_string(),
+                self.touch_sensitivity != d.touch_sensitivity,
+            ),
+            (
+                "touchInvertY",
+                bool_text(self.touch_invert_y).into(),
+                self.touch_invert_y != d.touch_invert_y,
+            ),
+            (
+                "touchSwapJumpSneak",
+                bool_text(self.touch_swap_jump_sneak).into(),
+                self.touch_swap_jump_sneak != d.touch_swap_jump_sneak,
+            ),
+            (
+                "touchFloatingStick",
+                bool_text(self.touch_floating_stick).into(),
+                self.touch_floating_stick != d.touch_floating_stick,
+            ),
+            ("touchSize", self.touch_size.to_string(), self.touch_size != d.touch_size),
+            ("touchOpacity", self.touch_opacity.to_string(), self.touch_opacity != d.touch_opacity),
+        ];
+        for (key, value, changed) in touch {
+            if changed {
+                text.push_str(&format!("{key}:{value}\n"));
+            }
+        }
         for (action, button) in &self.bindings {
             text.push_str(&format!(
                 "bind_{action}:{}\n",
@@ -520,6 +635,15 @@ impl PadSettings {
             ));
         }
         text
+    }
+    /// The touch controls' layout options.
+    pub fn touch_config(&self) -> crate::touch::Config {
+        crate::touch::Config {
+            scheme: self.touch_scheme,
+            floating_stick: self.touch_floating_stick,
+            swap_jump_sneak: self.touch_swap_jump_sneak,
+            size: self.touch_size,
+        }
     }
     pub fn default_of(action: &str) -> Option<Button> {
         ACTIONS.iter().find(|a| a.0 == action).and_then(|a| a.1)
@@ -1596,5 +1720,27 @@ mod tests {
         assert_eq!(GlyphStyle::of_vendor(Some(0x054c)), GlyphStyle::PlayStation);
         assert_eq!(GlyphStyle::of_vendor(Some(0x28de)), GlyphStyle::Xbox);
         assert_eq!(GlyphStyle::of_vendor(None), GlyphStyle::Xbox);
+    }
+
+    #[test]
+    fn touch_settings_round_trip_and_stay_out_of_the_file_until_changed() {
+        use crate::touch::{Scheme, TouchMode};
+        assert!(!PadSettings::default().serialize().contains("touch"));
+        let s = PadSettings {
+            touch: TouchMode::On,
+            touch_scheme: Scheme::DPad,
+            touch_sensitivity: 0.75,
+            touch_invert_y: true,
+            touch_swap_jump_sneak: true,
+            touch_floating_stick: true,
+            touch_size: 0.25,
+            touch_opacity: 0.9,
+            ..PadSettings::default()
+        };
+        assert_eq!(PadSettings::parse(&s.serialize()), s);
+        let c = s.touch_config();
+        assert_eq!(c.scheme, Scheme::DPad);
+        assert!(c.floating_stick && c.swap_jump_sneak);
+        assert_eq!(c.size, 0.25);
     }
 }

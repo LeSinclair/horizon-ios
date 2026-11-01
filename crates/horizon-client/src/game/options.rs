@@ -6,7 +6,7 @@ use horizon_client::{
     hud::HudBatch,
     lang,
     options_ui::{Event, Page},
-    window::{FrameContext, InactivityFpsLimit, framerate_limit},
+    window::{FrameContext, InactivityFpsLimit, ThrottleReason, framerate_limit, throttle_reason},
 };
 use serde_json::{Value, json};
 use winit::{event::MouseButton, keyboard::KeyCode, window::Fullscreen};
@@ -565,10 +565,30 @@ impl Game<'_> {
             has_screen: self.title.is_some() || self.screen != super::Screen::Playing,
             has_overlay: false,
         };
-        let limit = framerate_limit(self.settings.max_fps as i32, context);
+        let option = self.settings.max_fps as i32;
+        // Vanilla caps menus without a world (the title screen) at 60 frames per second; here
+        // they follow the display instead: with VSync the display paces them (no limiter on top,
+        // which would miss refreshes), without it they are capped at the monitor's refresh rate.
+        // Max Framerate still applies when it is lower.
+        let limit = if throttle_reason(context) == ThrottleReason::OutOfLevelMenu {
+            if self.settings.vsync {
+                option
+            } else {
+                option.min(self.refresh_rate_hz())
+            }
+        } else {
+            framerate_limit(option, context)
+        };
         self.settings
             .horizon
             .battery_limit(limit, self.title.is_none(), self.focused)
+    }
+    /// The refresh rate of the monitor the window is on, rounded up; 60 when unknown.
+    fn refresh_rate_hz(&self) -> i32 {
+        self.window
+            .as_ref()
+            .and_then(|w| w.current_monitor()?.refresh_rate_millihertz())
+            .map_or(60, |mhz| mhz.div_ceil(1000) as i32)
     }
     /// `Minecraft.runTick`'s frame limiter: `FramerateLimiter.limitDisplayFPS`
     /// below 260 frames per second, sleeping then spin-waiting until the

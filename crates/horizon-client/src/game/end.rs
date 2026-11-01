@@ -344,6 +344,20 @@ impl Game<'_> {
         out
     }
 
+    /// A shader pack's End flash (Iris's `endFlashIntensity`, `previousEndFlashIntensity` and
+    /// the angles of `endFlashPosition`): zero outside the End.
+    pub(super) fn end_flash_for_pack(&self, partial: f32) -> (f32, f32, [f32; 2]) {
+        if self.dim != Dim::End {
+            return (0.0, 0.0, [0.0; 2]);
+        }
+        let flash = &self.end.flash;
+        (
+            flash.intensity(partial),
+            flash.old_intensity,
+            [flash.x_angle, flash.y_angle],
+        )
+    }
+
     /// LightmapRenderStateExtractor: End flashes add to the sky light factor
     /// unless Hide Lightning Flashes is on (the sky sprite is not gated), a
     /// third of it under a boss bar's world fog.

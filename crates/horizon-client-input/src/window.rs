@@ -547,6 +547,55 @@ pub fn fullscreen_request(
 
 /// Horizon's icon for the window's title bar and the task bar (X11 and Windows; Wayland takes
 /// it from the `horizon.desktop` entry, macOS from the app bundle). `None` if it can't be read.
+/// The window's drawable size: the whole screen on iPhone and iPad (winit's `inner_size` there is
+/// only the safe area, which the GUI keeps to; the world fills the screen), the inner size
+/// elsewhere.
+pub fn surface_size(window: &winit::window::Window) -> winit::dpi::PhysicalSize<u32> {
+    if cfg!(target_os = "ios") {
+        window.outer_size()
+    } else {
+        window.inner_size()
+    }
+}
+
+/// The safe area's insets (left, top, right, bottom, physical pixels): the notch or Dynamic
+/// Island and the home indicator of an iPhone. Zero elsewhere, unless `HORIZON_SAFE_AREA=l,t,r,b`
+/// asks for some (to try a phone's layout on a computer).
+pub fn safe_area_insets(window: &winit::window::Window) -> [u32; 4] {
+    if !cfg!(target_os = "ios") {
+        return std::env::var("HORIZON_SAFE_AREA")
+            .ok()
+            .and_then(|v| {
+                let n: Vec<u32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+                <[u32; 4]>::try_from(n).ok()
+            })
+            .unwrap_or([0; 4]);
+    }
+    let (outer, inner) = (window.outer_size(), window.inner_size());
+    let (Ok(o), Ok(i)) = (window.outer_position(), window.inner_position()) else {
+        return [0; 4];
+    };
+    let left = (i.x - o.x).max(0) as u32;
+    let top = (i.y - o.y).max(0) as u32;
+    [
+        left,
+        top,
+        outer.width.saturating_sub(inner.width + left),
+        outer.height.saturating_sub(inner.height + top),
+    ]
+}
+
+/// iPhone and iPad: no status bar, the home indicator fades out while playing, and swipes from
+/// the edges need a second swipe (so a stray one doesn't leave the game).
+#[cfg(target_os = "ios")]
+pub fn ios_attributes(attributes: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+    use winit::platform::ios::{ScreenEdge, WindowAttributesExtIOS};
+    attributes
+        .with_prefers_status_bar_hidden(true)
+        .with_prefers_home_indicator_hidden(true)
+        .with_preferred_screen_edges_deferring_system_gestures(ScreenEdge::ALL)
+}
+
 pub fn icon() -> Option<winit::window::Icon> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(horizon_theme::ICON_PNG));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);

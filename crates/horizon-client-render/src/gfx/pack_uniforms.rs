@@ -37,6 +37,21 @@ pub struct PackInputs {
     pub held_light: [i32; 2],
     /// The values native mods hand their packs (`frame.mods`, `native_shader_params`).
     pub mod_params: [[f32; 4]; 8],
+    /// Iris's world info (`IrisExclusiveUniforms.WorldInfoUniforms`): the level's
+    /// `DimensionType.minY` (`bedrockLevel`), `height` (`heightLimit`) and `logicalHeight`.
+    pub bedrock_level: i32,
+    pub height_limit: i32,
+    pub logical_height_limit: i32,
+    /// `cloudHeight`: the clouds' altitude (192.33 in the Overworld), NaN where the level draws
+    /// none, as Iris reports it (packs test `isnan(cloudHeight)`).
+    pub cloud_height: f32,
+    /// `isRightHanded`: the `mainHand` option.
+    pub right_handed: bool,
+    /// `endFlashIntensity` and `previousEndFlashIntensity` (`EndFlashState.getIntensity`), and
+    /// the flash's `(xAngle, yAngle)` in degrees for `endFlashPosition`; zero outside the End.
+    pub end_flash: f32,
+    pub previous_end_flash: f32,
+    pub end_flash_angles: [f32; 2],
 }
 
 /// One uniform's value: up to 16 floats or 3 integers.
@@ -173,6 +188,14 @@ pub const NAMES: &[&str] = &[
     "playerLookVector",
     "playerBodyVector",
     "firstPersonCamera",
+    "bedrockLevel",
+    "heightLimit",
+    "logicalHeightLimit",
+    "cloudHeight",
+    "isRightHanded",
+    "endFlashIntensity",
+    "previousEndFlashIntensity",
+    "endFlashPosition",
 ];
 
 /// Values carried from frame to frame.
@@ -380,6 +403,25 @@ impl FrameUniforms {
                 "relativeEyePosition" => v3((frame.camera - frame.eye).as_vec3()),
                 "playerLookVector" | "playerBodyVector" => v3(look),
                 "firstPersonCamera" => Value::i(&[i32::from(frame.first_person)]),
+                "bedrockLevel" => Value::i(&[inputs.bedrock_level]),
+                "heightLimit" => Value::i(&[inputs.height_limit]),
+                "logicalHeightLimit" => Value::i(&[inputs.logical_height_limit]),
+                "cloudHeight" => Value::f(&[inputs.cloud_height]),
+                "isRightHanded" => Value::i(&[i32::from(inputs.right_handed)]),
+                "endFlashIntensity" => Value::f(&[inputs.end_flash]),
+                "previousEndFlashIntensity" => Value::f(&[inputs.previous_end_flash]),
+                // CelestialUniforms.getEndFlashPosition: (0, 100, 0) turned as
+                // SkyRenderer.renderEndFlash turns the sprite, into view space; zero without one.
+                "endFlashPosition" => {
+                    if inputs.end_flash > 0.0 {
+                        let [x_angle, y_angle] = inputs.end_flash_angles;
+                        let pose = Mat4::from_rotation_y((180.0 - y_angle).to_radians())
+                            * Mat4::from_rotation_x((-90.0 - x_angle).to_radians());
+                        v3(to_view(pose.transform_vector3(Vec3::new(0.0, 100.0, 0.0))))
+                    } else {
+                        v3(Vec3::ZERO)
+                    }
+                }
                 "eyeAltitude" => Value::f(&[frame.camera.y as f32]),
                 "upPosition" => v3(to_view(Vec3::new(0.0, 100.0, 0.0))),
                 "sunPosition" => v3(sun),
@@ -503,6 +545,7 @@ fn components(name: &str) -> usize {
         | "sunPosition"
         | "moonPosition"
         | "shadowLightPosition"
+        | "endFlashPosition"
         | "fogColor"
         | "skyColor" => 3,
         "eyeBrightness" | "eyeBrightnessSmooth" | "atlasSize" => 2,

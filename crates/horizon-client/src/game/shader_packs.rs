@@ -261,6 +261,8 @@ impl Game<'_> {
             .map(|c| c.biome(at.x, at.y, at.z));
         let (held_items, held_light) = self.held_for_pack();
         let info = biome.map(|b| world_biomes!(self).get(b));
+        let shape = self.world.shape;
+        let (end_flash, previous_end_flash, end_flash_angles) = self.end_flash_for_pack(partial);
         PackInputs {
             day_time: self.world.day_time,
             rain: lerp(self.world.weather.rain_level),
@@ -286,6 +288,19 @@ impl Game<'_> {
             held_items,
             held_light,
             mod_params: self.native_shader_params_now(partial),
+            bedrock_level: shape.min_y,
+            height_limit: shape.height,
+            logical_height_limit: shape.logical_height,
+            // The clouds sit at 192.33 (clouds.rs) and only the Overworld draws them.
+            cloud_height: if self.dim == Dim::Overworld {
+                192.33
+            } else {
+                f32::NAN
+            },
+            right_handed: !self.settings.main_hand_left,
+            end_flash,
+            previous_end_flash,
+            end_flash_angles,
         }
     }
 

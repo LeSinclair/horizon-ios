@@ -805,6 +805,15 @@ pub enum Opt {
     PadGlyphs,
     PadMenuNav,
     PadKeyboard,
+    /// The touch controls (`touch.rs`, Bedrock Edition's), stored with the controller's.
+    TouchMode,
+    TouchScheme,
+    TouchFloatingStick,
+    TouchSwapJumpSneak,
+    TouchSensitivity,
+    TouchInvertY,
+    TouchSize,
+    TouchOpacity,
     /// `options.modelPart.*`: one skin layer (index into `options_file::MODEL_PARTS`).
     ModelPart(usize),
     MainHand,

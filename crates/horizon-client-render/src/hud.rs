@@ -847,9 +847,25 @@ fn clip_polygon(poly: &[HudVertex], axis: usize, limit: f32, keep_below: bool) -
 }
 /// The GUI Scale option (0 = auto).
 pub static GUI_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// The window's safe area (left, top, right, bottom insets in physical pixels): the notch or
+/// Dynamic Island and the home indicator of a phone. The GUI is laid out inside it and the world
+/// still fills the window. Zero (the whole window) on computers.
+static SAFE_AREA: [std::sync::atomic::AtomicU32; 4] = [const { std::sync::atomic::AtomicU32::new(0) }; 4];
+pub fn set_safe_area(insets: [u32; 4]) {
+    for (cell, v) in SAFE_AREA.iter().zip(insets) {
+        cell.store(v, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+pub fn safe_area() -> [u32; 4] {
+    SAFE_AREA
+        .each_ref()
+        .map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
+}
 /// One frame of overlay geometry in GUI pixels.
 pub struct HudBatch {
     pub vertices: Vec<HudVertex>,
+    /// Where GUI pixel (0, 0) is in the window, in physical pixels: the safe area's corner.
+    pub offset: [f32; 2],
     pub scale: f32,
     pub width: f32,
     pub height: f32,
@@ -901,6 +917,15 @@ impl HudBatch {
     /// Window.calculateScale: the largest scale keeping >= 320x240 GUI pixels,
     /// capped by the GUI Scale option (0 = auto).
     pub fn new(window: [u32; 2]) -> Self {
+        let [left, top, right, bottom] = safe_area();
+        let (offset, window) = if left + right < window[0] / 2 && top + bottom < window[1] / 2 {
+            (
+                [left as f32, top as f32],
+                [window[0] - left - right, window[1] - top - bottom],
+            )
+        } else {
+            ([0.0; 2], window)
+        };
         let limit = GUI_SCALE.load(std::sync::atomic::Ordering::Relaxed);
         let mut scale = 1;
         while (limit == 0 || scale < limit)
@@ -911,6 +936,7 @@ impl HudBatch {
         }
         Self {
             vertices: Vec::new(),
+            offset,
             scale: scale as f32,
             width: (window[0] as f32 / scale as f32).ceil(),
             height: (window[1] as f32 / scale as f32).ceil(),
@@ -1593,13 +1619,14 @@ struct HudUniform {
     end_portal: [[f32; 4]; 3],
 }
 impl HudUniform {
-    fn new(size: [f32; 4], fill: EndPortalFill) -> Self {
+    /// `offset`: the GUI's origin in the window (`HudBatch::offset`), in the third row's y and z.
+    fn new(size: [f32; 4], fill: EndPortalFill, offset: [f32; 2]) -> Self {
         Self {
             size,
             end_portal: [
                 fill.sprites[0],
                 fill.sprites[1],
-                [fill.game_time, 0.0, 0.0, 0.0],
+                [fill.game_time, offset[0], offset[1], 0.0],
             ],
         }
     }
@@ -1646,7 +1673,7 @@ impl HudRenderer {
         });
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("HUD size"),
-            contents: bytemuck::bytes_of(&HudUniform::new([1.0; 4], EndPortalFill::default())),
+            contents: bytemuck::bytes_of(&HudUniform::new([1.0; 4], EndPortalFill::default(), [0.0; 2])),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1995,6 +2022,7 @@ impl HudRenderer {
                     batch.glint_alpha,
                 ],
                 batch.end_portal,
+                batch.offset.map(|o| o * self.zoom),
             )),
         );
         if let Some(pack_text) = &self.pack_text {
@@ -2077,7 +2105,8 @@ impl HudRenderer {
             pass.set_vertex_buffer(0, self.buffer.slice(..));
             if let Some(clip) = clip {
                 let [x, y, w, h] = clip.map(|v| (v as f32 * self.zoom) as u32);
-                let (x, y) = (x.min(size[0]), y.min(size[1]));
+                let [ox, oy] = batch.offset.map(|o| (o * self.zoom) as u32);
+                let (x, y) = ((x + ox).min(size[0]), (y + oy).min(size[1]));
                 let (w, h) = (w.min(size[0] - x), h.min(size[1] - y));
                 if w == 0 || h == 0 {
                     at = end;
@@ -2887,6 +2916,7 @@ mod tests {
         for (width, height) in [(640, 360), (641, 361), (456, 256), (534, 300), (100, 100)] {
             let batch = HudBatch {
                 vertices: Vec::new(),
+                offset: [0.0; 2],
                 scale: 3.0,
                 width: width as f32,
                 height: height as f32,

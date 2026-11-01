@@ -1,0 +1,54 @@
+# XcodeGen project (brew install xcodegen; then `xcodegen` in this folder, or ./build.sh).
+# The app's executable is the Rust horizon-client binary, built by cargo in a pre-build script
+# and copied into the bundle; Xcode only signs it (your Apple ID, automatic provisioning) and
+# installs it on the iPhone.
+name: Horizon
+options:
+  bundleIdPrefix: dev.playhorizon.local
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: ${HORIZON_TEAM}
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_BITCODE: NO
+targets:
+  Horizon:
+    type: application
+    platform: iOS
+    info:
+      path: Info.plist
+    settings:
+      base:
+        PRODUCT_NAME: Horizon
+        EXECUTABLE_NAME: horizon-client
+        PRODUCT_BUNDLE_IDENTIFIER: ${HORIZON_BUNDLE_ID}
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Horizon.entitlements
+    sources:
+      - path: Horizon.entitlements
+        buildPhase: none
+    preBuildScripts:
+      - name: Build horizon-client (cargo)
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          export PATH="$HOME/.cargo/bin:$PATH"
+          # same minimum iOS for Rust and the C code in crates (mimalloc, ring); otherwise cc builds
+          # for the SDK version and the link fails (___chkstk_darwin)
+          export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-16.0}"
+          cd "$SRCROOT/.."
+          cargo build --release --target aarch64-apple-ios -p horizon-client \
+            --no-default-features --features audio --bin horizon-client
+    postCompileScripts:
+      - name: Put the Rust binary in the app
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          cp "$SRCROOT/../target/aarch64-apple-ios/release/horizon-client" \
+             "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
+          if [ -n "$HORIZON_RESOURCES" ] && [ -f "$HORIZON_RESOURCES/horizon-resources.json" ]; then
+            rsync -a --delete "$HORIZON_RESOURCES/" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/resources/"
+          fi

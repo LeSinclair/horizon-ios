@@ -278,8 +278,10 @@ impl Game<'_> {
             at.0.clamp(0.0, batch.width - 1.0),
             at.1.clamp(0.0, batch.height - 1.0),
         );
-        let position =
-            PhysicalPosition::new(f64::from(at.0 * batch.scale), f64::from(at.1 * batch.scale));
+        let position = PhysicalPosition::new(
+            f64::from(at.0 * batch.scale + batch.offset[0]),
+            f64::from(at.1 * batch.scale + batch.offset[1]),
+        );
         self.pad_synthetic_event(
             event_loop,
             id,
@@ -1410,6 +1412,64 @@ impl Game<'_> {
     }
 
     // ---- drawing ----
+
+    /// Button hints while the pad is in use (`buttonHints`, on by default on iPhone and iPad),
+    /// after Java Edition's controller mods: in menus, Controllable's bar along the bottom saying
+    /// what the buttons do on the focused widget; while playing, MidnightControls' indicators of
+    /// the main actions (as bound) in the bottom-right corner.
+    pub(super) fn draw_pad_hints(&self, batch: &mut HudBatch) {
+        use horizon_client::gamepad::Button as B;
+        use horizon_client::pad_hints::{self, Hint, Place};
+        let settings = &self.settings.controller;
+        if !settings.enabled || !self.pad.in_use {
+            return;
+        }
+        let style = self.ui.options.pad_style;
+        if self.pad_in_menu() {
+            if !settings.hints.in_menus() || self.pad.menu.osk.is_some() {
+                return;
+            }
+            let hints: Vec<Hint> = if self.pad_focus_mode() {
+                match self.pad.menu.focus.map(|f| f.kind) {
+                    Some(Kind::Slot) => vec![
+                        (B::South, "Take / Place"),
+                        (B::West, "Split"),
+                        (B::North, "Quick Move"),
+                        (B::East, "Back"),
+                    ],
+                    Some(Kind::Field) => vec![(B::South, "Type"), (B::East, "Back")],
+                    Some(Kind::Slider { .. }) => {
+                        vec![(B::DPadLeft, "Adjust"), (B::East, "Back")]
+                    }
+                    Some(Kind::Tab(_)) => vec![
+                        (B::South, "Select"),
+                        (B::LeftBumper, "Tabs"),
+                        (B::East, "Back"),
+                    ],
+                    _ => vec![(B::South, "Select"), (B::East, "Back")],
+                }
+            } else {
+                vec![
+                    (B::South, "Click"),
+                    (B::West, "Right Click"),
+                    (B::North, "Quick Move"),
+                    (B::East, "Back"),
+                ]
+            };
+            pad_hints::draw(batch, &self.gui.atlas, style, &hints, Place::ScreenBar);
+        } else if settings.hints.in_game() && !self.ui.hide_gui && self.player.is_some() {
+            let hints: Vec<Hint> = [
+                ("key.attack", "Attack"),
+                ("key.use", "Use"),
+                ("key.inventory", "Inventory"),
+                ("key.jump", "Jump"),
+            ]
+            .into_iter()
+            .filter_map(|(action, label)| Some((settings.binding(action)?, label)))
+            .collect();
+            pad_hints::draw(batch, &self.gui.atlas, style, &hints, Place::GameCorner);
+        }
+    }
 
     /// The pad's cursor (pointer mode) or focus highlight (focus mode), and
     /// the on-screen keyboard, over everything else.

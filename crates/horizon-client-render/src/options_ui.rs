@@ -8,6 +8,7 @@ pub use crate::settings::Opt;
 
 use crate::{
     gamepad::{self, GlyphStyle},
+    touch::{Scheme, TouchMode},
     hud::{HudAtlas, HudBatch, rgba},
     keybinds::{self, CATEGORIES, KeyBinds, MAPPINGS},
     lang::{self, LanguageInfo},
@@ -284,6 +285,14 @@ impl Opt {
             Opt::PadGlyphs => "horizon.options.button_glyphs",
             Opt::PadMenuNav => "horizon.options.menu_navigation",
             Opt::PadKeyboard => "horizon.options.on_screen_keyboard",
+            Opt::TouchMode => "horizon.options.touch_controls",
+            Opt::TouchScheme => "horizon.options.touch_scheme",
+            Opt::TouchFloatingStick => "horizon.options.touch_joystick",
+            Opt::TouchSwapJumpSneak => "horizon.options.touch_swap",
+            Opt::TouchSensitivity => "horizon.options.touch_sensitivity",
+            Opt::TouchInvertY => "horizon.options.touch_invert_y",
+            Opt::TouchSize => "horizon.options.touch_size",
+            Opt::TouchOpacity => "horizon.options.touch_opacity",
             Opt::ModelPart(i) => [
                 "options.modelPart.cape",
                 "options.modelPart.jacket",
@@ -355,6 +364,9 @@ impl Opt {
             Opt::ChatHeightUnfocused => Kind::Slider(s.chat_height_unfocused),
             Opt::ChatLineSpacing => Kind::Slider(s.chat_line_spacing),
             Opt::PadLookSensitivity => Kind::Slider(s.controller.look_sensitivity),
+            Opt::TouchSensitivity => Kind::Slider(s.controller.touch_sensitivity),
+            Opt::TouchSize => Kind::Slider(s.controller.touch_size),
+            Opt::TouchOpacity => Kind::Slider(s.controller.touch_opacity),
             Opt::PadMoveDeadzone => unit(s.controller.move_deadzone, 0.0, 0.5),
             Opt::PadLookDeadzone => unit(s.controller.look_deadzone, 0.0, 0.5),
             Opt::SprintWindow => unit(s.sprint_window as f32, 0.0, 10.0),
@@ -613,6 +625,9 @@ impl Opt {
                 ),
             ),
             Opt::PadLookSensitivity => percent(c, 2.0 * s.controller.look_sensitivity),
+            Opt::TouchSensitivity => percent(c, 2.0 * s.controller.touch_sensitivity),
+            Opt::TouchSize => percent(c, 0.5 + s.controller.touch_size),
+            Opt::TouchOpacity => percent(c, s.controller.touch_opacity),
             Opt::PadMoveDeadzone | Opt::PadLookDeadzone => {
                 let v = if self == Opt::PadMoveDeadzone {
                     s.controller.move_deadzone
@@ -798,6 +813,23 @@ impl Opt {
                 gamepad::MenuNav::Focus => "horizon.options.menu_focus",
                 gamepad::MenuNav::Pointer => "horizon.options.menu_pointer",
             }),
+            Opt::TouchMode => tr(match s.controller.touch {
+                TouchMode::Auto => "horizon.options.touch_controls.auto",
+                TouchMode::On => "options.on",
+                TouchMode::Off => "options.off",
+            }),
+            Opt::TouchScheme => tr(match s.controller.touch_scheme {
+                Scheme::Joystick => "horizon.options.touch_scheme.joystick",
+                Scheme::Crosshair => "horizon.options.touch_scheme.crosshair",
+                Scheme::DPad => "horizon.options.touch_scheme.dpad",
+            }),
+            Opt::TouchFloatingStick => tr(if s.controller.touch_floating_stick {
+                "horizon.options.touch_joystick.floating"
+            } else {
+                "horizon.options.touch_joystick.fixed"
+            }),
+            Opt::TouchSwapJumpSneak => on_off(s.controller.touch_swap_jump_sneak),
+            Opt::TouchInvertY => on_off(s.controller.touch_invert_y),
             Opt::PadKeyboard => tr(match s.controller.keyboard {
                 gamepad::TextKeyboard::Auto => "horizon.options.keyboard.auto",
                 gamepad::TextKeyboard::Horizon => "horizon.options.keyboard.horizon",
@@ -869,6 +901,9 @@ impl Opt {
             Opt::ChatHeightUnfocused => s.chat_height_unfocused = v,
             Opt::ChatLineSpacing => s.chat_line_spacing = v,
             Opt::PadLookSensitivity => s.controller.look_sensitivity = v,
+            Opt::TouchSensitivity => s.controller.touch_sensitivity = v,
+            Opt::TouchSize => s.controller.touch_size = step(0.0, 20.0) / 20.0,
+            Opt::TouchOpacity => s.controller.touch_opacity = step(0.0, 20.0) / 20.0,
             Opt::PadMoveDeadzone => s.controller.move_deadzone = step(0.0, 50.0) / 100.0,
             Opt::PadLookDeadzone => s.controller.look_deadzone = step(0.0, 50.0) / 100.0,
             Opt::SprintWindow => s.sprint_window = step(0.0, 10.0) as i32,
@@ -1075,6 +1110,26 @@ impl Opt {
             Opt::PadInvertX => s.controller.invert_x = !s.controller.invert_x,
             Opt::PadInvertY => s.controller.invert_y = !s.controller.invert_y,
             Opt::PadToggleSneak => s.controller.toggle_sneak = !s.controller.toggle_sneak,
+            Opt::TouchMode => {
+                let all = TouchMode::ALL;
+                let i = all.iter().position(|m| *m == s.controller.touch).unwrap_or(0) as u8;
+                s.controller.touch = all[usize::from(next(i, 3))];
+            }
+            Opt::TouchScheme => {
+                let all = Scheme::ALL;
+                let i = all
+                    .iter()
+                    .position(|m| *m == s.controller.touch_scheme)
+                    .unwrap_or(0) as u8;
+                s.controller.touch_scheme = all[usize::from(next(i, 3))];
+            }
+            Opt::TouchFloatingStick => {
+                s.controller.touch_floating_stick = !s.controller.touch_floating_stick
+            }
+            Opt::TouchSwapJumpSneak => {
+                s.controller.touch_swap_jump_sneak = !s.controller.touch_swap_jump_sneak
+            }
+            Opt::TouchInvertY => s.controller.touch_invert_y = !s.controller.touch_invert_y,
             Opt::PadLightbar => {
                 let all = gamepad::Lightbar::ALL;
                 let i = all
@@ -1250,6 +1305,8 @@ pub enum Page {
     /// Horizon's controller settings and button binds.
     Controller,
     PadBinds,
+    /// Horizon's touch controls (Bedrock Edition's layout and settings).
+    Touch,
     Extras,
     /// CreditsAndAttributionScreen.
     Credits,
@@ -1634,6 +1691,7 @@ fn horizon_page_tooltip(page: Page) -> Option<&'static str> {
         Page::Graphics => "horizon.pages.graphics.tooltip",
         Page::GraphicsAdvanced => "horizon.pages.graphics_advanced.tooltip",
         Page::Controller => "horizon.pages.controller.tooltip",
+        Page::Touch => "horizon.pages.touch.tooltip",
         Page::Extras => "horizon.pages.extras.tooltip",
         Page::Agent => "horizon.pages.agent.tooltip",
         Page::SplitProfiles => "horizon.pages.split_profiles.tooltip",
@@ -2167,6 +2225,7 @@ impl OptionsUi {
             }
             Page::Controller => "horizon.pages.controller",
             Page::PadBinds => "horizon.pages.controller_binds",
+            Page::Touch => "horizon.pages.touch",
             Page::Extras => "horizon.pages.extras",
             Page::Credits => "credits_and_attribution.screen.title",
             Page::Horizon => "horizon.pages.settings",
@@ -2485,16 +2544,22 @@ impl OptionsUi {
                 )];
                 let controls = vanilla_control_options();
                 rows.extend(pairs(&controls));
-                // Horizon's controller page, after vanilla's rows.
+                // Horizon's controller and touch pages, after vanilla's rows.
                 rows.push(Row::Buttons(
                     button(
                         0.0,
                         0.0,
-                        310.0,
+                        150.0,
                         tr("horizon.pages.open.controller"),
                         Act::Push(Page::Controller),
                     ),
-                    None,
+                    Some(button(
+                        0.0,
+                        0.0,
+                        150.0,
+                        tr("horizon.pages.open.touch"),
+                        Act::Push(Page::Touch),
+                    )),
                 ));
                 self.filter_option_rows(rows)
             }
@@ -2526,6 +2591,19 @@ impl OptionsUi {
                 ]));
                 rows
             }
+            // Bedrock's Settings › Touch, in its order.
+            Page::Touch => pairs(&[
+                Opt::TouchMode,
+                Opt::TouchScheme,
+                Opt::TouchFloatingStick,
+                Opt::TouchSwapJumpSneak,
+                Opt::TouchSensitivity,
+                Opt::TouchInvertY,
+                Opt::TouchSize,
+                Opt::TouchOpacity,
+                Opt::PadToggleSneak,
+                Opt::AutoJump,
+            ]),
             Page::Mouse => pairs(MOUSE_OPTIONS),
             Page::Chat => pairs(&[
                 Opt::ChatVisibility,
@@ -6850,6 +6928,58 @@ mod tests {
         }
         ui.stack = vec![Page::Main, Page::Controls];
         assert!(pushes(&mut ui).contains(&Page::Controller));
+    }
+
+    #[test]
+    fn touch_page_has_bedrocks_settings_and_they_cycle() {
+        let mut s = Settings::default();
+        let mut ui = OptionsUi::default();
+        ui.show(Page::Touch);
+        let opts: Vec<Opt> = ui
+            .list_rows(&s)
+            .iter()
+            .flat_map(|r| match r {
+                Row::Pair(a, b) => vec![Some(*a), *b],
+                Row::Big(a) => vec![Some(*a)],
+                _ => Vec::new(),
+            })
+            .flatten()
+            .collect();
+        for opt in [
+            Opt::TouchMode,
+            Opt::TouchScheme,
+            Opt::TouchFloatingStick,
+            Opt::TouchSwapJumpSneak,
+            Opt::TouchSensitivity,
+            Opt::TouchInvertY,
+            Opt::TouchSize,
+            Opt::TouchOpacity,
+            Opt::AutoJump,
+        ] {
+            assert!(opts.contains(&opt), "{opt:?} missing");
+            assert!(!opt.label(&s).plain().is_empty());
+        }
+        let schemes: Vec<Scheme> = (0..3)
+            .map(|_| {
+                Opt::TouchScheme.cycle(&mut s, false, [854, 480]);
+                s.controller.touch_scheme
+            })
+            .collect();
+        assert_eq!(schemes, [Scheme::Crosshair, Scheme::DPad, Scheme::Joystick]);
+        Opt::TouchMode.cycle(&mut s, false, [854, 480]);
+        assert_eq!(s.controller.touch, TouchMode::On);
+        Opt::TouchSize.set_slider(&mut s, 1.0);
+        assert_eq!(s.controller.touch_size, 1.0);
+        // The Controls page opens it.
+        ui.stack = vec![Page::Main, Page::Controls];
+        let (widgets, _, _, _) = ui.layout(&s, 427.0, 240.0);
+        assert!(widgets.iter().any(|w| matches!(
+            &w.kind,
+            WKind::Button {
+                act: Act::Push(Page::Touch),
+                ..
+            }
+        )));
     }
 
     #[test]

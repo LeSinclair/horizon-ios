@@ -16,6 +16,8 @@ fn main() {
     horizon_threads::configure_allocator();
     std::hint::black_box(&MOD_API_LEVEL);
     horizon_client::telemetry::mark_start();
+    #[cfg(target_os = "ios")]
+    ios_folders();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let game_args = args.iter().take_while(|a| *a != "--dedicated");
     let help = game_args
@@ -67,6 +69,20 @@ fn main() {
         });
     }
     logging::flush();
+}
+
+/// iPhone and iPad: the app's Documents folder (shown in the Files app, so saves, options and the
+/// prepared resources can be copied in and out) is the game folder and holds the logs. iOS sets
+/// HOME to the app's container.
+#[cfg(target_os = "ios")]
+fn ios_folders() {
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let documents = std::path::PathBuf::from(home).join("Documents");
+    let _ = std::fs::create_dir_all(&documents);
+    logging::set_game_home(documents.clone());
+    let _ = std::env::set_current_dir(&documents);
 }
 
 /// The JVM raises its open-file limit to the hard limit as it starts

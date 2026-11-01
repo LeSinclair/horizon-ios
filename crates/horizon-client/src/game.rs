@@ -217,6 +217,7 @@ mod options;
 mod packs;
 mod pad;
 mod pad_menu;
+mod touch;
 mod paintings;
 mod pandas;
 mod passengers;
@@ -551,9 +552,14 @@ impl Options {
             .parent()
             .ok_or("missing executable directory")?
             .join("resources");
+        // iPhone and iPad: `resources/` in the app's Documents folder (the working directory,
+        // main.rs), copied in with the Files app, when the app doesn't carry its own.
+        let documents = std::path::PathBuf::from("resources");
         let mut o = Self {
             resources: if sibling.join("horizon-resources.json").exists() {
                 sibling
+            } else if cfg!(target_os = "ios") && documents.join("horizon-resources.json").exists() {
+                documents
             } else {
                 std::path::Path::new(".local/horizon-client").join(horizon_core::VANILLA_VERSION)
             },
@@ -2252,6 +2258,8 @@ struct Game<'a> {
     last_input: Instant,
     /// Controllers (Horizon's own).
     pad: pad::Pads,
+    /// Touch controls on phones and tablets (Horizon's own).
+    touch: touch::TouchState,
     frames: u64,
     /// The glint clock and options, read once at the start of each frame
     /// (game/item_draw.rs).
@@ -2989,7 +2997,9 @@ impl Game<'_> {
                 view_vector(m.head_yaw, m.head_pitch),
             ));
         }
-        Some((self.eye_position()?, view_vector(self.yaw, self.pitch)))
+        // Touch controls' tap interact: through the point under the finger (`game/touch.rs`).
+        let dir = self.touch.aim.unwrap_or_else(|| view_vector(self.yaw, self.pitch));
+        Some((self.eye_position()?, dir))
     }
     /// `Player.blockInteractionRange`: the block pick's and mining's reach.
     fn reach(&self) -> f64 {
@@ -7799,6 +7809,8 @@ impl Game<'_> {
         self.draw_debug_overlay(&mut batch, size);
         self.frame_graph
             .draw(self.settings.horizon.overlay, &mut batch, &self.gui.atlas);
+        self.draw_touch(&mut batch);
+        self.draw_pad_hints(&mut batch);
         self.draw_pad_cursor(&mut batch);
         self.resolve_inline_profiles(&batch.inline_profiles);
         batch
@@ -7906,6 +7918,7 @@ impl Game<'_> {
             if self.camera_type.first_person()
                 && (!spectator || self.spectator_crosshair())
                 && !self.debug_crosshair()
+                && !self.touch_hides_crosshair()
             {
                 let attack = (indicator == 1).then_some(strength);
                 let full = attack.is_some_and(|a| {
@@ -15691,6 +15704,8 @@ impl ApplicationHandler for Game<'_> {
         let attributes = winit::platform::wayland::WindowAttributesExtWayland::with_name(
             attributes, "horizon", "horizon",
         );
+        #[cfg(target_os = "ios")]
+        let attributes = horizon_client::window::ios_attributes(attributes);
         // `--offscreen` renders into a texture: its window would only show white.
         let window = match event_loop.create_window(
             attributes
@@ -15769,6 +15784,12 @@ impl Game<'_> {
             None => self.options.headless,
         };
         if !ours {
+            return;
+        }
+        // A phone's or tablet's touches: the touch controls turn them into play input or the
+        // mouse's events (`game/touch.rs`).
+        if let WindowEvent::Touch(touch) = event {
+            self.touch_event(event_loop, touch);
             return;
         }
         follow_keymap(&mut event);
@@ -15901,7 +15922,10 @@ impl Game<'_> {
                 WindowEvent::CursorMoved { position, .. } => {
                     if let Some(r) = &self.renderer {
                         let b = HudBatch::new([r.config.width, r.config.height]);
-                        self.cursor = (position.x as f32 / b.scale, position.y as f32 / b.scale);
+                        self.cursor = (
+                            (position.x as f32 - b.offset[0]) / b.scale,
+                            (position.y as f32 - b.offset[1]) / b.scale,
+                        );
                     }
                 }
                 WindowEvent::MouseInput {
@@ -15985,6 +16009,10 @@ impl Game<'_> {
                 WindowEvent::Resized(size) => {
                     if let Some(r) = &mut self.renderer {
                         r.resize(size.width, size.height);
+                    }
+                    // A phone's notch and home indicator (zero elsewhere): the GUI keeps clear.
+                    if let Some(w) = &self.window {
+                        horizon_client::hud::set_safe_area(horizon_client::window::safe_area_insets(w));
                     }
                 }
                 WindowEvent::RedrawRequested => {
@@ -16126,6 +16154,10 @@ impl Game<'_> {
                     if let Some(r) = &mut self.renderer {
                         r.resize(size.width, size.height);
                     }
+                    // A phone's notch and home indicator (zero elsewhere): the GUI keeps clear.
+                    if let Some(w) = &self.window {
+                        horizon_client::hud::set_safe_area(horizon_client::window::safe_area_insets(w));
+                    }
                     self.observe_fullscreen();
                 }
                 WindowEvent::Focused(focused) => {
@@ -16161,7 +16193,10 @@ impl Game<'_> {
                 WindowEvent::CursorMoved { position, .. } => {
                     if let Some(r) = &self.renderer {
                         let b = HudBatch::new([r.config.width, r.config.height]);
-                        self.cursor = (position.x as f32 / b.scale, position.y as f32 / b.scale);
+                        self.cursor = (
+                            (position.x as f32 - b.offset[0]) / b.scale,
+                            (position.y as f32 - b.offset[1]) / b.scale,
+                        );
                         if self.dialog_open() {
                             self.dialog_drag();
                         }
@@ -16945,6 +16980,7 @@ impl Game<'_> {
                     self.extras_retry()?;
                     self.apply_mouse_look();
                     self.pad_look(elapsed.as_secs_f32());
+                    self.touch_look();
                     self.advance_flight();
                     self.tick_world_icon();
                     let ticked = Instant::now();
@@ -17145,6 +17181,7 @@ impl Game<'_> {
             return;
         }
         self.poll_pads(event_loop);
+        self.touch_frame(event_loop);
         self.pause_if_inactive();
         if self.options.frames.is_some() && self.started.elapsed() > self.options.timeout {
             self.error = Some("frame-limited run timed out".into());
@@ -17344,6 +17381,7 @@ impl<'a> Game<'a> {
             previous: now,
             last_input: now,
             pad: Default::default(),
+            touch: Default::default(),
             frames: 0,
             glint_frame: Default::default(),
             kept_block_entities: Default::default(),
@@ -19174,6 +19212,8 @@ impl Loading {
         let attributes = winit::platform::wayland::WindowAttributesExtWayland::with_name(
             attributes, "horizon", "horizon",
         );
+        #[cfg(target_os = "ios")]
+        let attributes = horizon_client::window::ios_attributes(attributes);
         // `--offscreen` renders into a texture: its window would only show white.
         let window = match event_loop.create_window(
             attributes

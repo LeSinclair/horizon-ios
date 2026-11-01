@@ -16,7 +16,7 @@ pub use horizon_client_render::{
     multiline_edit, native_emissive, options_file, options_fixes, options_ui, overlay, pack_screen,
     packs, par, particles, poi_sections, post_chain, potent_sulfur, preedit, providers,
     screen_draw, screen_effects, sculk, section_mask, settings, shader_options, shader_pack_list,
-    signs, skins, sound_engine, sound_events, sound_preview, spans, split_layout, split_profiles,
+    signs, skins, sound_engine, sound_events, sound_preview, spans, split_layout, split_profiles, pad_hints,
     sprites, streaming, structure_block, tab_list, telemetry, test_block, test_instance_block,
     testgen, title_edition, trims, ui, vault, weather, widgets, world, worldborder, zip,
 };
@@ -146,6 +146,7 @@ pub use horizon_client_input::key_names;
 pub use horizon_client_input::keybinds;
 pub use horizon_client_input::keymapping;
 pub use horizon_client_input::mouse;
+pub use horizon_client_input::touch;
 pub use horizon_client_input::window;
 pub use horizon_command as command;
 pub use horizon_items::blocks;

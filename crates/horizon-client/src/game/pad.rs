@@ -81,7 +81,42 @@ mod hardware {
     use serde_json::{Value, json};
 
     impl Pads {
+        /// iPhone and iPad: the controller Apple's GameController framework reports (gilrs has no
+        /// iOS backend). Elsewhere (the server build): none.
         pub(super) fn read(&mut self) -> PadState {
+            #[cfg(target_os = "ios")]
+            if let Some((pad, _)) = horizon_ios::read_pad() {
+                use horizon_client::gamepad::{Button as B, GlyphStyle};
+                let mut state = PadState::default();
+                let buttons = [
+                    (B::South, pad.face[0]),
+                    (B::East, pad.face[1]),
+                    (B::West, pad.face[2]),
+                    (B::North, pad.face[3]),
+                    (B::LeftBumper, pad.bumpers[0]),
+                    (B::RightBumper, pad.bumpers[1]),
+                    (B::Select, pad.select),
+                    (B::Start, pad.start),
+                    (B::LeftStick, pad.stick_clicks[0]),
+                    (B::RightStick, pad.stick_clicks[1]),
+                    (B::DPadUp, pad.dpad[0]),
+                    (B::DPadDown, pad.dpad[1]),
+                    (B::DPadLeft, pad.dpad[2]),
+                    (B::DPadRight, pad.dpad[3]),
+                ];
+                for (button, down) in buttons {
+                    state.set(button, down);
+                }
+                state.left = pad.left;
+                state.right = pad.right;
+                state.triggers = pad.triggers;
+                self.style = match pad.kind {
+                    horizon_ios::PadKind::Xbox => GlyphStyle::Xbox,
+                    horizon_ios::PadKind::PlayStation => GlyphStyle::PlayStation,
+                    horizon_ios::PadKind::Nintendo => GlyphStyle::Nintendo,
+                };
+                return state;
+            }
             PadState::default()
         }
         pub(in crate::game) fn release_hardware(&mut self) {}
@@ -119,6 +154,10 @@ mod hardware {
         pub(in crate::game) fn pad_close_output(&mut self) {}
         pub(super) fn pad_vibrate(&mut self, _: Rumble, _: Pulse) {}
         pub(super) fn pad_devices_status(&self) -> Value {
+            #[cfg(target_os = "ios")]
+            if let Some((_, name)) = horizon_ios::read_pad() {
+                return json!({ "backend": "GameController", "controllers": [name] });
+            }
             json!({ "backend": false, "controllers": [] })
         }
     }
@@ -257,7 +296,7 @@ impl Game<'_> {
 
     /// A bound action: a vanilla mapping acts as its default key or mouse
     /// button, like a rebound keyboard key.
-    fn pad_action(&mut self, action: &str, down: bool) -> Result<()> {
+    pub(super) fn pad_action(&mut self, action: &str, down: bool) -> Result<()> {
         match action {
             gamepad::HOTBAR_PREVIOUS | gamepad::HOTBAR_NEXT => {
                 if down && self.screen == Screen::Playing {
@@ -319,8 +358,12 @@ impl Game<'_> {
         self.key_pressed(KeyCode::Escape)
     }
 
-    /// The left stick as the move vector, while playing.
+    /// The touch stick or the left stick as the move vector, while playing.
     pub(super) fn pad_move(&self) -> Option<[f32; 2]> {
+        // The touch stick, while a finger holds it.
+        if let Some(stick) = self.touch_move() {
+            return Some(stick);
+        }
         let settings = &self.settings.controller;
         if !settings.enabled || self.pad_in_menu() || !self.pad_focused() {
             return None;
