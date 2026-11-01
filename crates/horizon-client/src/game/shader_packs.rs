@@ -114,6 +114,17 @@ pub(super) struct PackIds {
 }
 
 impl Game<'_> {
+    /// A world is closing: let go of the shader pack, as turning it off would, so the next
+    /// world loads it fresh (Iris builds the pipeline again per world). Kept loaded, the
+    /// buffers a pack keeps from frame to frame carried the last world's picture over: the
+    /// block outline selected when the world closed floated in the next one.
+    pub(super) fn drop_shader_pack_for_next_world(&mut self) {
+        self.native_shaders = super::native_shaders::NativeShaders::picking("");
+        self.pack_ids = None;
+        if let Some(renderer) = &mut self.renderer {
+            renderer.drop_shader_packs();
+        }
+    }
     /// Loads the pack for the current dimension when it changed, and returns this frame's
     /// inputs to the pack's uniforms.
     pub(super) fn shader_pack_inputs(&mut self, camera: glam::DVec3, partial: f32) -> PackInputs {
