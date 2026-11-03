@@ -413,6 +413,13 @@ pub struct Graphics {
     /// pack uniforms still match. Off by default: vanilla loaders redraw every frame
     /// (or every `shadowInterval`), and a hit with a stale key shows old shadows.
     pub shadow_cache: bool,
+    /// `shaders/` packs' shadow map resolution, in percent of what the pack asks for
+    /// (OptiFine's Shadow Quality, `MC_SHADOW_QUALITY`): 25, 50, 100 (the pack's, as Iris
+    /// draws it) or 200.
+    pub shader_shadow_quality: u32,
+    /// Iris's Max Shadow Distance, in chunks (1 to 32; 0 turns shadows off): how far the
+    /// shadow pass draws the world for a pack that sets no `shadowDistanceRenderMul`.
+    pub shader_shadow_distance: u32,
     /// The graphics API (Windows only; see `GraphicsApi`).
     pub api: GraphicsApi,
     /// The shader pack picked in `shaderpacks/` (`shader_pack_list`); empty: none. Its key is
@@ -420,6 +427,9 @@ pub struct Graphics {
     /// ignored.
     pub shader_pack: String,
 }
+/// The Shader Shadow Quality choices, in percent.
+pub const SHADOW_QUALITIES: [u32; 4] = [25, 50, 100, 200];
+
 impl Default for Graphics {
     fn default() -> Self {
         Self {
@@ -453,6 +463,8 @@ impl Default for Graphics {
             hdr_key: "key.keyboard.unknown".into(),
             battery: false,
             shadow_cache: false,
+            shader_shadow_quality: 100,
+            shader_shadow_distance: 32,
             api: GraphicsApi::Auto,
             shader_pack: String::new(),
         }
@@ -544,6 +556,15 @@ impl Graphics {
                 "hdrKey" if value.starts_with("key.") => g.hdr_key = value.to_owned(),
                 "batteryMode" => g.battery = flag(g.battery),
                 "shadowCache" => g.shadow_cache = flag(g.shadow_cache),
+                "shaderShadowQuality" => {
+                    let n = number(g.shader_shadow_quality);
+                    if SHADOW_QUALITIES.contains(&n) {
+                        g.shader_shadow_quality = n;
+                    }
+                }
+                "maxShadowRenderDistance" => {
+                    g.shader_shadow_distance = number(g.shader_shadow_distance).min(32)
+                }
                 "graphicsApi" => g.api = GraphicsApi::from_name(value).unwrap_or_default(),
                 "pickedShaderPack" => g.shader_pack = value.to_owned(),
                 "overlay" => {
@@ -560,7 +581,7 @@ impl Graphics {
     }
     pub fn serialize(&self) -> String {
         format!(
-            "preset:{}\nlodDistance:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\nfxaa:{}\ntaa:{}\nupscaling:{}\nscreenshotQuality:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiBrightness:{}\nhdrKey:{}\nbatteryMode:{}\nshadowCache:{}\ngraphicsApi:{}\npickedShaderPack:{}\n",
+            "preset:{}\nlodDistance:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\nfxaa:{}\ntaa:{}\nupscaling:{}\nscreenshotQuality:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiBrightness:{}\nhdrKey:{}\nbatteryMode:{}\nshadowCache:{}\nshaderShadowQuality:{}\nmaxShadowRenderDistance:{}\ngraphicsApi:{}\npickedShaderPack:{}\n",
             self.preset.name(),
             self.lod_distance,
             self.far_detail.name(),
@@ -598,6 +619,8 @@ impl Graphics {
             self.hdr_key,
             bool_text(self.battery),
             bool_text(self.shadow_cache),
+            self.shader_shadow_quality,
+            self.shader_shadow_distance,
             self.api.name(),
             self.shader_pack,
         )
@@ -746,6 +769,8 @@ mod tests {
             hdr_key: "key.keyboard.h".into(),
             battery: true,
             shadow_cache: true,
+            shader_shadow_quality: 50,
+            shader_shadow_distance: 12,
             api: GraphicsApi::Dx12,
             shader_pack: "Golden Hour".into(),
         };

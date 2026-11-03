@@ -170,10 +170,40 @@ impl Default for Shadow {
     }
 }
 
+/// The half-lives of the smoothed uniforms and `ambientOcclusionLevel` (Iris's
+/// `PackDirectives`), from `const` lines of the stage files. Half-lives count tenths of a
+/// second, as Iris's `SmoothedFloat` reads them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Smoothing {
+    /// `wetnessHalflife` (rain rising) and `drynessHalflife` (falling). Iris stores a
+    /// `drynessHalflife` into the wetness half-life, so that is what it changes here too.
+    pub wetness: f32,
+    pub dryness: f32,
+    /// `eyeBrightnessHalflife`.
+    pub eye_brightness: f32,
+    /// `centerDepthHalflife`.
+    pub center_depth: f32,
+    /// `ambientOcclusionLevel`, 0..1: how much of the terrain's smooth lighting shows.
+    pub ambient_occlusion: f32,
+}
+
+impl Default for Smoothing {
+    fn default() -> Self {
+        Self {
+            wetness: 600.0,
+            dryness: 200.0,
+            eye_brightness: 10.0,
+            center_depth: 1.0,
+            ambient_occlusion: 1.0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub buffers: [Buffer; BUFFERS],
     pub shadow: Shadow,
+    pub smoothing: Smoothing,
     /// Conflicting or unreadable settings, as `file:line: message`.
     pub notes: Vec<String>,
     format_set: [bool; BUFFERS],
@@ -187,6 +217,7 @@ impl Default for Config {
         Self {
             buffers: std::array::from_fn(|_| Buffer::default()),
             shadow: Shadow::default(),
+            smoothing: Smoothing::default(),
             notes: Vec::new(),
             format_set: [false; BUFFERS],
             seen: Vec::new(),
@@ -252,6 +283,27 @@ impl Config {
 
     fn constant(&mut self, place: &str, ty: &str, name: &str, value: &str) {
         if self.shadow_constant(ty, name, value) {
+            return;
+        }
+        let smoothing = &mut self.smoothing;
+        let target = match name {
+            // Iris's `drynessHalflife` handler sets the wetness half-life.
+            "wetnessHalflife" | "drynessHalflife" => Some(&mut smoothing.wetness),
+            "eyeBrightnessHalflife" => Some(&mut smoothing.eye_brightness),
+            "centerDepthHalflife" => Some(&mut smoothing.center_depth),
+            "ambientOcclusionLevel" => Some(&mut smoothing.ambient_occlusion),
+            _ => None,
+        };
+        if let Some(target) = target {
+            if ty == "float"
+                && let Some(n) = number(value)
+            {
+                *target = if name == "ambientOcclusionLevel" {
+                    n.clamp(0.0, 1.0)
+                } else {
+                    n
+                };
+            }
             return;
         }
         let settings = [
@@ -366,7 +418,8 @@ impl Config {
 }
 
 /// The buffers a fragment shader writes, from the last `DRAWBUFFERS` or `RENDERTARGETS` comment
-/// of its live code, or `None` without one (then it writes buffers 0 to 7). 6.1.4.
+/// of its live code, or `None` without one (then Iris writes colortex0, or shadowcolor0 and 1
+/// from a shadow program). 6.1.4.
 pub fn draw_buffers(pp: &Preprocessed) -> Option<Vec<u32>> {
     let mut found = None;
     for (_, comment) in &pp.comments {

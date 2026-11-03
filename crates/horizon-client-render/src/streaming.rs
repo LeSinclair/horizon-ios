@@ -194,10 +194,11 @@ impl<G: ChunkGenerator> Saves for G {
     }
 }
 /// Per-job mesher inputs that change with the dimension or the options.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct MeshSettings {
     nether: bool,
     shader_pack_lighting: bool,
+    pack: crate::mesher::PackMesh,
     zoom: BiomeZoom,
     blend_radius: i32,
     smooth_lighting: bool,
@@ -430,6 +431,8 @@ pub struct Streaming {
     /// A shader pack lights the faces: sections mesh without face shading
     /// (`Mesher::shader_pack_lighting`).
     pub shader_pack_lighting: bool,
+    /// What the pack changes in the meshes (`Mesher::pack`).
+    pub shader_pack_mesh: crate::mesher::PackMesh,
     /// `BiomeManager`'s zoom seed (the hashed world seed) and `biomeBlendRadius`.
     pub biome_zoom: BiomeZoom,
     pub biome_blend: i32,
@@ -766,6 +769,7 @@ impl Streaming {
                                     let mut mesher = Mesher {
                                         nether_shading: settings.nether,
                                         shader_pack_lighting: settings.shader_pack_lighting,
+                                        pack: settings.pack.clone(),
                                         zoom: settings.zoom,
                                         blend_radius: settings.blend_radius,
                                         smooth_lighting: settings.smooth_lighting,
@@ -847,6 +851,7 @@ impl Streaming {
             sky_light: true,
             nether_shading: false,
             shader_pack_lighting: false,
+            shader_pack_mesh: Default::default(),
             biome_zoom: BiomeZoom::new(0),
             biome_blend: 2,
             smooth_lighting: true,
@@ -1706,6 +1711,7 @@ impl Streaming {
                         MeshSettings {
                             nether: self.nether_shading,
                             shader_pack_lighting: self.shader_pack_lighting,
+                            pack: self.shader_pack_mesh.clone(),
                             zoom: self.biome_zoom,
                             blend_radius: self.biome_blend,
                             smooth_lighting: self.smooth_lighting,

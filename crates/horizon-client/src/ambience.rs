@@ -148,6 +148,9 @@ pub struct Ambience {
     loops: Vec<(String, InstanceId)>,
     previous_loop: Option<String>,
     pub moodiness: f32,
+    /// Iris's `constantMoodiness` (shader packs' `constantMood`): the same sums as `moodiness`,
+    /// clamped to 0..1 and never reset by a mood sound.
+    pub constant_moodiness: f32,
     /// `UnderwaterAmbientSoundHandler.tickDelay`.
     underwater_delay: i32,
     /// `LocalPlayer.wasUnderwater`.
@@ -168,6 +171,7 @@ impl Ambience {
             loops: Vec::new(),
             previous_loop: None,
             moodiness: 0.0,
+            constant_moodiness: 0.0,
             underwater_delay: 0,
             was_underwater: false,
             was_in_bubble_column: false,
@@ -193,6 +197,7 @@ impl Ambience {
         }
         self.previous_loop = None;
         self.moodiness = 0.0;
+        self.constant_moodiness = 0.0;
         self.underwater_delay = 0;
         self.was_underwater = false;
         self.was_in_bubble_column = false;
@@ -332,11 +337,13 @@ impl Ambience {
             - f64::from(extent);
         let sample = [x.floor() as i32, y.floor() as i32, z.floor() as i32];
         let (sky, block) = (ctx.light)(sample);
-        if sky > 0 {
-            self.moodiness -= f32::from(sky) / 15.0 * 0.001;
+        let change = if sky > 0 {
+            f32::from(sky) / 15.0 * 0.001
         } else {
-            self.moodiness -= (i32::from(block) - 1) as f32 / mood.tick_delay as f32;
-        }
+            (i32::from(block) - 1) as f32 / mood.tick_delay as f32
+        };
+        self.moodiness -= change;
+        self.constant_moodiness = (self.constant_moodiness - change).clamp(0.0, 1.0);
         if self.moodiness >= 1.0 {
             let sample_x = f64::from(sample[0]) + 0.5;
             let sample_y = f64::from(sample[1]) + 0.5;

@@ -103,6 +103,20 @@ pub const TRANSLUCENT_BLEND: Blend = [
     Factor::OneMinusSrcAlpha,
 ];
 
+/// Iris's `AlphaTests`: `GREATER 0.0001`, `GREATER 0.1`, `GREATER 0.5`.
+const NON_ZERO_ALPHA: crate::AlphaTest = crate::AlphaTest {
+    op: ">",
+    reference: 0.0001,
+};
+const ONE_TENTH_ALPHA: crate::AlphaTest = crate::AlphaTest {
+    op: ">",
+    reference: 0.1,
+};
+const HALF_ALPHA: crate::AlphaTest = crate::AlphaTest {
+    op: ">",
+    reference: 0.5,
+};
+
 /// `gbuffers_water` and its fallbacks (2.3).
 const WATER: [&str; 5] = [
     "gbuffers_water",
@@ -147,8 +161,37 @@ const BLOCK: [&str; 5] = [
     "gbuffers_basic",
 ];
 
-/// `gbuffers_clouds`: no fallback, the game draws its clouds otherwise (OQ-3).
-const CLOUDS: [&str; 1] = ["gbuffers_clouds"];
+/// `gbuffers_clouds` and its fallbacks (Iris's `ProgramId.Clouds`: textured, then basic).
+const CLOUDS: [&str; 3] = ["gbuffers_clouds", "gbuffers_textured", "gbuffers_basic"];
+
+/// `gbuffers_damagedblock` and its fallbacks (Iris's `ProgramId.DamagedBlock`, from terrain).
+const DAMAGED_BLOCK: [&str; 5] = [
+    "gbuffers_damagedblock",
+    "gbuffers_terrain",
+    "gbuffers_textured_lit",
+    "gbuffers_textured",
+    "gbuffers_basic",
+];
+
+/// `gbuffers_armor_glint` and its fallbacks (Iris's `ProgramId.ArmorGlint`).
+const ARMOR_GLINT: [&str; 3] = [
+    "gbuffers_armor_glint",
+    "gbuffers_textured",
+    "gbuffers_basic",
+];
+
+/// Vanilla's glint blend (`BlendFunction.GLINT`), which Iris keeps: the glint adds itself,
+/// scaled by itself, and leaves alpha.
+pub const GLINT_BLEND: Blend = [Factor::SrcColor, Factor::One, Factor::Zero, Factor::One];
+
+/// Vanilla's crumbling blend (`BlendFunction.CRUMBLING`), which Iris keeps for the cracks:
+/// the crack multiplies what lies under it.
+pub const CRUMBLING_BLEND: Blend = [
+    Factor::DstColor,
+    Factor::SrcColor,
+    Factor::One,
+    Factor::Zero,
+];
 
 /// `gbuffers_hand` and its fallbacks (2.3).
 const HAND: [&str; 4] = [
@@ -218,6 +261,12 @@ pub struct PostProgram {
     /// A geometry stage folded into the vertex stage (`translate_geometry`): drawn non-indexed,
     /// six vertices per quad, with this many instances. 0 without one.
     pub geometry_triangles: u32,
+    /// `scale.<name> = <scale> [<x> <y>]` (Iris's `ViewportData`): the pass draws into
+    /// `scale` of its target from (`x`, `y`) of it, in GL's rows; `None` for the whole target.
+    pub viewport: Option<[f32; 3]>,
+    /// `blend.<name>.<buffer>` (Iris's `BufferBlendInformation`): buffer n blends with these
+    /// factors (`None`: not at all) whatever `blend` says.
+    pub buffer_blends: Vec<(u32, Option<Blend>)>,
 }
 
 /// `size.buffer.<buffer>`: a size of its own, relative to the render size (floats) or in
@@ -385,6 +434,10 @@ pub struct Post {
     pub entities_translucent: Option<PostProgram>,
     /// What draws particles.
     pub particles: Option<PostProgram>,
+    /// What draws the cracks on blocks being broken (`gbuffers_damagedblock`).
+    pub damagedblock: Option<PostProgram>,
+    /// What draws the enchantment glint over items and armour (`gbuffers_armor_glint`).
+    pub armor_glint: Option<PostProgram>,
     /// What draws the game's clouds.
     pub clouds: Option<PostProgram>,
     /// What draws rain and snow, after deferred.
@@ -412,6 +465,8 @@ pub struct Post {
     pub translucent_late: bool,
     /// Particles draw after deferred (`particles.ordering`, `particles.before.deferred`, 3.2).
     pub particles_late: bool,
+    /// `rain.depth`: rain and snow write depth (Iris: off unless the pack turns it on).
+    pub rain_depth: bool,
     /// The custom uniforms of `shaders.properties` (3.4).
     pub custom: Custom,
     /// `texture.*`: the textures the pack binds to sampler names.
@@ -482,6 +537,8 @@ pub fn load_post(
         block: None,
         entities_translucent: None,
         particles: None,
+        damagedblock: None,
+        armor_glint: None,
         clouds: None,
         weather: None,
         hand: None,
@@ -495,6 +552,7 @@ pub fn load_post(
         shadow_comp: Vec::new(),
         translucent_late: false,
         particles_late: false,
+        rain_depth: false,
         custom: Custom::parse(properties),
         textures: Vec::new(),
         sizes: [None; crate::BUFFERS],
@@ -628,6 +686,30 @@ pub fn load_post(
     let mut gbuffers_dyn = |names: &[&str], i: &GbuffersInputs| gbuffers(names, Group::Gbuffers, i);
     let entities_translucent = translucent(&ENTITIES_TRANSLUCENT, 0.0, &mut gbuffers_dyn);
     let particles = translucent(&PARTICLES, 0.1, &mut gbuffers_dyn);
+    // Cracks: entity vertices (their UVs already in the atlas), Iris's CRUMBLING key (alpha
+    // above 0.1), vanilla's crumbling blend.
+    let damagedblock = inputs
+        .entities
+        .as_ref()
+        .and_then(|i| gbuffers_dyn(&DAMAGED_BLOCK, i))
+        .map(|mut p| {
+            p.blend = blend(properties, &p.name).unwrap_or(Some(CRUMBLING_BLEND));
+            p
+        });
+    // The glint: the glinted parts drawn again with the glint texture, Iris's GLINT key
+    // (alpha above zero), vanilla's glint blend.
+    let armor_glint = inputs
+        .entities
+        .as_ref()
+        .and_then(|i| {
+            let mut i = i.clone();
+            i.alpha_test = Some(NON_ZERO_ALPHA);
+            gbuffers_dyn(&ARMOR_GLINT, &i)
+        })
+        .map(|mut p| {
+            p.blend = blend(properties, &p.name).unwrap_or(Some(GLINT_BLEND));
+            p
+        });
     // Clouds blend, as vanilla's do (OQ-23).
     let clouds = inputs
         .clouds
@@ -656,16 +738,16 @@ pub fn load_post(
             p
         });
     if let Some(inputs) = &inputs.terrain {
-        // Solid and cutout terrain draw together: the cutout test, unless `alphaTest.*` says
-        // otherwise (3.2).
+        // Solid and cutout terrain draw together: Sodium's cutout test (half alpha; solid
+        // texels pass it anyway), unless `alphaTest.*` says otherwise (3.2).
         let mut cutout = inputs.clone();
-        cutout.alpha_test = cutout.alpha_test.or(Some(crate::AlphaTest {
-            op: ">",
-            reference: 0.1,
-        }));
+        cutout.alpha_test = cutout.alpha_test.or(Some(HALF_ALPHA));
         let terrain = gbuffers(&TERRAIN, Group::Gbuffers, &cutout);
-        // gbuffers_water falls back to gbuffers_terrain's chain (2.3).
-        let water = gbuffers(&WATER, Group::Translucent, inputs);
+        // gbuffers_water falls back to gbuffers_terrain's chain (2.3); it drops clear texels
+        // (Iris's NON_ZERO_ALPHA for the translucent pass).
+        let mut translucent = inputs.clone();
+        translucent.alpha_test = translucent.alpha_test.or(Some(NON_ZERO_ALPHA));
+        let water = gbuffers(&WATER, Group::Translucent, &translucent);
         loader.post.terrain = terrain;
         loader.post.water = water.map(|mut p| {
             p.blend = blend(properties, &p.name).unwrap_or(Some(TRANSLUCENT_BLEND));
@@ -681,11 +763,14 @@ pub fn load_post(
     loader.post.block = block;
     loader.post.entities_translucent = entities_translucent;
     loader.post.particles = particles;
+    loader.post.damagedblock = damagedblock;
+    loader.post.armor_glint = armor_glint;
     loader.post.clouds = clouds;
     loader.post.weather = weather;
     loader.post.hand = hand;
     let flag = |key: &str| properties.get(key).map(|v| v.trim() == "true");
     loader.post.translucent_late = flag("separateEntityDraws").unwrap_or(false);
+    loader.post.rain_depth = flag("rain.depth").unwrap_or(false);
     // `after` when the pack has a deferred program, else `mixed`; ours are all translucent, so
     // `mixed` draws them after deferred too.
     loader.post.particles_late = match properties.get("particles.ordering").map(str::trim) {
@@ -722,6 +807,8 @@ fn load_shadow(
         &post.block,
         &post.entities_translucent,
         &post.particles,
+        &post.damagedblock,
+        &post.armor_glint,
         &post.clouds,
         &post.weather,
         &post.hand,
@@ -753,15 +840,17 @@ fn load_shadow(
         |names: &[&str], inputs: Option<&GbuffersInputs>, terrain: bool, cutout: bool| {
             let inputs = inputs?;
             names.iter().find_map(|name| {
-                // Cutout geometry (leaves) casts the shadow of its texels only: the cutout test,
-                // unless `alphaTest.<program>` says otherwise, as for the gbuffers programs.
-                // Translucent terrain keeps no test, as gbuffers_water does.
+                // Cutout geometry (leaves) casts the shadow of its texels only: Sodium's cutout
+                // test (half alpha) for terrain, the entities' own; translucent terrain drops
+                // only clear texels (Iris's `SodiumPrograms.getAlphaTest`), unless
+                // `alphaTest.<program>` says otherwise, as for the gbuffers programs.
                 let test = match properties.get(&format!("alphaTest.{name}")) {
                     Some(v) => crate::AlphaTest::parse(v.trim()).flatten(),
-                    None if !cutout => inputs.alpha_test,
-                    None => inputs.alpha_test.or(Some(crate::AlphaTest {
-                        op: ">",
-                        reference: 0.1,
+                    None if !cutout => inputs.alpha_test.or(terrain.then_some(NON_ZERO_ALPHA)),
+                    None => inputs.alpha_test.or(Some(if terrain {
+                        HALF_ALPHA
+                    } else {
+                        ONE_TENTH_ALPHA
                     })),
                 };
                 let mut inputs = inputs.clone();
@@ -810,6 +899,28 @@ fn load_shadow(
     loader.post.shadow_water = water;
     loader.post.shadow_entities = shadow_entities;
     loader.post.shadow_block = shadow_block;
+    // Iris: without `shadow.culling`, a shadow pass that voxelizes the world (a geometry
+    // stage or images) draws everything within its distance, not just the light's view.
+    if properties.get("shadow.culling").is_none() {
+        let post = &*loader.post;
+        let voxelizes = [
+            &post.shadow,
+            &post.shadow_water,
+            &post.shadow_entities,
+            &post.shadow_block,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|p| {
+            p.geometry_triangles > 0
+                || p.program
+                    .as_ref()
+                    .is_some_and(|q| !q.interface.images.is_empty())
+        });
+        if voxelizes {
+            loader.post.shadow_culling = ShadowCulling::Off;
+        }
+    }
     loader.post.shadow_only_player = only_player;
     loader.post.shadow_only_lit_blocks = only_lit;
 }
@@ -859,6 +970,8 @@ impl Loader<'_> {
             }
             let compute = self.compute(&name);
             return (!compute.is_empty()).then(|| PostProgram {
+                viewport: viewport(self.properties, &name),
+                buffer_blends: buffer_blends(self.properties, &name),
                 flips: flips(self.properties, &name),
                 name,
                 group,
@@ -916,7 +1029,10 @@ impl Loader<'_> {
         };
         self.post.config.read(&vertex);
         self.post.config.read(&fragment);
-        let mut buffers = config::draw_buffers(&fragment).unwrap_or_else(|| (0..8).collect());
+        // Without a directive Iris writes colortex0 only, and shadowcolor0 and 1 from the
+        // shadow programs (`ProgramDirectives.hasUnknownDrawBuffers`).
+        let mut buffers = config::draw_buffers(&fragment)
+            .unwrap_or_else(|| if group.shadow() { vec![0, 1] } else { vec![0] });
         if group.shadow() {
             // Output n writes shadowcolor n (6.3); there are two.
             let kept = buffers
@@ -944,6 +1060,8 @@ impl Loader<'_> {
             _ => Vec::new(),
         };
         Some(PostProgram {
+            viewport: viewport(self.properties, &name),
+            buffer_blends: buffer_blends(self.properties, &name),
             flips: flips(self.properties, &name),
             name,
             group,
@@ -1035,13 +1153,15 @@ impl Loader<'_> {
             };
         self.post.config.read(vertex);
         self.post.config.read(fragment);
-        let mut buffers = config::draw_buffers(fragment).unwrap_or_else(|| (0..8).collect());
+        let mut buffers = config::draw_buffers(fragment).unwrap_or_else(|| vec![0, 1]);
         let kept = buffers
             .iter()
             .position(|&b| b >= 2)
             .unwrap_or(buffers.len());
         buffers.truncate(kept);
         Some(PostProgram {
+            viewport: viewport(self.properties, &name),
+            buffer_blends: buffer_blends(self.properties, &name),
             flips: flips(self.properties, &name),
             name,
             group,
@@ -1164,6 +1284,45 @@ fn blend(properties: &Properties, program: &str) -> Option<Option<Blend>> {
         .map(Factor::parse)
         .collect::<Option<_>>()?;
     Some(Some(factors.try_into().ok()?))
+}
+
+/// `blend.<program>.<buffer>` keys of one program, buffers by index or alias.
+fn buffer_blends(properties: &Properties, program: &str) -> Vec<(u32, Option<Blend>)> {
+    let prefix = format!("blend.{program}.");
+    properties
+        .entries
+        .iter()
+        .filter_map(|e| {
+            let name = e.key.strip_prefix(&prefix)?;
+            let buffer = config::buffer_index(name)? as u32;
+            let value = e.value.trim();
+            if value == "off" {
+                return Some((buffer, None));
+            }
+            let factors: Vec<Factor> = value
+                .split_whitespace()
+                .map(Factor::parse)
+                .collect::<Option<_>>()?;
+            Some((buffer, Some(factors.try_into().ok()?)))
+        })
+        .collect()
+}
+
+/// `scale.<program>`: the scale and the offset, or `None` when absent, unreadable or the whole
+/// target (Iris logs and ignores what does not parse).
+fn viewport(properties: &Properties, program: &str) -> Option<[f32; 3]> {
+    let value = properties.get(&format!("scale.{program}"))?;
+    let parts: Vec<&str> = value.split(' ').collect();
+    let scale: f32 = parts.first()?.trim().parse().ok()?;
+    let (x, y) = if parts.len() > 1 {
+        (
+            parts.get(1)?.trim().parse().ok()?,
+            parts.get(2)?.trim().parse().ok()?,
+        )
+    } else {
+        (0.0, 0.0)
+    };
+    (scale != 1.0 || x != 0.0 || y != 0.0).then_some([scale, x, y])
 }
 
 /// `flip.<program>.<buffer>=<bool>` keys of one program.
@@ -1306,7 +1465,8 @@ mod tests {
         let names: Vec<&str> = post.programs.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["deferred", "composite", "composite2", "final"]);
         let p = &post.programs;
-        assert_eq!(p[0].buffers, (0..8).collect::<Vec<_>>());
+        // No directive: colortex0 only, as Iris writes.
+        assert_eq!(p[0].buffers, [0]);
         assert_eq!((p[0].mipmaps, p[1].mipmaps), (1 << 5, 0));
         assert_eq!(p[1].buffers, [3]);
         assert_eq!(p[1].flips, [(3, false)]);
@@ -1531,8 +1691,8 @@ mod tests {
         );
         assert_eq!(particles.blend, Some(TRANSLUCENT_BLEND));
         assert!(post.particles_late && !post.translucent_late);
-        // gbuffers_clouds has no fallback (OQ-3): without it the game draws its clouds.
-        assert!(post.clouds.is_none());
+        // gbuffers_clouds falls back to gbuffers_textured, as Iris's does.
+        assert_eq!(post.clouds.as_ref().unwrap().name, "gbuffers_textured");
         // The hand falls back to gbuffers_textured and does not blend.
         let hand = post.hand.as_ref().unwrap();
         assert_eq!(

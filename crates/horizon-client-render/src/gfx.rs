@@ -101,6 +101,7 @@ mod occlusion;
 mod oit;
 mod oit_features;
 mod pack_atlas;
+mod pack_center;
 pub mod pack_draw;
 mod pack_entities;
 mod pack_hand;
@@ -341,6 +342,9 @@ pub struct Frame<'a> {
     /// Opt-in reuse of the shader pack's last shadow map when the key still matches
     /// (`horizon-graphics.txt` `shadowCache`; off by default).
     pub shadow_cache: bool,
+    /// Iris's Max Shadow Distance, in blocks: how far a pack's shadow pass draws when the pack
+    /// sets no `shadowDistanceRenderMul` (0: no shadows drawn).
+    pub pack_shadow_distance: f32,
     /// Render distance in blocks (fog end).
     pub distance: f32,
     /// Full-detail terrain distance in blocks; distant LODs bypass the cave graph.
@@ -760,6 +764,9 @@ pub struct Renderer {
     /// Where a screenshot's frame is drawn when the swapchain cannot be read back.
     readback: readback::Readback,
     pub info: wgpu::AdapterInfo,
+    /// enchanted_glint_item and enchanted_glint_armor, for a shader pack's
+    /// `gbuffers_armor_glint`.
+    glint_views: [wgpu::TextureView; 2],
     pub suspended: bool,
     /// Consecutive frames whose surface acquisition failed validation. The
     /// first gets the swapchain a fresh configuration; later ones reattach
@@ -2256,6 +2263,7 @@ impl Renderer {
             glint_armor_pixels,
         );
         let glint_armor_view = glint_armor_texture.create_view(&Default::default());
+        let glint_views = [glint_view.clone(), glint_armor_view.clone()];
         let mut hud = HudRenderer::new(
             &device,
             config.format.remove_srgb_suffix(),
@@ -3365,6 +3373,7 @@ impl Renderer {
             post_effects: None,
             readback: readback::Readback::default(),
             info,
+            glint_views,
             suspended: !drawable_size(size.width, size.height, max_side),
             acquire_validation_failures: 0,
             surface_unconfigured: false,
@@ -4272,6 +4281,8 @@ impl Renderer {
                     buffers: if flat { &buffers[..1] } else { &buffers },
                     table: self.flat.as_ref().filter(|_| flat).map(|f| &f.draw_layout),
                     depth_write: true,
+                    depth_bias: false,
+                    atlas_linear: false,
                     atlas: None,
                     ids: None,
                     cull: true,
@@ -4282,6 +4293,7 @@ impl Renderer {
                     .atlas_texture
                     .as_ref()
                     .map(|t| t.create_view(&Default::default())),
+                glint: Some(self.glint_views.clone()),
                 clouds: Some(&self.cloud_bindings),
                 weather: true,
                 hand: true,
@@ -4356,8 +4368,9 @@ impl Renderer {
     }
     /// What a shader pack's gbuffers programs read from Horizon's geometry: the sky's, and
     /// terrain's in the pack's block atlas (made here when missing; none when it does not fit).
-    pub fn pack_inputs(&mut self) -> horizon_shaders::GameInputs {
-        let terrain = self.pack_terrain_inputs();
+    /// `separate_ao`: the pack's `separateAo` (terrain colours carry smooth lighting in alpha).
+    pub fn pack_inputs(&mut self, separate_ao: bool) -> horizon_shaders::GameInputs {
+        let terrain = self.pack_terrain_inputs(separate_ao);
         // A geometry stage reads flat draws' vertices itself, through their index buffer.
         let terrain_geometry = terrain
             .clone()
@@ -4384,7 +4397,10 @@ impl Renderer {
         }
     }
 
-    fn pack_terrain_inputs(&mut self) -> Option<horizon_shaders::GbuffersInputs> {
+    fn pack_terrain_inputs(
+        &mut self,
+        separate_ao: bool,
+    ) -> Option<horizon_shaders::GbuffersInputs> {
         if self.pack_atlas.is_none() {
             let mut encoder = self.device.create_command_encoder(&Default::default());
             let layers = self
@@ -4407,7 +4423,7 @@ impl Renderer {
         Some(
             self.pack_atlas
                 .as_ref()?
-                .terrain_inputs(self.pack_terrain_flat),
+                .terrain_inputs(self.pack_terrain_flat, separate_ao),
         )
     }
     /// Times the shader pack's passes on the GPU while `on` (the F3 overlay is open), or always
@@ -4446,9 +4462,10 @@ impl Renderer {
             .map(pack_timing::PassTiming::medians)
             .unwrap_or_default()
     }
-    /// The macros of the GL extensions this device gives shader packs: subgroups, when it
-    /// has them.
+    /// The macros of this device for shader packs: its vendor and renderer (`MC_GL_VENDOR_*`,
+    /// `MC_GL_RENDERER_*`) and the GL extensions it gives them: subgroups, when it has them.
     pub fn define_pack_macros(&self, macros: &mut horizon_shaders::Macros) {
+        macros.define_gpu(self.info.vendor, &self.info.name);
         if self.device.features().contains(wgpu::Features::SUBGROUP) {
             for ext in [
                 "basic",
@@ -5125,8 +5142,27 @@ impl Renderer {
                     );
                 }
                 let mut boxed = Vec::new();
-                self.sections
-                    .visible(camera, radius, &light, |_| true, |_, _| false, &mut boxed);
+                if v.advanced {
+                    // Iris's advanced shadow culling: only what can shade what the camera sees.
+                    let casters = ShadowCasters::new(light, &view, v.light);
+                    self.sections.visible(
+                        camera,
+                        radius,
+                        &casters,
+                        |_| true,
+                        |_, _| false,
+                        &mut boxed,
+                    );
+                } else {
+                    self.sections.visible(
+                        camera,
+                        radius,
+                        &light,
+                        |_| true,
+                        |_, _| false,
+                        &mut boxed,
+                    );
+                }
                 let seen: std::collections::HashSet<_> =
                     shadow_visible.iter().map(|s| s.key).collect();
                 shadow_visible.extend(boxed.into_iter().filter(|s| !seen.contains(&s.key)));
@@ -5609,6 +5645,8 @@ impl Renderer {
                 &self.queue,
                 frame.entities,
                 frame.entity_spans,
+                [frame.crumbling_sprite[2], frame.crumbling_sprite[3]],
+                frame.glint_ticks,
                 &mut self.pack_entity_rest,
             );
             entities = &self.pack_entity_rest;
@@ -7671,6 +7709,87 @@ impl Cull for Frusta {
         self.0.contains(min, max) || self.1.is_some_and(|f| f.contains(min, max))
     }
 }
+/// The sections that can cast a shadow the camera sees (Iris's
+/// `AdvancedShadowCullingFrustum`, after L. Spiro's tightly culled shadow casters): inside the
+/// light's box, and on the inner side of the camera frustum's planes that face the light and of
+/// the planes joining them to those that face away along the light.
+pub struct ShadowCasters {
+    light_box: Frustum,
+    planes: Vec<Vec4>,
+}
+impl ShadowCasters {
+    /// From the camera's frustum and the direction toward the light (camera-relative space).
+    pub fn new(light_box: Frustum, camera: &Frustum, light: Vec3) -> Self {
+        let planes = camera.planes;
+        let back: Vec<bool> = planes
+            .iter()
+            .map(|p| p.truncate().dot(light) > 0.0)
+            .collect();
+        let mut out: Vec<Vec4> = planes
+            .iter()
+            .filter(|p| p.truncate().dot(light) >= 0.0)
+            .copied()
+            .collect();
+        // Planes 0-1, 2-3 and 4-5 face opposite ways; the others are a plane's neighbours.
+        let neighbours = |i: usize| -> [usize; 4] {
+            match i / 2 {
+                0 => [2, 3, 4, 5],
+                1 => [0, 1, 4, 5],
+                _ => [0, 1, 2, 3],
+            }
+        };
+        for (i, b) in planes.iter().enumerate() {
+            if !back[i] {
+                continue;
+            }
+            for j in neighbours(i) {
+                if back[j] {
+                    continue;
+                }
+                let f = planes[j];
+                let (bn, fn_) = (b.truncate(), f.truncate());
+                let intersection = bn.cross(fn_);
+                let length = intersection.length_squared();
+                if length < 1e-12 {
+                    continue;
+                }
+                let normal = intersection.cross(light);
+                let point =
+                    (intersection.cross(bn) * -f.w + fn_.cross(intersection) * -b.w) / length;
+                out.push(normal.extend(-normal.dot(point)));
+            }
+        }
+        Self {
+            light_box,
+            planes: out,
+        }
+    }
+    fn plane_out(p: &Vec4, min: Vec3, max: Vec3) -> bool {
+        let v = Vec3::new(
+            if p.x >= 0.0 { max.x } else { min.x },
+            if p.y >= 0.0 { max.y } else { min.y },
+            if p.z >= 0.0 { max.z } else { min.z },
+        );
+        p.truncate().dot(v) + p.w < 0.0
+    }
+    fn plane_in(p: &Vec4, min: Vec3, max: Vec3) -> bool {
+        let v = Vec3::new(
+            if p.x >= 0.0 { min.x } else { max.x },
+            if p.y >= 0.0 { min.y } else { max.y },
+            if p.z >= 0.0 { min.z } else { max.z },
+        );
+        p.truncate().dot(v) + p.w >= 0.0
+    }
+}
+impl Cull for ShadowCasters {
+    fn intersects(&self, min: Vec3, max: Vec3) -> bool {
+        self.light_box.intersects(min, max)
+            && !self.planes.iter().any(|p| Self::plane_out(p, min, max))
+    }
+    fn contains(&self, min: Vec3, max: Vec3) -> bool {
+        self.light_box.contains(min, max) && self.planes.iter().all(|p| Self::plane_in(p, min, max))
+    }
+}
 /// Camera-relative clip planes (`Frustum`).
 #[derive(Clone, Copy, Debug)]
 pub struct Frustum {
@@ -7791,6 +7910,35 @@ fn frustum(m: Mat4) -> [Vec4; 6] {
         r(3) - r(2),
     ];
     planes.map(|p| p / p.truncate().length())
+}
+
+#[cfg(test)]
+mod shadow_caster_tests {
+    use super::*;
+
+    /// The sun overhead, the camera looking north (-Z): what stands behind the camera casts
+    /// its shadow behind it and is culled; what stands ahead is kept, as is all of the light's
+    /// box in front.
+    #[test]
+    fn casters_behind_the_camera_are_culled() {
+        let projection = Mat4::perspective_rh(70f32.to_radians(), 16.0 / 9.0, 0.05, 512.0);
+        let view = Mat4::look_to_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
+        let camera = Frustum {
+            planes: frustum(projection * view),
+        };
+        let everything = Frustum {
+            planes: [Vec4::W; 6],
+        };
+        let casters = ShadowCasters::new(everything, &camera, Vec3::Y);
+        let section = |z: f32| (Vec3::new(-8.0, -16.0, z), Vec3::new(8.0, 0.0, z + 16.0));
+        let (min, max) = section(-64.0);
+        assert!(casters.intersects(min, max), "ahead");
+        let (min, max) = section(64.0);
+        assert!(!casters.intersects(min, max), "behind");
+        // High above the view, ahead: its shadow falls into it.
+        let (min, max) = (Vec3::new(-8.0, 100.0, -48.0), Vec3::new(8.0, 116.0, -32.0));
+        assert!(casters.intersects(min, max), "above, ahead");
+    }
 }
 
 #[cfg(test)]

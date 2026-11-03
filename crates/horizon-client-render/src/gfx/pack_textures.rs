@@ -105,11 +105,17 @@ pub(super) fn find(textures: &[PackTexture], group: Group, ty: &str, name: &str)
         wgpu::TextureViewDimension::D2
     };
     let buffer = horizon_shaders::buffer_index(name);
-    textures.iter().position(|t| {
+    let of_stage = textures.iter().position(|t| {
         t.stage == stage(group)
             && t.dimension == dimension
             && (t.name == name
                 || buffer.is_some() && horizon_shaders::buffer_index(&t.name) == buffer)
+    });
+    // Then `customTexture.<name>`, which every program reads by its own name.
+    of_stage.or_else(|| {
+        textures.iter().position(|t| {
+            t.stage == horizon_shaders::ANY_STAGE && t.dimension == dimension && t.name == name
+        })
     })
 }
 

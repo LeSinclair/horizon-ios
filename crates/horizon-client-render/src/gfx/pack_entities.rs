@@ -135,7 +135,11 @@ pub fn cloud_inputs() -> horizon_shaders::GbuffersInputs {
             .map(|&(n, v)| (n.to_owned(), v.to_owned()))
             .collect(),
         after: String::new(),
-        alpha_test: None,
+        // Iris's CLOUDS key: GREATER 0.1.
+        alpha_test: Some(horizon_shaders::AlphaTest {
+            op: ">",
+            reference: 0.1,
+        }),
     }
 }
 
@@ -310,6 +314,7 @@ impl PackEntities {
     /// (`drawn`: whether it has `gbuffers_entities`, `gbuffers_block` or their fallbacks), and
     /// Horizon, which draws the rest (`rest`). Uploads the pack's part, and the runs its shadow
     /// programs draw (`shadow`). Runs hidden from the camera only ever cast shadows.
+    /// `crumbling`: the destroy stage sprites' size in the atlas (`Frame::crumbling_sprite`).
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
@@ -320,6 +325,8 @@ impl PackEntities {
         spans: &[EntitySpan],
         drawn: [bool; PROGRAMS],
         shadow: Casters,
+        crumbling: [f32; 2],
+        glint_ticks: f32,
         rest: &mut Vec<Vertex>,
     ) {
         self.draws.clear();
@@ -330,7 +337,13 @@ impl PackEntities {
         rest.extend_from_slice(&entities[..first.min(entities.len())]);
         for (span, range) in runs(entities.len(), spans) {
             let run = &entities[range];
-            let program = program_of(&span).filter(|_| plain(run));
+            let program = program_of(&span).filter(|&p| {
+                if p == DAMAGED {
+                    cracks(run)
+                } else {
+                    plain(run)
+                }
+            });
             let pack = program.is_some_and(|p| drawn[p]) && !span.hidden;
             let casts = program.is_some_and(|p| shadow.cast(&span, p));
             if !pack && !span.hidden {
@@ -341,6 +354,9 @@ impl PackEntities {
             };
             let start = self.scratch.len() as u32;
             self.scratch.extend_from_slice(run);
+            if program == DAMAGED {
+                crack_uvs(&mut self.scratch[start as usize..], crumbling);
+            }
             let (entity_id, block_id) = match program {
                 BLOCK => (0, span.id),
                 _ => (span.id, 0),
@@ -356,14 +372,48 @@ impl PackEntities {
             self.uniforms.extend_from_slice(&bytes);
             self.uniforms
                 .resize(self.uniforms.len() + (self.stride - SLOT) as usize, 0);
+            let slot = self.draws.len() as u32;
             self.draws.push(Draw {
                 base: start,
                 quads: run.len() as u32 / 4,
                 program,
                 pack,
                 shadow: casts,
-                slot: self.draws.len() as u32,
+                slot,
             });
+            // The glinted quads again, for `gbuffers_armor_glint` (Iris draws the glint as its
+            // own pass over the item, with the glint texture at the scrolled UVs).
+            if pack {
+                for (kind, glint) in [(GLINT_ITEM, false), (GLINT_ARMOR, true)] {
+                    if !drawn[kind] {
+                        continue;
+                    }
+                    let begin = self.scratch.len() as u32;
+                    for quad in run.chunks_exact(4) {
+                        let code = quad[0].layer & 0xffff;
+                        let wanted = if glint {
+                            code == 36
+                        } else {
+                            matches!(code, 7 | 8 | 33)
+                        };
+                        if wanted {
+                            self.scratch
+                                .extend(quad.iter().map(|v| glinted(v, glint, glint_ticks)));
+                        }
+                    }
+                    let quads = (self.scratch.len() as u32 - begin) / 4;
+                    if quads > 0 {
+                        self.draws.push(Draw {
+                            base: begin,
+                            quads,
+                            program: kind,
+                            pack: true,
+                            shadow: false,
+                            slot,
+                        });
+                    }
+                }
+            }
         }
         if self.draws.is_empty() {
             return;
@@ -414,12 +464,69 @@ fn plain(run: &[Vertex]) -> bool {
         .all(|v| !matches!(v.layer & 0xffff, 2 | 4 | 6 | 9 | 10 | 11 | 12 | 34))
 }
 
+/// Whether a run holds only cracks (overlay codes 11 and 12, breaking.rs).
+fn cracks(run: &[Vertex]) -> bool {
+    run.iter()
+        .step_by(4)
+        .all(|v| matches!(v.layer & 0xffff, 11 | 12))
+}
+
+/// Cracks as a gbuffers program reads them: Horizon's entity shader wraps each crack's
+/// SheetedDecal UV inside its stage sprite (origin in the light bytes) per pixel; here the
+/// quad's UVs move to the sprite once, from the integer below the quad's least UV (a face of
+/// a block spans one unit). They are unlit: full light, as Iris's CRUMBLING key draws them.
+fn crack_uvs(vertices: &mut [Vertex], [width, height]: [f32; 2]) {
+    for quad in vertices.chunks_exact_mut(4) {
+        let base = quad
+            .iter()
+            .fold([f32::MAX; 2], |m, v| [m[0].min(v.uv[0]), m[1].min(v.uv[1])]);
+        let base = base.map(|b| (b + 1e-4).floor());
+        for v in quad.iter_mut() {
+            let [u0, v0] = [v.light & 0xFFFF, v.light >> 16].map(|q| q as f32 / 65535.0);
+            // Short of 1, so a nearest sample at the far edge stays in the sprite.
+            let local = [
+                (v.uv[0] - base[0]).clamp(0.0, 0.999),
+                (v.uv[1] - base[1]).clamp(0.0, 0.999),
+            ];
+            v.uv = [u0 + local[0] * width, v0 + local[1] * height];
+            v.light = 240 | 240 << 8;
+        }
+    }
+}
+
+/// A glinted vertex as `gbuffers_armor_glint` reads it (vanilla's POSITION_TEX glint): its
+/// glint UV (an item's `GLINT_TEXTURING`, or an armour layer's model UV scrolled as
+/// `ARMOR_ENTITY_GLINT_TEXTURING` does, entity.wgsl's `armor_glint_uv`), white, full light.
+fn glinted(v: &Vertex, armor: bool, ticks: f32) -> Vertex {
+    let uv = if armor {
+        let offset0 = (ticks % 110000.0) / 110000.0;
+        let offset1 = (ticks % 30000.0) / 30000.0;
+        let (s, c) = 0.17453292f32.sin_cos();
+        let [x, y] = v.glint_uv.map(|t| t * 0.16);
+        [x * c - y * s - offset0, x * s + y * c + offset1]
+    } else {
+        v.glint_uv
+    };
+    Vertex {
+        uv,
+        color: 0xffff_ffff,
+        light: 240 | 240 << 8,
+        layer: 0,
+        ..*v
+    }
+}
+
 /// The programs of entity runs, in the order they draw.
 pub const ENTITY: usize = 0;
 pub const BLOCK: usize = 1;
 pub const TRANSLUCENT: usize = 2;
 pub const PARTICLE: usize = 3;
-pub const PROGRAMS: usize = 4;
+/// The cracks on blocks being broken (`gbuffers_damagedblock`).
+pub const DAMAGED: usize = 4;
+/// The glint over items, and over armour (`gbuffers_armor_glint`, two textures).
+pub const GLINT_ITEM: usize = 5;
+pub const GLINT_ARMOR: usize = 6;
+pub const PROGRAMS: usize = 7;
 
 /// Which program draws `span`'s run, given which of them (or their fallbacks) the pack has;
 /// `None`: Horizon draws it.
@@ -440,6 +547,8 @@ pub fn program_of(span: &EntitySpan) -> Option<usize> {
         BLOCK
     } else if span.stage == render_stage("PARTICLES") {
         PARTICLE
+    } else if span.stage == render_stage("DESTROY") {
+        DAMAGED
     } else {
         return None;
     })
@@ -483,15 +592,33 @@ mod tests {
         let all = [true; PROGRAMS];
         assert_eq!(drawn_by_pack(&spans[0], all), Some(ENTITY));
         assert_eq!(drawn_by_pack(&spans[1], all), Some(PARTICLE));
-        assert_eq!(drawn_by_pack(&spans[1], [true, true, true, false]), None);
-        assert_eq!(drawn_by_pack(&spans[2], [true, false, true, true]), None);
+        assert_eq!(
+            drawn_by_pack(&spans[1], [true, true, true, false, true, true, true]),
+            None
+        );
+        assert_eq!(
+            drawn_by_pack(&spans[2], [true, false, true, true, true, true, true]),
+            None
+        );
         assert_eq!(drawn_by_pack(&spans[2], all), Some(BLOCK));
         let shadow = EntitySpan {
             translucent: true,
             ..spans[0]
         };
         assert_eq!(drawn_by_pack(&shadow, all), Some(TRANSLUCENT));
-        assert_eq!(drawn_by_pack(&span(0, "DESTROY", 0), all), None);
+        assert_eq!(drawn_by_pack(&span(0, "DESTROY", 0), all), Some(DAMAGED));
+        // A crack's UVs land in its stage sprite, from the light bytes' origin.
+        let mut quad = [0, 1, 2, 3].map(|i| Vertex {
+            uv: [[-1.0, -1.0], [0.0, -1.0], [0.0, 0.0], [-1.0, 0.0]][i],
+            light: crate::breaking::stage_light([0.5, 0.25]),
+            layer: 11,
+            ..bytemuck::Zeroable::zeroed()
+        });
+        assert!(cracks(&quad));
+        crack_uvs(&mut quad, [0.125, 0.0625]);
+        assert!((quad[0].uv[0] - 0.5).abs() < 1e-4 && (quad[0].uv[1] - 0.25).abs() < 1e-4);
+        assert!((quad[2].uv[0] - (0.5 + 0.125 * 0.999)).abs() < 1e-4);
+        assert_eq!(quad[1].light, 240 | 240 << 8);
         // A beacon beam's quads stay Horizon's.
         assert!(plain(&[v(0), v(0), v(0), v(0), v(1)]));
         assert!(!plain(&[v(0), v(0), v(0), v(0), v(6)]));

@@ -69,19 +69,18 @@ impl BlockIds {
         out
     }
 
-    /// The id of block `name` (`minecraft:stone`) in the state with `properties`. The rule with
-    /// the most filters that all match wins, then the first in the file (one name belongs to
-    /// one id; a filtered entry is the more specific one).
+    /// The id of block `name` (`minecraft:stone`) in the state with `properties`: the first
+    /// rule in the file whose filters all match, as Iris maps states (`putIfAbsent` in file
+    /// order, for OptiFine parity), however specific a later rule is.
     pub fn id<'a>(&self, name: &str, properties: impl Fn(&str) -> Option<&'a str>) -> Option<i32> {
         self.rules
             .iter()
             .filter(|r| r.name == name)
-            .filter(|r| {
+            .find(|r| {
                 r.filters
                     .iter()
                     .all(|(k, vs)| properties(k).is_some_and(|v| vs.iter().any(|x| x == v)))
             })
-            .min_by_key(|r| std::cmp::Reverse(r.filters.len()))
             .map(|r| r.id)
     }
 
@@ -116,7 +115,7 @@ mod tests {
         assert_eq!(ids.id("mod:thing", none), Some(10));
         assert_eq!(ids.id("minecraft:glass", none), None);
         let snowy = |s: &'static str| move |k: &str| (k == "snowy").then_some(s);
-        // The filtered entry is the more specific one.
+        // The filtered entry comes first in the file, so it wins where it matches.
         assert_eq!(ids.id("minecraft:grass_block", snowy("false")), Some(10));
         assert_eq!(ids.id("minecraft:grass_block", snowy("true")), Some(11));
         let leaves = |p: &'static str, d: &'static str| {
@@ -133,6 +132,10 @@ mod tests {
         assert_eq!(ids.id("minecraft:oak_leaves", leaves("true", "3")), None);
         assert_eq!(ids.id("minecraft:oak_leaves", leaves("false", "1")), None);
         assert_eq!(ids.notes.len(), 1, "{:?}", ids.notes);
+        // A later, more specific line does not override an earlier one (Iris's putIfAbsent).
+        let text = "block.20=podzol\nblock.21=podzol:snowy=true\n";
+        let ids = BlockIds::parse(&Properties::parse(text, &Macros::standard()));
+        assert_eq!(ids.id("minecraft:podzol", snowy("true")), Some(20));
     }
 
     #[test]

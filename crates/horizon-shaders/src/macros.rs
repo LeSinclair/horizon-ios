@@ -3,12 +3,42 @@
 
 use std::collections::BTreeMap;
 
-/// The Iris feature flags (`iris.features.*`) Horizon has.
-const FEATURES: [&str; 4] = [
+/// The Iris feature flags (`iris.features.*`) Horizon has (Iris's `FeatureFlags`, less those
+/// Horizon cannot give: tessellation, the fade variable, more than two shadowcolor buffers).
+const FEATURES: [&str; 8] = [
+    "BLOCK_EMISSION_ATTRIBUTE",
     "COMPUTE_SHADERS",
     "CUSTOM_IMAGES",
     "ENTITY_TRANSLUCENT",
+    "PER_BUFFER_BLENDING",
+    "SEPARATE_HARDWARE_SAMPLERS",
     "SSBO",
+    "TEXTURE_FILTERING",
+];
+
+/// `IRIS_VERSION` of the Iris whose behaviour Horizon follows (1.11.4 → 11104, Iris's
+/// `StandardMacros.formatVersionString`). Packs gate features on it: Complementary reads
+/// `cameraPositionInt`/`Fract` and lays its clouds out differently from 1.8 on.
+pub const IRIS_VERSION: u32 = 11104;
+
+/// Distant Horizons' block kinds (`DH_BLOCK_*`), which Iris defines with or without the mod.
+const DH_BLOCKS: [&str; 16] = [
+    "UNKNOWN",
+    "LEAVES",
+    "STONE",
+    "WOOD",
+    "METAL",
+    "DIRT",
+    "LAVA",
+    "DEEPSLATE",
+    "SNOW",
+    "SAND",
+    "TERRACOTTA",
+    "NETHER_STONE",
+    "WATER",
+    "GRASS",
+    "AIR",
+    "ILLUMINATED",
 ];
 
 /// `MC_VERSION` of the version Horizon plays: 26.3 → 260300.
@@ -102,11 +132,80 @@ impl Macros {
         // Packs take Iris's extensions (compute programs, images, custom textures) where this
         // is defined.
         m.define("IS_IRIS", "");
+        m.define("IRIS_VERSION", IRIS_VERSION.to_string());
+        // Entities, block entities and particles are drawn one by one (`separateEntityDraws`).
+        m.define("IRIS_REQUIRES_SEPARATE_ENTITY_DRAWS", "");
+        m.define("MC_MIPMAP_LEVEL", "4");
+        for (i, kind) in DH_BLOCKS.iter().enumerate() {
+            m.define(format!("DH_BLOCK_{kind}"), i.to_string());
+        }
         m
     }
 
-    /// `iris.features.optional`'s features Horizon has, as `IRIS_FEATURE_<name>`; a note for
-    /// each feature `iris.features.required` names that it lacks.
+    /// The GPU's `MC_GL_VENDOR_*` and `MC_GL_RENDERER_*`, as Iris names them from the GL vendor
+    /// and renderer strings (`StandardMacros.getVendor`/`getRenderer`): `vendor` is the PCI
+    /// vendor id, `name` the adapter's name. Packs work around drivers with them (Complementary's
+    /// AMD reflection fix).
+    pub fn define_gpu(&mut self, vendor: u32, name: &str) {
+        let vendor = match vendor {
+            0x1002 | 0x1022 => "MC_GL_VENDOR_AMD",
+            0x10de => "MC_GL_VENDOR_NVIDIA",
+            0x8086 => "MC_GL_VENDOR_INTEL",
+            _ => "MC_GL_VENDOR_OTHER",
+        };
+        self.define(vendor, "");
+        let name = name.to_ascii_lowercase();
+        let renderer = [
+            ("amd", "RADEON"),
+            ("ati", "RADEON"),
+            ("radeon", "RADEON"),
+            ("gallium", "GALLIUM"),
+            ("intel", "INTEL"),
+            ("geforce", "GEFORCE"),
+            ("nvidia", "GEFORCE"),
+            ("quadro", "QUADRO"),
+            ("nvs", "QUADRO"),
+            ("mesa", "MESA"),
+            ("apple", "APPLE"),
+        ]
+        .iter()
+        .find(|(prefix, _)| name.starts_with(prefix))
+        .map_or("OTHER", |(_, r)| r);
+        self.define(format!("MC_GL_RENDERER_{renderer}"), "");
+    }
+
+    /// `COLOR_SPACE_*` (Iris's `ColorSpace` ordinals) for a pack with `supportsColorCorrection`;
+    /// Horizon's output stays sRGB, so `currentColorSpace` is always `COLOR_SPACE_SRGB`.
+    pub fn define_color_spaces(&mut self, properties: &crate::Properties) {
+        if properties
+            .get("supportsColorCorrection")
+            .is_some_and(|v| v.trim() == "true")
+        {
+            for (i, space) in ["SRGB", "DCI_P3", "DISPLAY_P3", "REC2020", "ADOBE_RGB"]
+                .iter()
+                .enumerate()
+            {
+                self.define(format!("COLOR_SPACE_{space}"), i.to_string());
+            }
+        }
+    }
+
+    /// `MC_MIPMAP_LEVEL`: the Mipmap Levels option.
+    pub fn define_mipmap_level(&mut self, levels: u32) {
+        self.define("MC_MIPMAP_LEVEL", levels.to_string());
+    }
+
+    /// Every feature Horizon has as `IRIS_FEATURE_<name>`: what `shaders.properties` is read
+    /// with (Iris's `finalEnvironmentDefines`), before the pack says which it wants.
+    pub fn define_all_features(&mut self) {
+        for feature in FEATURES {
+            self.define(format!("IRIS_FEATURE_{feature}"), "");
+        }
+    }
+
+    /// `iris.features.optional`'s features Horizon has, as `IRIS_FEATURE_<name>` spelled as the
+    /// pack spells it (Iris compares them in upper case); a note for each feature
+    /// `iris.features.required` names that it lacks.
     pub fn define_features(&mut self, properties: &crate::Properties) -> Vec<String> {
         let words = |key: &str| {
             properties
@@ -114,14 +213,18 @@ impl Macros {
                 .map(|v| v.split_whitespace().map(str::to_owned).collect::<Vec<_>>())
                 .unwrap_or_default()
         };
+        let known = |f: &str| {
+            let upper = f.to_ascii_uppercase();
+            FEATURES.contains(&upper.as_str())
+        };
         for feature in words("iris.features.optional") {
-            if FEATURES.contains(&feature.as_str()) {
+            if known(&feature) {
                 self.define(format!("IRIS_FEATURE_{feature}"), "");
             }
         }
         words("iris.features.required")
             .into_iter()
-            .filter(|f| !FEATURES.contains(&f.as_str()))
+            .filter(|f| !known(f))
             .map(|f| format!("the pack requires `{f}`, which is not supported yet"))
             .collect()
     }

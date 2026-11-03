@@ -261,13 +261,13 @@ impl Game<'_> {
         }
         let in_water =
             fog_type(&self.world, self.res.facts(), eye, self.forward()) == FogType::Water;
-        let water =
-            (in_water && !spectator).then(|| (self.eye_brightness(eye), self.yaw, self.pitch));
+        let water = (in_water && !spectator && self.pack_allows_underwater_overlay())
+            .then(|| (self.eye_brightness(eye), self.yaw, self.pitch));
         // Hud.extractCameraOverlays; the spyglass scope (and its easing) is
         // drawn on the HUD by draw_spyglass.
         let fx = &self.screen_fx;
         let overlays = hud_overlays::CameraOverlays {
-            vignette: self.settings.vignette.then_some((
+            vignette: (self.settings.vignette && self.pack_allows_vignette()).then_some((
                 fx.vignette_brightness,
                 self.border.warning_strength(p.position.x, p.position.z),
             )),

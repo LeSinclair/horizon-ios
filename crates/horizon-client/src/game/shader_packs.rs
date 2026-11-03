@@ -41,7 +41,9 @@ pub(super) fn read_shader_options(
     let chosen = chosen_shader_options(name);
     let pack = pack.with_chosen(chosen.clone());
     let text = pack.read_text("shaders.properties").unwrap_or_default();
-    let properties = Properties::parse(&text, &horizon_shaders::with_options(&pack, macros));
+    let mut macros = macros.clone();
+    macros.define_all_features();
+    let properties = Properties::parse(&text, &horizon_shaders::with_options(&pack, &macros));
     let screens = horizon_shaders::Screens::parse(&properties, &options);
     Some(ShaderOptions::new(
         name.to_owned(),
@@ -107,10 +109,18 @@ pub(super) struct PackIds {
     /// −1, or 0 without the file (5.3).
     items: HashMap<String, i32>,
     missing_item: i32,
-    /// `oldHandLight` (3.2): the first held item and light are those of the brighter hand.
+    /// `oldHandLight` (3.2): the first held light is that of the brighter hand.
     old_hand_light: bool,
     /// `oldLighting`: `true` keeps the game's face shading in the block colours.
     old_lighting: bool,
+    /// `separateAo`, `ambientOcclusionLevel` and `block.properties`' `layer.*`.
+    mesh: horizon_client::mesher::PackMesh,
+    /// The Shadow Quality the pack was loaded with (percent): another one loads it again.
+    shadow_quality: u32,
+    /// `vignette` and `underwaterOverlay`: the game's own vignette and underwater overlay
+    /// over the pack's picture (both off unless the pack turns them on, as in Iris).
+    vignette: bool,
+    underwater_overlay: bool,
 }
 
 impl Game<'_> {
@@ -131,8 +141,16 @@ impl Game<'_> {
         // A `shaders/` pack lights the faces itself unless `oldLighting=true`: sections mesh
         // without the game's face shading (the pack loaded or dropped below shows next frame).
         let pack_lighting = self.pack_ids.as_ref().is_some_and(|ids| !ids.old_lighting);
-        if self.streaming.shader_pack_lighting != pack_lighting {
+        let pack_mesh = self
+            .pack_ids
+            .as_ref()
+            .map(|ids| ids.mesh.clone())
+            .unwrap_or_default();
+        if self.streaming.shader_pack_lighting != pack_lighting
+            || self.streaming.shader_pack_mesh != pack_mesh
+        {
             self.streaming.shader_pack_lighting = pack_lighting;
+            self.streaming.shader_pack_mesh = pack_mesh;
             self.all_sections_changed();
         }
         static DEV_PACK: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
@@ -141,6 +159,17 @@ impl Game<'_> {
             dev.as_deref().unwrap_or(&self.settings.horizon.shader_pack),
             &self.settings.mods,
         );
+        // Another Shadow Quality: the pack loads again with it.
+        if self
+            .pack_ids
+            .as_ref()
+            .is_some_and(|ids| ids.shadow_quality != self.settings.horizon.shader_shadow_quality)
+        {
+            self.pack_ids = None;
+            if let Some(renderer) = &mut self.renderer {
+                renderer.drop_shader_packs();
+            }
+        }
         if self.native_shaders.picked != picked {
             // Another pack, or none: drop what ran.
             self.native_shaders = super::native_shaders::NativeShaders::picking(picked);
@@ -174,15 +203,26 @@ impl Game<'_> {
                     Ok(pack) => {
                         let mut macros = Macros::standard();
                         renderer.define_pack_macros(&mut macros);
+                        macros.define_mipmap_level(self.settings.mipmap_levels.max(0) as u32);
+                        // OptiFine's Shadow Quality: the map's size, and the macro packs read.
+                        let shadow_quality = self.settings.horizon.shader_shadow_quality;
+                        macros.define(
+                            "MC_SHADOW_QUALITY",
+                            format!("{:?}", shadow_quality as f32 / 100.0),
+                        );
                         let text = pack.read_text("shaders.properties").unwrap_or_default();
-                        // Its conditionals test the pack's options too.
+                        // Its conditionals test the pack's options too, and every feature
+                        // Horizon has (Iris reads the file with all of them defined).
+                        let mut properties_macros = macros.clone();
+                        properties_macros.define_all_features();
                         let properties = Properties::parse(
                             &text,
-                            &horizon_shaders::with_options(&pack, &macros),
+                            &horizon_shaders::with_options(&pack, &properties_macros),
                         );
                         for note in macros.define_features(&properties) {
                             log::warn!("shader pack {name}: {note}");
                         }
+                        macros.define_color_spaces(&properties);
                         for note in &properties.notes {
                             log::warn!(
                                 "shader pack {name}: shaders.properties:{}: {}",
@@ -191,14 +231,33 @@ impl Game<'_> {
                             );
                         }
                         let folder = dimension_folder(&pack, dimension);
-                        let inputs = renderer.pack_inputs();
+                        let separate_ao = properties
+                            .get("separateAo")
+                            .is_some_and(|v| v.trim() == "true");
+                        let inputs = renderer.pack_inputs(separate_ao);
                         let mut post = load_post(&pack, &folder, &properties, &macros, &inputs);
+                        if shadow_quality != 100 {
+                            let s = &mut post.config.shadow;
+                            s.resolution = ((s.resolution as f32 * shadow_quality as f32 / 100.0)
+                                .round() as u32)
+                                .clamp(16, 16384);
+                        }
                         let biomes = world_biomes!(self);
                         let names: Vec<&str> =
                             biomes.list.iter().map(|b| b.name.as_str()).collect();
                         post.custom.set_biomes(&names);
                         let text = pack.read_text("block.properties").unwrap_or_default();
-                        let ids = BlockIds::parse(&Properties::parse(&text, &macros));
+                        let block_properties = Properties::parse(&text, &macros);
+                        let ids = BlockIds::parse(&block_properties);
+                        let flag = |key: &str| properties.get(key).map(|v| v.trim() == "true");
+                        // `separateAo` puts smooth lighting into the colour's alpha, which only a
+                        // pack drawing the terrain reads.
+                        let mesh = horizon_client::mesher::PackMesh {
+                            separate_ao: flag("separateAo").unwrap_or(false)
+                                && post.terrain.is_some(),
+                            ao_level: post.config.smoothing.ambient_occlusion,
+                            layers: block_layers(&self.pack, &block_properties),
+                        };
                         for note in &ids.notes {
                             log::warn!("shader pack {name}: block.properties: {note}");
                         }
@@ -228,6 +287,10 @@ impl Game<'_> {
                             missing_block: if ids.is_empty() { 0 } else { 65535 },
                             blocks: ids.clone(),
                             block_states: RefCell::default(),
+                            mesh,
+                            shadow_quality,
+                            vignette: flag("vignette").unwrap_or(false),
+                            underwater_overlay: flag("underwaterOverlay").unwrap_or(false),
                         });
                         let started_ids = std::time::Instant::now();
                         let table = block_id_table(&self.pack, &ids);
@@ -263,7 +326,12 @@ impl Game<'_> {
             }
         }
         let lerp = |(old, new): (f32, f32)| old + (new - old) * partial;
-        let at = camera.floor().as_ivec3();
+        // CommonUniforms.getEyeBrightness: the camera entity's feet x and z at its eye height.
+        let at = self
+            .eye_position()
+            .map_or(camera, glam::DVec3::from_array)
+            .floor()
+            .as_ivec3();
         let light = self.world.light(at.x, at.y, at.z);
         let biome = self
             .world
@@ -274,6 +342,42 @@ impl Game<'_> {
         let info = biome.map(|b| world_biomes!(self).get(b));
         let shape = self.world.shape;
         let (end_flash, previous_end_flash, end_flash_angles) = self.end_flash_for_pack(partial);
+        // IrisExclusiveUniforms: the outlined block (only while the game draws its outline).
+        let adventure = self.mode == horizon_client::command::args::GameMode::Adventure;
+        let outlined = (!self.ui.hide_gui && (self.may_build() || adventure))
+            .then(|| self.pick())
+            .flatten();
+        let (selected_block, selected_block_pos) = match outlined {
+            Some(h) => {
+                let state = self.world.block(h.pos[0], h.pos[1], h.pos[2]);
+                let id = self.pack_ids.as_ref().map_or(0, |ids| {
+                    self.pack
+                        .assets
+                        .registry
+                        .state(state)
+                        .and_then(|s| {
+                            ids.blocks
+                                .id(&s.name, |k| s.properties.get(k).map(String::as_str))
+                        })
+                        .unwrap_or(0)
+                });
+                let centre = glam::DVec3::from_array(h.pos.map(f64::from)) + 0.5 - camera;
+                (id, centre.as_vec3().to_array())
+            }
+            None => (0, [-256.0; 3]),
+        };
+        // `lightningBoltPosition`: any bolt, from the camera, w = 1.
+        let lightning = self.bolts.first().map_or([0.0; 4], |b| {
+            let d = glam::DVec3::from_array(b.at) - camera;
+            [d.x as f32, d.y as f32, d.z as f32, 1.0]
+        });
+        let filtering = self.settings.file.int("textureFiltering").clamp(0, 2);
+        let texture_filtering = filtering;
+        let anisotropy = if filtering == 2 {
+            1 << self.settings.file.int("maxAnisotropyBit").clamp(0, 4)
+        } else {
+            0
+        };
         PackInputs {
             day_time: self.world.day_time,
             rain: lerp(self.world.weather.rain_level),
@@ -284,7 +388,14 @@ impl Game<'_> {
                 CameraFluid::Lava => 2,
                 CameraFluid::PowderSnow => 3,
             },
-            blindness: f32::from(u8::from(self.potions.effects.get("blindness").is_some())),
+            // CommonUniforms.getBlindness: 1 while infinite, else the seconds left, up to 1.
+            blindness: self.potions.effects.get("blindness").map_or(0.0, |e| {
+                if e.duration < 0 {
+                    1.0
+                } else {
+                    (e.duration as f32 / 20.0).clamp(0.0, 1.0)
+                }
+            }),
             eye_light: [i32::from(light & 15), i32::from(light >> 4)],
             hide_gui: self.ui.hide_gui,
             brightness: self.settings.gamma,
@@ -312,6 +423,117 @@ impl Game<'_> {
             end_flash,
             previous_end_flash,
             end_flash_angles,
+            cloud_time: ((self.world.game_time.rem_euclid(256 * 400)) as f32 + partial) * 0.03,
+            fixed_time: false,
+            water_vision: self
+                .fog
+                .water_vision(self.camera_fluid(camera.to_array()) == CameraFluid::Water),
+            player: self.pack_player_state(camera),
+            held_light_color: [[1.0; 3]; 2],
+            selected_block,
+            selected_block_pos,
+            lightning,
+            heavy_fog: self.boss_overlay.should_create_world_fog(),
+            sea_level: match self.dim {
+                Dim::Overworld => 63,
+                Dim::Nether => 32,
+                Dim::End => 0,
+            },
+            has_ceiling: self.dim == Dim::Nether,
+            has_skylight: self.dim == Dim::Overworld,
+            ambient_light: match self.dim {
+                Dim::Nether => 0.1,
+                Dim::End => 0.25,
+                Dim::Overworld => 0.0,
+            },
+            texture_filtering,
+            anisotropy,
+            // The Chunk Fade-In option's default, 0.75 s.
+            chunk_fade_time_inv: 1.0 / 750.0,
+        }
+    }
+
+    /// The local player as Iris's player uniforms read it.
+    fn pack_player_state(
+        &mut self,
+        camera: glam::DVec3,
+    ) -> horizon_client::gfx::pack_uniforms::PlayerState {
+        let invisible = self.own_invisible();
+        let spectator = self.mode == horizon_client::command::args::GameMode::Spectator;
+        let survival = matches!(
+            self.mode,
+            horizon_client::command::args::GameMode::Survival
+                | horizon_client::command::args::GameMode::Adventure
+        );
+        let (mood, constant_mood) = (self.ambience.moodiness, self.ambience.constant_moodiness);
+        let vehicle = self
+            .riding
+            .and_then(|id| self.mobs.iter().find(|m| m.id == id && !m.removed));
+        let (vehicle_id, vehicle_in_water, vehicle_look, relative_vehicle) = match vehicle {
+            Some(m) => {
+                let id = self.pack_ids.as_ref().map_or(0, |ids| {
+                    ids.entities
+                        .get(m.kind.id.as_str())
+                        .copied()
+                        .unwrap_or(ids.missing_entity)
+                });
+                let yaw = m.yaw.to_radians();
+                let look = [-yaw.sin(), 0.0, yaw.cos()];
+                let at = glam::DVec3::new(
+                    f64::from(m.position.x),
+                    f64::from(m.position.y),
+                    f64::from(m.position.z),
+                );
+                let relative = (camera - at).as_vec3().to_array();
+                (
+                    id,
+                    m.fluids.in_water && !m.fluids.eye_in_water,
+                    look,
+                    relative,
+                )
+            }
+            None => (0, false, [0.0; 3], [0.0; 3]),
+        };
+        let Some(p) = self.player.as_mut() else {
+            return horizon_client::gfx::pack_uniforms::PlayerState {
+                invisible,
+                spectator,
+                mood,
+                constant_mood,
+                ..Default::default()
+            };
+        };
+        let max_health = p.attribute("minecraft:max_health").unwrap_or(20.0) as f32;
+        let armor = p
+            .attribute("minecraft:armor")
+            .or_else(|_| p.attribute("armor"))
+            .unwrap_or(0.0) as f32;
+        let eye_in_water = p.is_eye_in_fluid(horizon_client::motion::WATER);
+        horizon_client::gfx::pack_uniforms::PlayerState {
+            sneaking: p.pose == horizon_client::pose::Pose::Crouching,
+            sprinting: p.sprinting,
+            hurt: p.health.hurt_animation_time > 0,
+            invisible,
+            burning: p.fire_ticks > 0,
+            on_ground: p.ground.on_ground,
+            elytra: p.fall_flying,
+            swimming: p.swimming,
+            feet_in_water: p.fluids.was_touching_water && !eye_in_water,
+            riding: p.is_passenger || self.riding.is_some(),
+            spectator,
+            vehicle_id,
+            vehicle_in_water,
+            vehicle_look,
+            relative_vehicle,
+            survival,
+            health: p.health.health() / max_health.max(1e-6),
+            max_health,
+            hunger: p.health.food.food as f32 / 20.0,
+            armor: armor / 50.0,
+            air: p.air as f32 / 300.0,
+            max_air: 300.0,
+            mood,
+            constant_mood,
         }
     }
 
@@ -370,24 +592,40 @@ impl Game<'_> {
         let (Some(ids), Some(lum)) = (&self.pack_ids, &self.luminance) else {
             return ([0; 2], [0; 2]);
         };
+        // IrisItemLightProvider: a block item's default state's light, nothing for other items
+        // (a lava bucket gives none, though dynamic lights count it).
         let hands = [self.selected, super::shield::OFFHAND_SLOT].map(|slot| {
             let item = self.stack_in(slot).map(|s| &*s.item);
             let id = item.and_then(|i| ids.items.get(i).copied());
-            (
-                id.unwrap_or(ids.missing_item),
-                item.map_or(0, |i| i32::from(lum.of(i))),
-            )
+            let light = item
+                .filter(|i| *i != "minecraft:lava_bucket")
+                .map_or(0, |i| i32::from(lum.of(i)));
+            (id.unwrap_or(ids.missing_item), light)
         });
-        let first = if ids.old_hand_light && hands[1].1 > hands[0].1 {
-            hands[1]
+        // `oldHandLight`: the main hand's light is the brighter hand's; its id stays its own
+        // (IdMapUniforms.HeldItemSupplier).
+        let main_light = if ids.old_hand_light {
+            hands[0].1.max(hands[1].1)
         } else {
-            hands[0]
+            hands[0].1
         };
-        ([first.0, hands[1].0], [first.1, hands[1].1])
+        ([hands[0].0, hands[1].0], [main_light, hands[1].1])
     }
 }
 
 impl Game<'_> {
+    /// Whether the game draws its vignette (Iris: only when a running pack asks for it).
+    pub(super) fn pack_allows_vignette(&self) -> bool {
+        self.pack_ids.as_ref().is_none_or(|ids| ids.vignette)
+    }
+
+    /// Whether the game draws its underwater overlay (Iris: only when the pack asks for it).
+    pub(super) fn pack_allows_underwater_overlay(&self) -> bool {
+        self.pack_ids
+            .as_ref()
+            .is_none_or(|ids| ids.underwater_overlay)
+    }
+
     /// Starts a span of the entity geometry at vertex `start` for entity type `name`
     /// (`minecraft:zombie`; "" for one the pack cannot name). Nothing without a pack.
     pub(super) fn mark_entity(&self, start: usize, name: &str) {
@@ -509,6 +747,46 @@ fn name_id(name: &str) -> i32 {
 /// their sprite layer, not their block. A layer takes the id of the block named like its sprite
 /// (`block/oak_leaves` for `oak_leaves`), else the id most blocks drawing it share (ties: the
 /// lowest); -1 when no block drawing it has one. y is 1 for the fluid sprites, -1 otherwise.
+/// `block.properties`' `layer.solid`, `layer.cutout`, `layer.cutout_mipped` and
+/// `layer.translucent` (Iris's `IdMap.parseRenderTypeMap`): every state of each named block
+/// draws in that layer. `None` when the pack moves no block.
+fn block_layers(
+    pack: &super::PackResources,
+    properties: &Properties,
+) -> Option<std::sync::Arc<[u8]>> {
+    use horizon_client::mesher::{LAYER_CUTOUT, LAYER_SOLID, LAYER_TRANSLUCENT};
+    let mut by_block: HashMap<String, u8> = HashMap::new();
+    for e in &properties.entries {
+        let layer = match e.key.strip_prefix("layer.") {
+            Some("solid") => LAYER_SOLID,
+            Some("cutout" | "cutout_mipped") => LAYER_CUTOUT,
+            Some("translucent") => LAYER_TRANSLUCENT,
+            _ => continue,
+        };
+        for word in e.value.split_whitespace() {
+            let name = if word.contains(':') {
+                word.to_owned()
+            } else {
+                format!("minecraft:{word}")
+            };
+            by_block.insert(name, layer);
+        }
+    }
+    if by_block.is_empty() {
+        return None;
+    }
+    let registry = pack.assets.registry;
+    let table: Vec<u8> = (0..registry.len())
+        .map(|i| {
+            registry
+                .state(horizon_world::registry::BlockStateId(i as u32))
+                .and_then(|s| by_block.get(s.name.as_str()).copied())
+                .unwrap_or(0)
+        })
+        .collect();
+    Some(table.into())
+}
+
 fn block_id_table(pack: &super::PackResources, ids: &BlockIds) -> Vec<i32> {
     use std::collections::{BTreeMap, BTreeSet};
     let layers = pack
@@ -517,15 +795,21 @@ fn block_id_table(pack: &super::PackResources, ids: &BlockIds) -> Vec<i32> {
         .values()
         .max()
         .map_or(0, |l| l + 1) as usize;
-    let mut table = vec![-1; layers * 2];
+    // Per sprite layer: the block id (-1 for none), then `mc_Entity.y` (1 for fluids, as
+    // Iris's render type bit) with the block's light emission (`at_midBlock.w`) at bit 8.
+    let mut table: Vec<i32> = (0..layers * 2)
+        .map(|i| if i % 2 == 0 { -1 } else { 0 })
+        .collect();
     if ids.is_empty() {
         return table;
     }
     let registry = pack.assets.registry;
     let catalog = &pack.render.model_catalog;
     let sprite = |name: &str| pack.render.sprite_layers.get(name).copied();
-    // (layer, id) -> (a block named like the sprite, the blocks).
-    let mut votes: BTreeMap<(u32, i32), (bool, BTreeSet<&str>)> = BTreeMap::new();
+    // (layer, id) -> (a block named like the sprite, the blocks, the least light any of
+    // their states drawing it gives: a sprite an unlit state shares glows not).
+    let mut votes: BTreeMap<(u32, i32), (bool, BTreeSet<&str>, u8)> = BTreeMap::new();
+    let tables = &pack.context.tables;
     for i in 0..registry.len() {
         let state_id = horizon_world::registry::BlockStateId(i as u32);
         let Some(state) = registry.state(state_id) else {
@@ -535,15 +819,19 @@ fn block_id_table(pack: &super::PackResources, ids: &BlockIds) -> Vec<i32> {
             continue;
         };
         let block = state.name.strip_prefix("minecraft:").unwrap_or(&state.name);
+        let emission = tables.emission(i).min(15);
         let mut vote = |layer: u32| {
             let named = pack
                 .layer_names
                 .get(&layer)
                 .and_then(|n| n.strip_prefix("block/"))
                 == Some(block);
-            let v = votes.entry((layer, id)).or_default();
+            let v = votes
+                .entry((layer, id))
+                .or_insert((false, BTreeSet::new(), 15));
             v.0 |= named;
             v.1.insert(&state.name);
+            v.2 = v.2.min(emission);
         };
         // Fluids draw from their own sprites.
         let fluid = match block {
@@ -563,24 +851,27 @@ fn block_id_table(pack: &super::PackResources, ids: &BlockIds) -> Vec<i32> {
             }
         }
     }
-    let mut best: BTreeMap<u32, (bool, usize, i32)> = BTreeMap::new();
-    for ((layer, id), (named, blocks)) in votes {
+    let mut best: BTreeMap<u32, ((bool, usize, i32), u8)> = BTreeMap::new();
+    for ((layer, id), (named, blocks, emission)) in votes {
         let candidate = (named, blocks.len(), -id);
-        let b = best.entry(layer).or_insert(candidate);
-        if candidate > *b {
-            *b = candidate;
+        let b = best.entry(layer).or_insert((candidate, emission));
+        if candidate > b.0 {
+            *b = (candidate, emission);
         }
     }
-    for (layer, (_, _, id)) in best {
+    for (layer, ((_, _, id), emission)) in best {
         if let Some(slot) = table.get_mut(layer as usize * 2) {
             *slot = -id;
+        }
+        if let Some(slot) = table.get_mut(layer as usize * 2 + 1) {
+            *slot |= i32::from(emission) << 8;
         }
     }
     for f in ["water_still", "water_flow", "lava_still", "lava_flow"] {
         if let Some(l) = sprite(&format!("minecraft:block/{f}"))
             && let Some(slot) = table.get_mut(l as usize * 2 + 1)
         {
-            *slot = 1;
+            *slot |= 1;
         }
     }
     table

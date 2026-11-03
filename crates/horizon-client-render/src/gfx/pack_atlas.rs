@@ -147,10 +147,20 @@ const FACE: &str = "    uint hz_q = (uint(gl_VertexIndex) & ~3u) * 6u;\n    \
         }\n    \
     }\n";
 
+/// GLSL: the centre of a flat-drawn quad's four texture coordinates, in atlas coordinates
+/// (after `FACE`, which reads the first three).
+const MID_UV: &str = "    uint hz_w3 = hz_vertices[hz_q + 21u];\n    \
+    vec2 hz_c0 = clamp(vec2(hz_w.x & 65535u, hz_w.x >> 16u) * hz_uv_scale, 0.0, 1.0);\n    \
+    vec2 hz_c1 = clamp(vec2(hz_w.y & 65535u, hz_w.y >> 16u) * hz_uv_scale, 0.0, 1.0);\n    \
+    vec2 hz_c2 = clamp(vec2(hz_w.z & 65535u, hz_w.z >> 16u) * hz_uv_scale, 0.0, 1.0);\n    \
+    vec2 hz_c3 = clamp(vec2(hz_w3 & 65535u, hz_w3 >> 16u) * hz_uv_scale, 0.0, 1.0);\n    \
+    hz_mid = (hz_cell + (hz_c0 + hz_c1 + hz_c2 + hz_c3) * 0.25) * hz_scale;\n";
+
 impl PackAtlas {
     /// The vertex inputs of a gbuffers program drawing terrain (`TerrainVertex`, terrain.wgsl's
     /// `vs_terrain` or, for `flat` draws, `vs_terrain_flat`), in atlas coordinates.
-    pub fn terrain_inputs(&self, flat: bool) -> horizon_shaders::GbuffersInputs {
+    /// `separate_ao`: the colour's alpha is smooth lighting (`separateAo`), else 1.
+    pub fn terrain_inputs(&self, flat: bool, separate_ao: bool) -> horizon_shaders::GbuffersInputs {
         let mut declarations = String::from(
             "layout(location = 0) in vec3 hz_v_pos;\nlayout(location = 1) in uvec2 hz_v_uv;\n\
              layout(location = 2) in uint hz_v_layer;\nlayout(location = 3) in vec4 hz_v_color;\n\
@@ -179,44 +189,53 @@ impl PackAtlas {
         ];
         let columns = self.columns;
         // UVs past a sprite (models up to 2, distant tiles) cannot repeat in an atlas: clamped.
-        // The colour's alpha holds HDR's emission level (`mesher::EMISSION_BITS`): packs get 1.
+        // Without `separateAo` the colour's alpha holds HDR's emission level
+        // (`mesher::EMISSION_BITS`): packs get 1.
+        let alpha = if separate_ao { "hz_v_color.a" } else { "1.0" };
         let body = format!(
             "    vec4 hz_origin = {origin};\n    \
              uint hz_layer = hz_v_layer & 32767u;\n    \
              hz_cell = vec2(float(hz_layer % {columns}u), float(hz_layer / {columns}u));\n    \
              hz_scale = vec2({:?}, {:?});\n    \
+             hz_uv_scale = hz_origin.w > 0.0 ? uintBitsToFloat(floatBitsToUint(hz_origin.w) & 0xff800000u) : fract(abs(hz_origin.w));\n    \
              hz_Vertex = vec4(hz_v_pos + hz_origin.xyz, 1.0);\n    \
-             hz_MultiTexCoord0 = vec4((hz_cell + clamp(vec2(hz_v_uv) * (hz_origin.w > 0.0 ? uintBitsToFloat(floatBitsToUint(hz_origin.w) & 0xff800000u) : fract(abs(hz_origin.w))), 0.0, 1.0)) * hz_scale, 0.0, 1.0);\n    \
+             hz_MultiTexCoord0 = vec4((hz_cell + clamp(vec2(hz_v_uv) * hz_uv_scale, 0.0, 1.0)) * hz_scale, 0.0, 1.0);\n    \
              hz_MultiTexCoord1 = vec4(float(hz_v_light.y), float(hz_v_light.x), 0.0, 1.0);\n    \
              hz_MultiTexCoord2 = hz_MultiTexCoord1;\n    \
-             hz_Color = vec4(hz_v_color.rgb, 1.0);\n    \
+             hz_Color = vec4(hz_v_color.rgb, {alpha});\n    \
              hz_Normal = vec3(0.0, 1.0, 0.0);\n    \
-             hz_tangent = vec4(1.0, 0.0, 0.0, 1.0);\n",
+             hz_tangent = vec4(1.0, 0.0, 0.0, 1.0);\n    \
+             hz_mid = (hz_cell + 0.5) * hz_scale;\n",
             scale[0], scale[1],
         );
         let mut body = body;
         if flat {
             body.push_str(FACE);
+            body.push_str(MID_UV);
         }
-        declarations.push_str("vec2 hz_cell; vec2 hz_scale; vec4 hz_tangent;\n");
+        declarations.push_str(
+            "vec2 hz_cell; vec2 hz_scale; float hz_uv_scale; vec4 hz_tangent; vec2 hz_mid;\n",
+        );
+        // Iris's `mc_Entity`: the block's id (-1 for none), the render type (1 for fluids),
+        // 0, 1.
         let entity = if flat {
-            "vec4(float(hz_block_ids[2u * hz_layer]), float(hz_block_ids[2u * hz_layer + 1u]), 0.0, 0.0)"
+            "vec4(float(hz_block_ids[2u * hz_layer]), float(hz_block_ids[2u * hz_layer + 1u] & 1), 0.0, 1.0)"
         } else {
-            "vec4(-1.0, -1.0, 0.0, 0.0)"
+            "vec4(-1.0, 0.0, 0.0, 1.0)"
         };
-        // The block a face belongs to: half a block behind its centre (the quad's diagonal).
+        // The block a face belongs to: half a block behind its centre (the quad's diagonal);
+        // w its light emission (`BLOCK_EMISSION_ATTRIBUTE`).
         let mid_block = if flat {
-            "vec4((floor((hz_p0 + hz_p2) * 0.5 - 0.5 * hz_Normal) + 0.5 - hz_v_pos) * 64.0, 0.0)"
+            "vec4((floor((hz_p0 + hz_p2) * 0.5 - 0.5 * hz_Normal) + 0.5 - hz_v_pos) * 64.0, float((hz_block_ids[2u * hz_layer + 1u] >> 8) & 15))"
         } else {
             "vec4(0.0)"
         };
+        // Iris's `mc_midTexCoord`: the middle of the quad's texture coordinates (Sodium's
+        // `texCentroid`), the sprite's middle for a quad drawn whole.
         let attributes = [
             ("mc_Entity", entity),
             ("at_midBlock", mid_block),
-            (
-                "mc_midTexCoord",
-                "vec4((hz_cell + 0.5) * hz_scale, 0.0, 1.0)",
-            ),
+            ("mc_midTexCoord", "vec4(hz_mid, 0.0, 1.0)"),
             ("at_tangent", "hz_tangent"),
             ("vaPosition", "hz_Vertex.xyz"),
             ("vaUV0", "hz_MultiTexCoord0.xy"),

@@ -37,7 +37,9 @@ mod translate;
 pub use biomes::{category as biome_category, precipitation as biome_precipitation};
 pub use block_ids::BlockIds;
 pub use condition::eval_condition;
-pub use config::{BUFFERS, Buffer, Config, Format, Kind, Shadow, buffer_index, draw_buffers};
+pub use config::{
+    BUFFERS, Buffer, Config, Format, Kind, Shadow, Smoothing, buffer_index, draw_buffers,
+};
 pub use core_shader::{BLOCKS, CoreProgram, Glue, SAMPLERS, translate_core};
 pub use custom::{Custom, Val};
 pub use discover::{Found, discover};
@@ -49,14 +51,16 @@ pub use options::{
 };
 pub use pack::{Pack, PackError};
 pub use post::{
-    Blend, BufferObject, BufferSize, CELESTIAL_BLEND, CustomImage, Factor, GameInputs, Group,
-    ImageSize, Post, PostProgram, ShadowCulling, TRANSLUCENT_BLEND, dimension_folder, load_post,
+    Blend, BufferObject, BufferSize, CELESTIAL_BLEND, CRUMBLING_BLEND, CustomImage, Factor,
+    GLINT_BLEND, GameInputs, Group, ImageSize, Post, PostProgram, ShadowCulling, TRANSLUCENT_BLEND,
+    dimension_folder, load_post,
 };
 pub use preprocess::{Diagnostic, Origin, Preprocessed, preprocess};
 pub use properties::{Entry, Note, Properties};
 pub use screens::{Item as ScreenItem, Screens};
 pub use textures::{
-    CustomTexture, Dim as TextureDim, Texels, Texture, TextureSource, decode_png, load_textures,
+    ANY_STAGE, CustomTexture, Dim as TextureDim, Texels, Texture, TextureSource, decode_png,
+    load_textures,
 };
 pub use translate::{
     AlphaTest, ComputeProgram, DRAW_UNIFORMS, Error, GbuffersInputs, GeometryInputs, Image,

@@ -665,6 +665,10 @@ impl MeshTables {
             animated_layers,
         })
     }
+    /// The light block state `state` gives off (0 to 15).
+    pub fn emission(&self, state: usize) -> u8 {
+        self.info.get(state).map_or(0, |s| s.emission)
+    }
     /// Whether a terrain sprite layer has an animated clip.
     pub fn is_animated(&self, layer: u16) -> bool {
         self.animated_layers
@@ -1079,7 +1083,34 @@ pub struct Mesher<'a> {
     pub smooth_lighting: bool,
     /// The `cutoutLeaves` option (fancy graphics); off makes leaves opaque.
     pub cutout_leaves: bool,
+    /// What a `shaders/` pack changes in the meshes (Iris's `WorldRenderingSettings`).
+    pub pack: PackMesh,
 }
+/// How a `shaders/` pack wants terrain meshed (Iris's `WorldRenderingSettings`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PackMesh {
+    /// `separateAo`: smooth lighting's darkening goes into the colour's alpha (0..255), the
+    /// colour keeps only its tint (Iris's `XHFPTerrainVertex`).
+    pub separate_ao: bool,
+    /// `ambientOcclusionLevel`: each block's shade brightness `b` counts as `1 - level (1 - b)`
+    /// (Iris's `MixinBlockStateBehavior`), so 0 removes smooth lighting's darkening.
+    pub ao_level: f32,
+    /// `block.properties`' `layer.*`: by block state, 0 the game's layer, else
+    /// [`LAYER_SOLID`], [`LAYER_CUTOUT`] or [`LAYER_TRANSLUCENT`].
+    pub layers: Option<std::sync::Arc<[u8]>>,
+}
+impl Default for PackMesh {
+    fn default() -> Self {
+        Self {
+            separate_ao: false,
+            ao_level: 1.0,
+            layers: None,
+        }
+    }
+}
+pub const LAYER_SOLID: u8 = 1;
+pub const LAYER_CUTOUT: u8 = 2;
+pub const LAYER_TRANSLUCENT: u8 = 3;
 impl Mesher<'_> {
     /// `region[dz][dx]` are the chunks around the meshed column (centre 1,1).
     pub fn mesh(&mut self, region: &[[Option<&Chunk>; 3]; 3], sy: i32) -> SectionMesh {
@@ -1144,7 +1175,11 @@ impl Mesher<'_> {
                     }
                     if state.fluid.kind() != FluidKind::Empty {
                         let water = tints.get(Resolver::Water, x, y, z);
-                        let shade = (self.nether_shading, self.shader_pack_lighting);
+                        let shade = (
+                            self.nether_shading,
+                            self.shader_pack_lighting,
+                            self.pack.separate_ao,
+                        );
                         fluid::tesselate(self.tables, shade, pad, water, &mut out, [x, y, z]);
                     }
                     if !state.model {
@@ -1189,6 +1224,12 @@ impl Mesher<'_> {
                                 )
                                 .unwrap_or(true);
                     }
+                    let layer = self
+                        .pack
+                        .layers
+                        .as_ref()
+                        .and_then(|l| l.get(id as usize).copied())
+                        .unwrap_or(0);
                     for model in &models {
                         for face in &model.faces {
                             if face.quad.cull.is_some_and(|d| !visible[d as usize]) {
@@ -1203,6 +1244,7 @@ impl Mesher<'_> {
                                 face,
                                 ao,
                                 state,
+                                layer,
                             );
                         }
                     }
@@ -1241,8 +1283,16 @@ impl Mesher<'_> {
         face: &BakedFace,
         ao: bool,
         state: &Info,
+        layer: u8,
     ) {
         let q = &face.quad;
+        // A pack's `layer.*` moves the block's faces into another layer.
+        let (translucent, opaque) = match layer {
+            LAYER_SOLID => (false, true),
+            LAYER_CUTOUT => (false, false),
+            LAYER_TRANSLUCENT => (true, false),
+            _ => (face.translucent, face.opaque),
+        };
         // A quad's own light (a model's glowing part) may raise the tier; whether it
         // shines all over stays the block's.
         let tier = (state.tier & !WHOLE).max(hdr_tier("", q.light_emission)) | state.tier & WHOLE;
@@ -1257,6 +1307,9 @@ impl Mesher<'_> {
             let info = &self.tables.info;
             let (brightness, coords) =
                 lighting::ambient_occlusion(pad, info, state, pos, &q.positions, q.facing);
+            // `ambientOcclusionLevel` scales every shade brightness the average is made of.
+            let level = self.pack.ao_level;
+            let brightness = brightness.map(|b| 1.0 - level * (1.0 - b));
             let gray = brightness.map(|b| lighting::scale(lighting::gray(b), directional));
             (gray, coords)
         } else {
@@ -1270,16 +1323,25 @@ impl Mesher<'_> {
         if self.tables.is_animated(face.layer as u16) {
             out.note_sprite_layer(face.layer as u16);
         }
-        let target = if face.translucent {
+        let target = if translucent {
             &mut out.translucent
         } else {
             &mut out.solid
         };
+        let separate_ao = self.pack.separate_ao;
         for i in 0..4 {
             let g = gray[i] as u32;
-            let rgb = match tint {
-                Some(t) => [16, 8, 0].map(|shift| g * (t >> shift & 255) / 255),
-                None => [g; 3],
+            let color = if separate_ao {
+                // The tint alone, smooth lighting's grey level in alpha.
+                let t = tint.unwrap_or(0xFF_FFFF);
+                let rgb = [16, 8, 0].map(|shift| t >> shift & 255);
+                pack_rgb(rgb) & 0x00FF_FFFF | g.min(255) << 24
+            } else {
+                let rgb = match tint {
+                    Some(t) => [16, 8, 0].map(|shift| g * (t >> shift & 255) / 255),
+                    None => [g; 3],
+                };
+                emitting(pack_rgb(rgb), tier)
             };
             let p = q.positions[i];
             target.push(TerrainVertex::new(
@@ -1287,12 +1349,12 @@ impl Mesher<'_> {
                 q.uv[i],
                 // Opaque leaves (forceOpaque) and quads over opaque texels draw in the
                 // solid layer: no alpha cutout (a dirt path's side skips its clear top row).
-                if face.opaque && !face.translucent || !self.cutout_leaves && state.leaves {
+                if opaque && !translucent || !self.cutout_leaves && state.leaves {
                     face.layer as u16 | OPAQUE_LAYER
                 } else {
                     face.layer as u16
                 },
-                emitting(pack_rgb(rgb), tier),
+                color,
                 pack_coords(lighting::with_emission(coords[i], q.light_emission)),
             ));
         }

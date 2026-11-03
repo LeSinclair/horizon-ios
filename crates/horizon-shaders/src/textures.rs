@@ -62,10 +62,26 @@ fn components(channels: u8) -> usize {
     }
 }
 
-/// Every `texture.*` entry, read and decoded, and a note for each that failed.
+/// The stage of a `customTexture.*`: every program reads it.
+pub const ANY_STAGE: &str = "*";
+
+/// Every `texture.*` and `customTexture.*` entry, read and decoded, and a note for each that
+/// failed.
 pub fn load_textures(pack: &Pack, properties: &Properties) -> (Vec<CustomTexture>, Vec<String>) {
     let (mut textures, mut notes) = (Vec::new(), Vec::new());
     for e in &properties.entries {
+        // `customTexture.<name>` (Iris): a texture every program's sampler `name` reads.
+        if let Some(name) = e.key.strip_prefix("customTexture.") {
+            match source(pack, e.value.trim()) {
+                Ok(source) => textures.push(CustomTexture {
+                    stage: ANY_STAGE.to_owned(),
+                    name: name.to_owned(),
+                    source,
+                }),
+                Err(why) => notes.push(format!("`{}`: {why}", e.key)),
+            }
+            continue;
+        }
         let Some(rest) = e.key.strip_prefix("texture.") else {
             continue;
         };

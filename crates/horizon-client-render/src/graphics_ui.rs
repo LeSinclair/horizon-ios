@@ -55,6 +55,10 @@ pub enum H {
     HdrUiBrightness,
     BatteryMode,
     ShadowCache,
+    /// `Graphics::shader_shadow_quality`.
+    ShaderShadowQuality,
+    /// `Graphics::shader_shadow_distance`.
+    ShaderShadowDistance,
     GraphicsApi,
 }
 
@@ -332,6 +336,16 @@ pub fn rows(level: Level) -> Vec<Row> {
                 "Reuses the pack shadow map when sun, view and world match. Off by default.",
             ),
             h(
+                H::ShaderShadowQuality,
+                Saves,
+                "Shader pack shadow map size, against the pack's. Lower is faster, blurrier.",
+            ),
+            h(
+                H::ShaderShadowDistance,
+                Saves,
+                "How far a shader pack's shadows draw the world, unless the pack says.",
+            ),
+            h(
                 H::Workers,
                 None,
                 "Threads that generate, light and mesh chunks. Next start.",
@@ -489,6 +503,7 @@ impl H {
             }),
             H::HdrBlackLevel => Some(g.hdr_black_level as f32 / 100.0),
             H::HdrUiBrightness => Some((g.hdr_ui_brightness as f32 - 25.0) / 75.0),
+            H::ShaderShadowDistance => Some(g.shader_shadow_distance as f32 / 32.0),
             _ => None,
         }
     }
@@ -594,6 +609,18 @@ impl H {
             }
             H::BatteryMode => labelled("Battery Mode", on_off(g.battery)),
             H::ShadowCache => labelled("Shadow Cache", on_off(g.shadow_cache)),
+            H::ShaderShadowQuality => labelled(
+                "Shadow Quality",
+                format!("{}x", g.shader_shadow_quality as f32 / 100.0),
+            ),
+            H::ShaderShadowDistance => labelled(
+                "Max Shadow Distance",
+                if g.shader_shadow_distance == 0 {
+                    "Off".to_owned()
+                } else {
+                    lang::tr("%s chunks", &[&g.shader_shadow_distance]).to_string()
+                },
+            ),
             H::GraphicsApi => labelled("Graphics API", g.api.label()),
             H::Overlay => labelled(
                 "Performance Overlay",
@@ -627,6 +654,7 @@ impl H {
             }
             H::HdrBlackLevel => g.hdr_black_level = (v * 100.0).round() as u32,
             H::HdrUiBrightness => g.hdr_ui_brightness = (25.0 + (v * 15.0).round() * 5.0) as u32,
+            H::ShaderShadowDistance => g.shader_shadow_distance = (v * 32.0).round() as u32,
             _ => {}
         }
     }
@@ -681,6 +709,13 @@ impl H {
             H::Hdr => g.hdr = !g.hdr,
             H::BatteryMode => g.battery = !g.battery,
             H::ShadowCache => g.shadow_cache = !g.shadow_cache,
+            H::ShaderShadowQuality => {
+                g.shader_shadow_quality = step(
+                    &crate::graphics::SHADOW_QUALITIES,
+                    g.shader_shadow_quality,
+                    back,
+                )
+            }
             H::GraphicsApi => g.api = step(GraphicsApi::choices(), g.api, back),
             H::Pacing => {
                 g.pacing = match g.pacing {
@@ -806,6 +841,8 @@ impl Item {
                     | H::Workers
                     | H::BatteryMode
                     | H::ShadowCache
+                    | H::ShaderShadowQuality
+                    | H::ShaderShadowDistance
                     | H::GraphicsApi
             ) | Item::Vanilla(
                 Opt::GuiScale

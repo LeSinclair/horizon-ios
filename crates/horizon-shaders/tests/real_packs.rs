@@ -28,9 +28,13 @@ fn real_packs_read() {
         let start = Instant::now();
         let pack = Pack::open(&f.path).unwrap();
         let macros = Macros::standard();
+        // As the game reads it: with every feature Horizon has defined (Iris's
+        // `finalEnvironmentDefines`).
+        let mut properties_macros = Macros::standard();
+        properties_macros.define_all_features();
         let shaders = Properties::parse(
             &pack.read_text("shaders.properties").unwrap_or_default(),
-            &horizon_shaders::with_options(&pack, &macros),
+            &horizon_shaders::with_options(&pack, &properties_macros),
         );
         let ids: Vec<Properties> = ["block", "item", "entity", "dimension"]
             .iter()

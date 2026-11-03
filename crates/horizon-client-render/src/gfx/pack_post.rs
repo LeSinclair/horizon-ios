@@ -30,8 +30,10 @@ const BUFFERS: usize = horizon_shaders::BUFFERS;
 enum Source {
     Color(usize),
     Depth,
-    /// `depthtex1`/`depthtex2`: depth without translucent terrain (a copy taken before it).
+    /// `depthtex1`: depth without translucent terrain (a copy taken before it).
     Depth1,
+    /// `depthtex2`: depth without the hand (a copy taken before `gbuffers_hand` draws).
+    Depth2,
     Noise,
     /// A 1×1 stand-in for names this slice does not provide yet.
     Dummy,
@@ -48,6 +50,8 @@ enum Source {
     Shadow,
     /// The block atlas (pack_atlas.rs), in gbuffers programs.
     Atlas,
+    /// `Atlas` sampled filtered (the glint textures).
+    AtlasLinear,
     Lightmap,
     /// `shadowtex0`/`shadowtex1` (6.3), with depth comparison (`sampler2DShadow`) or not.
     ShadowDepth(usize, bool),
@@ -84,11 +88,14 @@ impl SamplerKind {
             Source::Color(_) | Source::ShadowColor(_) | Source::Dummy if !filtering => {
                 Self::Nearest
             }
-            Source::Depth | Source::Depth1 | Source::ShadowDepth(_, false) => Self::Nearest,
+            Source::Depth | Source::Depth1 | Source::Depth2 | Source::ShadowDepth(_, false) => {
+                Self::Nearest
+            }
             Source::Noise => Self::Repeat,
             Source::Shadow | Source::ShadowDepth(_, true) => Self::Comparison,
             // Blocks look as the game draws them: nearest texels.
             Source::Atlas => Self::NearestRepeat,
+            Source::AtlasLinear => Self::Repeat,
             Source::Image(_) if filtering => Self::Linear,
             Source::Image(_) => Self::Nearest,
             Source::Custom { blur, clamp, .. } => match (blur && filtering, clamp) {
@@ -360,6 +367,38 @@ struct Pass {
     image_copies: u64,
     /// The pack's images a compute pass's loads read as they were before it: copied first.
     snapshots: u64,
+    /// `scale.<name>`: (scale, x, y) of the target the pass draws into (Iris's viewport).
+    viewport: Option<[f32; 3]>,
+    /// Writes every pixel of its targets: no `discard` and the whole target. Only then may
+    /// its targets' old content be dropped (a clear op), as Iris keeps what it leaves.
+    covers: bool,
+}
+
+/// Where `pass`'s uniform block holds `centerDepthSmooth`, if it reads it.
+fn center_offset(pass: &Pass) -> Option<u32> {
+    let index = pack_uniforms::index("centerDepthSmooth");
+    pass.uniforms
+        .iter()
+        .find(|(i, ty, _)| *i == index && ty == "float")
+        .map(|u| u.2)
+}
+
+/// Whether `module` can discard a fragment (`discard` anywhere in it).
+fn discards(module: &naga::Module) -> bool {
+    fn block(b: &naga::Block) -> bool {
+        b.iter().any(|s| match s {
+            naga::Statement::Kill => true,
+            naga::Statement::Block(b) => block(b),
+            naga::Statement::If { accept, reject, .. } => block(accept) || block(reject),
+            naga::Statement::Loop {
+                body, continuing, ..
+            } => block(body) || block(continuing),
+            naga::Statement::Switch { cases, .. } => cases.iter().any(|c| block(&c.body)),
+            _ => false,
+        })
+    }
+    module.functions.iter().any(|(_, f)| block(&f.body))
+        || module.entry_points.iter().any(|e| block(&e.function.body))
 }
 
 impl Pass {
@@ -387,6 +426,8 @@ struct Targets {
     depth_texture: wgpu::Texture,
     /// `depthtex1`, when a program after translucent terrain reads it.
     depth1: Option<(wgpu::Texture, wgpu::TextureView)>,
+    /// `depthtex2`, when a program after the pack's hand reads it.
+    depth2: Option<(wgpu::Texture, wgpu::TextureView)>,
     /// Both sides' mip chains of the buffers with mipmaps (`color` is their first level).
     mips: [Option<[Mips; 2]>; BUFFERS],
     /// Where a pass that both samples and stores a buffer samples it from.
@@ -408,6 +449,8 @@ pub(super) struct World<'a> {
     pub block_ids: &'a [i32],
     /// The atlas of the sun and moon's sprites.
     pub celestial: Option<wgpu::TextureView>,
+    /// enchanted_glint_item and enchanted_glint_armor (`gbuffers_armor_glint`).
+    pub glint: Option<[wgpu::TextureView; 2]>,
     /// Set 1 of the clouds' draw: their offset and palette.
     pub clouds: Option<&'a wgpu::BindGroupLayout>,
     /// The game can hand its rain and snow to the pack.
@@ -492,6 +535,8 @@ pub struct PackPost {
     hand: Option<(Pass, super::pack_hand::PackHand)>,
     /// A program after translucent terrain reads `depthtex1`: it is copied before water.
     depth1: bool,
+    /// A program after the pack's hand reads `depthtex2`: it is copied before the hand.
+    depth2: bool,
     /// The shadow buffers, when the shadow pass runs (2.5), and the `shadowcomp` programs.
     shadow_targets: Option<super::pack_shadow::ShadowTargets>,
     /// What draws terrain from the light (`shadow`), and translucent terrain (`shadow_water`).
@@ -528,6 +573,10 @@ pub struct PackPost {
     copied: u16,
     /// Bit n set: B is buffer n's "main".
     main: u16,
+    /// Buffers kept from frame to frame that flip an odd number of times a frame and that a
+    /// pass leaving pixels writes: the side it writes starts each frame as a copy of the
+    /// current one, as Iris's end-of-frame copy (alt into main) leaves both alike.
+    sync: u16,
     targets: Option<Targets>,
     noise: wgpu::TextureView,
     dummy: wgpu::TextureView,
@@ -561,6 +610,8 @@ pub struct PackPost {
     blit_group: Option<([u32; 2], wgpu::BindGroup)>,
     /// Shows colortex0 when the pack has no `final` (OQ-5).
     copy: (wgpu::RenderPipeline, wgpu::BindGroupLayout),
+    /// `centerDepthSmooth`, when a pass reads it.
+    center: Option<super::pack_center::CenterDepth>,
     uniforms: FrameUniforms,
 }
 
@@ -645,8 +696,9 @@ fn source(name: &str, shadow_space: bool, shadow_pass: bool, watershadow: bool) 
     }
     match name {
         "depthtex0" | "gdepthtex" => Source::Depth,
-        // The hand is drawn after the pack, so `depthtex2` (without it) is `depthtex1`.
-        "depthtex1" | "depthtex2" => Source::Depth1,
+        "depthtex1" => Source::Depth1,
+        // Iris copies the depth before the solid hand draws (`copyPreHandDepth`).
+        "depthtex2" => Source::Depth2,
         "noisetex" => Source::Noise,
         "texture" | "gtexture" | "tex" => Source::Atlas,
         "lightmap" => Source::Lightmap,
@@ -905,12 +957,15 @@ pub(super) struct ShadowView {
     /// Draw everything, every face, within this many blocks (`shadow.culling=false|reversed`):
     /// packs that voxelize the world in their shadow pass need all of it.
     pub unculled: Option<f32>,
+    /// Beyond `unculled`, only sections that can shade what the camera sees (Iris's advanced
+    /// shadow culling); else everything in the light's box.
+    pub advanced: bool,
 }
 
 /// Set 3 of flat terrain, read by the vertex stage: `mc_Entity`'s table (-1 pairs when empty)
 /// and, per arena page, the page's vertices (a vertex reads its quad's corners for its normal).
 fn block_ids(device: &wgpu::Device, table: &[i32]) -> (wgpu::BindGroupLayout, wgpu::Buffer) {
-    let empty = [-1, -1];
+    let empty = [-1, 0];
     let table = if table.is_empty() { &empty[..] } else { table };
     let buffer = wgpu::util::DeviceExt::create_buffer_init(
         device,
@@ -944,6 +999,10 @@ pub(super) struct Geometry<'a> {
     pub table: Option<&'a wgpu::BindGroupLayout>,
     /// Writes depth (the sky does not).
     pub depth_write: bool,
+    /// Drawn closer than the surface it lies on (the cracks' polygon offset).
+    pub depth_bias: bool,
+    /// `texture` (`atlas`) is sampled filtered and repeating (the glint textures).
+    pub atlas_linear: bool,
     /// What `texture` reads instead of the block atlas.
     pub atlas: Option<wgpu::TextureView>,
     /// `mc_Entity`'s table at set 3 (flat terrain).
@@ -1071,7 +1130,7 @@ fn bindings(
                     Source::Atlas => geometry.is_none(),
                     Source::Depth => geometry.is_some(),
                     // Translucent terrain reads the copy; opaque terrain would read itself.
-                    Source::Depth1 => group == Group::Gbuffers,
+                    Source::Depth1 | Source::Depth2 => group == Group::Gbuffers,
                     Source::Color(n) => in_place & 1 << n != 0,
                     _ => false,
                 };
@@ -1082,7 +1141,7 @@ fn bindings(
                     Source::ShadowColor(n) => shadow
                         .and_then(|f| f[n].sample_type(None, Some(features)))
                         .unwrap_or(float),
-                    Source::Depth | Source::Depth1 | Source::ShadowDepth(..) => {
+                    Source::Depth | Source::Depth1 | Source::Depth2 | Source::ShadowDepth(..) => {
                         wgpu::TextureSampleType::Float { filterable: false }
                     }
                     // Unfilterable on WebGPU-level devices; the lightmap is sampled at texel centres.
@@ -1128,6 +1187,10 @@ fn bindings(
             }
         };
         let filtering = sample_type == float;
+        let src = match src {
+            Source::Atlas if geometry.is_some_and(|g| g.atlas_linear) => Source::AtlasLinear,
+            src => src,
+        };
         match src {
             Source::Color(n) => reads |= 1 << n,
             Source::ShadowColor(n) => shadow_reads |= 1 << n,
@@ -1339,7 +1402,12 @@ fn build_pass(
         } else if let Some(&buffer) = p.buffers.get(l) {
             let format = formats[buffer as usize];
             let mut state = target(format);
-            if let (Some(t), Some(b)) = (&mut state, p.blend)
+            // `blend.<program>.<buffer>` wins over the program's blend for its buffer.
+            let blend = match p.buffer_blends.iter().rev().find(|(b, _)| *b == buffer) {
+                Some((_, b)) => *b,
+                None => p.blend,
+            };
+            if let (Some(t), Some(b)) = (&mut state, blend)
                 && format
                     .guaranteed_format_features(features)
                     .flags
@@ -1359,6 +1427,7 @@ fn build_pass(
     // A program that only writes images draws into a sink that keeps nothing; one drawing
     // geometry has the depth buffer, and draws with no colour target at all.
     let sink = !final_pass && writes.is_empty() && !program.interface.images.is_empty();
+    let covers = p.viewport.is_none() && !discards(&program.fragment);
     if sink && geometry.is_none() {
         targets = vec![Some(wgpu::ColorTargetState {
             format: SINK,
@@ -1431,7 +1500,17 @@ fn build_pass(
                 depth_write_enabled: Some(g.depth_write),
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
-                bias: Default::default(),
+                // Vanilla's crumbling polygon offset (factor -1, units -10): GL window depth
+                // here, so toward the camera is smaller.
+                bias: if g.depth_bias {
+                    wgpu::DepthBiasState {
+                        constant: -10,
+                        slope_scale: -1.0,
+                        clamp: 0.0,
+                    }
+                } else {
+                    Default::default()
+                },
             }),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
@@ -1499,6 +1578,8 @@ fn build_pass(
         geometry: p.geometry_triangles,
         image_copies,
         snapshots: 0,
+        viewport: p.viewport,
+        covers,
     })
 }
 
@@ -1630,6 +1711,8 @@ fn build_compute(
         geometry: 0,
         image_copies,
         snapshots,
+        viewport: None,
+        covers: false,
     })
 }
 
@@ -1665,6 +1748,7 @@ impl PackPost {
         }
         let textures = pack_textures::upload(device, queue, post.textures, &mut notes);
         let shadow_config = post.config.shadow.clone();
+        let smoothing = post.config.smoothing;
         let mut custom = post.custom;
         let custom_names: Vec<String> = custom.uniforms().map(|u| u.0.to_owned()).collect();
         // A first run finds the names neither the frame nor the pack defines.
@@ -1838,6 +1922,8 @@ impl PackPost {
             buffers: g.buffers,
             table: g.table,
             depth_write: g.depth_write,
+            depth_bias: false,
+            atlas_linear: false,
             atlas: g.atlas.clone(),
             ids: block_ids.as_ref().map(|i| &i.0),
             cull: g.cull,
@@ -1865,6 +1951,8 @@ impl PackPost {
                 buffers: &PackSky::buffers(),
                 table: Some(&geometry.layout),
                 depth_write: false,
+                depth_bias: false,
+                atlas_linear: false,
                 atlas: None,
                 ids: None,
                 cull: false,
@@ -1874,6 +1962,8 @@ impl PackPost {
                 buffers: &PackSky::celestial_buffers(),
                 table: None,
                 depth_write: false,
+                depth_bias: false,
+                atlas_linear: false,
                 atlas: world.celestial.clone(),
                 ids: None,
                 cull: false,
@@ -1886,16 +1976,27 @@ impl PackPost {
             }
         });
         let sky = sky.filter(|s| s.basic.is_some() || s.textured.is_some());
+        let damagedblock = post.damagedblock;
+        let armor_glint = post.armor_glint;
         let programs = [
             post.entities,
             post.block,
             post.entities_translucent,
             post.particles,
         ];
-        let late = [false, false, post.translucent_late, post.particles_late];
+        let late = [
+            false,
+            false,
+            post.translucent_late,
+            post.particles_late,
+            false,
+            false,
+            false,
+        ];
         let shadow_only = (post.shadow_only_player, post.shadow_only_lit_blocks);
         let shadow_programs = [post.shadow_entities, post.shadow_block];
         let entity_vertices = (programs.iter().chain(&shadow_programs))
+            .chain([&damagedblock, &armor_glint])
             .any(Option::is_some)
             .then(|| PackEntities::new(device, &draws.layout));
         let entity_buffers = super::pack_entities::buffers();
@@ -1903,14 +2004,66 @@ impl PackPost {
             buffers: &entity_buffers,
             table: Some(&e.table),
             depth_write: true,
+            depth_bias: false,
+            atlas_linear: false,
             atlas: world.celestial.clone(),
             ids: None,
             cull: false,
         });
-        let entity_passes = programs.map(|p| {
+        let [entities_pass, block_pass, translucent_pass, particles_pass] = programs.map(|p| {
             p.zip(entity_geometry.as_ref())
                 .and_then(|(p, g)| build(p, Some(g)))
         });
+        // The cracks lie on the blocks: no depth write, pulled toward the camera.
+        let crack_geometry = entity_vertices.as_ref().map(|e| Geometry {
+            buffers: &entity_buffers,
+            table: Some(&e.table),
+            depth_write: false,
+            depth_bias: true,
+            atlas_linear: false,
+            atlas: world.celestial.clone(),
+            ids: None,
+            cull: false,
+        });
+        let damaged_pass = damagedblock
+            .zip(crack_geometry.as_ref())
+            .and_then(|(p, g)| build(p, Some(g)));
+        // The glint over what it lies on, with each glint texture: no depth write.
+        let (glint_item, glint_armor) = match world.glint.clone() {
+            Some([item, armor]) => {
+                let geometry = entity_vertices.as_ref().map(|e| Geometry {
+                    buffers: &entity_buffers,
+                    table: Some(&e.table),
+                    depth_write: false,
+                    depth_bias: false,
+                    atlas_linear: true,
+                    atlas: Some(item),
+                    ids: None,
+                    cull: false,
+                });
+                let item = armor_glint
+                    .zip(geometry.as_ref())
+                    .and_then(|(p, g)| build(p, Some(g)));
+                let armor = item.as_ref().map(|p| {
+                    let mut p = p.clone();
+                    p.name = format!("{} (armour)", p.name);
+                    p.atlas = Some(armor);
+                    p.groups.clear();
+                    p
+                });
+                (item, armor)
+            }
+            None => (None, None),
+        };
+        let entity_passes = [
+            entities_pass,
+            block_pass,
+            translucent_pass,
+            particles_pass,
+            damaged_pass,
+            glint_item,
+            glint_armor,
+        ];
         let shadow_entities = shadow_programs.map(|p| {
             p.zip(entity_geometry.as_ref())
                 .and_then(|(p, g)| build(p, Some(g)))
@@ -1928,15 +2081,20 @@ impl PackPost {
             buffers: &entity_buffers,
             table: Some(layout),
             depth_write: true,
+            depth_bias: false,
+            atlas_linear: false,
             atlas: world.celestial.clone(),
             ids: None,
             cull: false,
         });
         let hides_clouds = post.clouds.is_some() && cloud_geometry.is_some();
+        // `rain.depth`: off, the streaks leave the depth to what is behind them.
         let weather_geometry = world.weather.then(|| Geometry {
             buffers: &entity_buffers,
             table: None,
-            depth_write: true,
+            depth_write: post.rain_depth,
+            depth_bias: false,
+            atlas_linear: false,
             atlas: None,
             ids: None,
             cull: false,
@@ -1947,6 +2105,8 @@ impl PackPost {
                 buffers: &entity_buffers,
                 table: Some(&geometry.layout),
                 depth_write: true,
+                depth_bias: false,
+                atlas_linear: false,
                 atlas: world.celestial.clone(),
                 ids: None,
                 cull: false,
@@ -1974,6 +2134,10 @@ impl PackPost {
             .filter(|p| !skip.split(',').any(|s| s == p.name))
             .filter_map(|p| build(p, None))
             .collect();
+        let center = passes
+            .iter()
+            .any(|p| center_offset(p).is_some())
+            .then(|| super::pack_center::CenterDepth::new(device, smoothing.center_depth));
         let shadow_comp: Vec<Pass> = post
             .shadow_comp
             .into_iter()
@@ -2050,6 +2214,16 @@ impl PackPost {
                 .chain(&water)
                 .chain(weather.iter().take(1).flatten())
                 .any(|p| p.samplers.iter().any(|s| s.source == Source::Depth1));
+        // Before the pack's hand, `depthtex2` is `depthtex0`; after it, its copy.
+        let depth2 = hand.is_some()
+            && passes
+                .iter()
+                .chain(&water)
+                .chain(weather.iter().take(1).flatten())
+                .any(|p| {
+                    p.group != Group::Prepare
+                        && p.samplers.iter().any(|s| s.source == Source::Depth2)
+                });
         let every_pass = || {
             (passes
                 .iter()
@@ -2087,8 +2261,14 @@ impl PackPost {
             ));
             t
         });
+        // The buffers a pass that may leave pixels (discard, a viewport) writes.
+        let partial_writes = passes
+            .iter()
+            .filter(|p| !p.covers)
+            .fold(0u16, |m, p| m | p.written);
         // A clear only matters when a program reads the buffer before one writes all of it
-        // (composite passes cover their whole target, terrain does not); the others are skipped.
+        // (composite passes without discard or viewport cover their whole target, terrain does
+        // not); the others are skipped.
         let mut cleared = Vec::new();
         for b in 1..BUFFERS {
             let bit = 1u16 << b;
@@ -2107,7 +2287,8 @@ impl PackPost {
                 .map(|_| true)
                 .or_else(|| {
                     let p = passes.iter().find(touched)?;
-                    Some(p.reads & bit != 0 || p.written & bit == 0)
+                    // A pass that may leave pixels (discard, a viewport) keeps them cleared.
+                    Some(p.reads & bit != 0 || p.written & bit == 0 || partial_writes & bit != 0)
                 });
             if clears[b].is_some() && first == Some(true) {
                 cleared.push(b);
@@ -2124,8 +2305,20 @@ impl PackPost {
             || passes.iter().any(|p| {
                 p.samplers
                     .iter()
-                    .any(|s| matches!(s.source, Source::Depth | Source::Depth1))
+                    .any(|s| matches!(s.source, Source::Depth | Source::Depth1 | Source::Depth2))
             });
+        // The flips one frame makes, and the buffers a pass that may leave pixels writes.
+        let frame_flips = passes.iter().fold(
+            mask(&post.deferred_pre) ^ mask(&post.composite_pre),
+            |m, p| m ^ p.flip,
+        );
+        let kept = (0..BUFFERS).fold(
+            0u16,
+            |m, b| {
+                if clears[b].is_none() { m | 1 << b } else { m }
+            },
+        );
+        let sync = frame_flips & partial_writes & kept;
         // Buffers of a size of their own clear apart from the blit, which writes colortex0.
         let (mut cleared, mut other_clears): (Vec<usize>, Vec<usize>) =
             cleared.into_iter().partition(|&b| sizes[b].is_none());
@@ -2231,6 +2424,7 @@ impl PackPost {
             weather_generation: 0,
             hand,
             depth1,
+            depth2,
             shadow_targets,
             shadow_terrain,
             shadow_water,
@@ -2258,6 +2452,7 @@ impl PackPost {
             other_clears,
             blit_group: None,
             main: 0,
+            sync,
             targets: None,
             noise: pack_textures::noise(&textures)
                 .cloned()
@@ -2349,10 +2544,12 @@ impl PackPost {
             nearest_repeat: sampler(device, wgpu::FilterMode::Nearest, wgpu::AddressMode::Repeat),
             blit,
             copy,
+            center,
             uniforms: {
                 let mut u = FrameUniforms::default();
                 u.atlas = world.atlas.map_or([0; 2], |a| a.1);
                 u.shadow = shadow_config;
+                u.smoothing = smoothing;
                 u
             },
             shadow_cache: Default::default(),
@@ -2398,7 +2595,20 @@ impl PackPost {
         let head: &[u8] = bytemuck::cast_slice(&ours);
         let n = head.len().min(pass.block.len());
         pass.block[..n].copy_from_slice(&head[..n]);
+        // Composite-style programs and the sky's have no fog (Iris's `FogMode.OFF`, its
+        // SKY_BASIC and SKY_TEXTURED keys): `fogMode` 0, `fogShape` -1.
+        let fogless = !matches!(
+            pass.group,
+            Group::Gbuffers | Group::Translucent | Group::Shadow
+        ) || pass.name.starts_with("gbuffers_sky");
+        let fog_mode = pack_uniforms::index("fogMode");
+        let fog_shape = pack_uniforms::index("fogShape");
         for (index, ty, offset) in &pass.uniforms {
+            if fogless && index.is_some() && (*index == fog_mode || *index == fog_shape) {
+                let v = if *index == fog_mode { 0 } else { -1 };
+                pack_uniforms::Value::I([v, 0, 0]).write(ty, &mut pass.block, *offset as usize);
+                continue;
+            }
             if let Some(v) = index.and_then(|i| self.uniforms.values.get(i)) {
                 v.write(ty, &mut pass.block, *offset as usize);
             }
@@ -2457,6 +2667,20 @@ impl PackPost {
                     }
                     Source::Depth => &targets.depth,
                     // Before translucent terrain the two are the same.
+                    Source::Depth2 => match &targets.depth2 {
+                        Some(d)
+                            if matches!(
+                                pass.group,
+                                Group::Deferred
+                                    | Group::Composite
+                                    | Group::Final
+                                    | Group::Translucent
+                            ) =>
+                        {
+                            &d.1
+                        }
+                        _ => &targets.depth,
+                    },
                     Source::Depth1 => match &targets.depth1 {
                         Some(d)
                             if matches!(
@@ -2485,7 +2709,7 @@ impl PackPost {
                         _ => &self.dummy,
                     },
                     Source::Shadow => &self.shadow.0,
-                    Source::Atlas => pass
+                    Source::Atlas | Source::AtlasLinear => pass
                         .atlas
                         .as_ref()
                         .or(self.atlas.as_ref())
@@ -2858,6 +3082,8 @@ impl PackPost {
         queue: &wgpu::Queue,
         entities: &[super::Vertex],
         spans: &[super::pack_draw::EntitySpan],
+        crumbling: [f32; 2],
+        glint_ticks: f32,
         rest: &mut Vec<super::Vertex>,
     ) {
         let shadow = self.shadow_casters();
@@ -2875,6 +3101,8 @@ impl PackPost {
             spans,
             drawn,
             shadow,
+            crumbling,
+            glint_ticks,
             rest,
         );
     }
@@ -2929,9 +3157,31 @@ impl PackPost {
         size: [u32; 2],
         frame: &super::Frame,
     ) {
+        // Iris samples the centre depth as the hand begins (`beginHand`).
+        if let Some(center) = &mut self.center
+            && let Some(t) = &self.targets
+        {
+            let dt = pack_uniforms::index("frameTime")
+                .and_then(|i| self.uniforms.values.get(i))
+                .map_or(0.0, |v| match v {
+                    pack_uniforms::Value::F(f) => f[0],
+                    pack_uniforms::Value::I(_) => 0.0,
+                });
+            center.sample(device, queue, encoder, &t.depth, dt);
+        }
         let Some((mut pass, mut geometry)) = self.hand.take() else {
             return;
         };
+        // `depthtex2`: the depth the hand is about to draw over.
+        if let Some(t) = &self.targets
+            && let Some((copy, _)) = &t.depth2
+        {
+            encoder.copy_texture_to_texture(
+                t.depth_texture.as_image_copy(),
+                copy.as_image_copy(),
+                t.depth_texture.size(),
+            );
+        }
         // The hand draws through `gbufferModelView`, which holds the nausea spin the world
         // turns with; the hand doesn't (as vanilla's), so its projection takes the spin out.
         let unspin = frame.bob * frame.spin.inverse() * frame.bob.inverse();
@@ -3122,15 +3372,26 @@ impl PackPost {
             return None;
         }
         let shadow = &self.uniforms.shadow;
+        // Iris: the pack's `shadowDistanceRenderMul`, else the player's Max Shadow Distance
+        // (no shadows at 0); the render distance caps either.
+        let distance = if shadow.render_mul > 0.0 {
+            shadow.distance * shadow.render_mul
+        } else {
+            frame.pack_shadow_distance
+        };
+        if distance <= 0.0 {
+            return None;
+        }
         Some(ShadowView {
             cull: pack_uniforms::shadow_culling(frame, shadow),
             light: pack_uniforms::shadow_light(frame, shadow),
-            distance: (shadow.render_mul > 0.0).then_some(shadow.distance * shadow.render_mul),
+            distance: Some(distance),
             unculled: match self.shadow_culling {
                 horizon_shaders::ShadowCulling::On => None,
                 horizon_shaders::ShadowCulling::Off => Some(f32::INFINITY),
                 horizon_shaders::ShadowCulling::Reversed => Some(shadow.voxel_distance),
             },
+            advanced: self.shadow_culling != horizon_shaders::ShadowCulling::Off,
         })
     }
 
@@ -3255,6 +3516,9 @@ impl PackPost {
                 if self.copied & 1 << i != 0 {
                     attachment |= wgpu::TextureUsages::COPY_SRC;
                 }
+                if self.sync & 1 << i != 0 {
+                    attachment |= wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
+                }
                 let sides = [0, 1]
                     .map(|_| texture_sized(&label, self.formats[i], attachment, levels, sizes[i]));
                 if mipped && let Some((_, layout)) = self.down.get(&self.formats[i]) {
@@ -3302,6 +3566,11 @@ impl PackPost {
             let view = t.create_view(&Default::default());
             (t, view)
         });
+        let depth2 = self.depth2.then(|| {
+            let t = texture("depthtex2", depth32, wgpu::TextureUsages::COPY_DST);
+            let view = t.create_view(&Default::default());
+            (t, view)
+        });
         let scratch = std::array::from_fn(|i| {
             (self.copied & 1 << i != 0).then(|| {
                 // A copy also read as an image before a dispatch.
@@ -3335,6 +3604,7 @@ impl PackPost {
             depth: depth_texture.create_view(&Default::default()),
             depth_texture,
             depth1,
+            depth2,
             mips,
         });
         self.forget_groups();
@@ -3432,9 +3702,13 @@ impl PackPost {
                 if attachments.len() <= l {
                     attachments.resize(l + 1, None);
                 }
-                // Overwritten whole.
+                // Overwritten whole, unless the pass may leave pixels.
                 let ops = wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    load: if pass.covers {
+                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
                     store: wgpu::StoreOp::Store,
                 };
                 attachments[l] = t.color(buffer, true).and_then(|v| attach(v, ops));
@@ -3629,6 +3903,14 @@ impl PackPost {
             self.gpu.clear,
             &mut self.zeros,
         );
+        // Last frame's centre depth for the passes before the hand (prepare).
+        if let Some(center) = &self.center {
+            for p in &self.passes {
+                if let Some(offset) = center_offset(p) {
+                    center.copy_into(encoder, &p.ubo, offset);
+                }
+            }
+        }
         self.run_shadow(device, queue, encoder, terrain, frame);
         let Some(targets) = &self.targets else { return };
         let main = |m: u16, i: usize| usize::from(m & 1 << i != 0);
@@ -3670,19 +3952,62 @@ impl PackPost {
             load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
             store: wgpu::StoreOp::Store,
         };
-        // Attachments of a pass share a size.
-        let mut by_size: Vec<([u32; 2], Vec<usize>)> = Vec::new();
-        for &b in &self.other_clears {
+        // Kept where the pass leaves pixels (Iris draws over what the target holds).
+        let keep = wgpu::Operations {
+            load: wgpu::LoadOp::Load,
+            store: wgpu::StoreOp::Store,
+        };
+        // Buffers kept from frame to frame: the side written this frame starts as the current.
+        for b in (0..BUFFERS).filter(|b| self.sync & 1 << b != 0) {
+            if let Some(t) = &targets.color[b] {
+                let current = main(self.main, b);
+                encoder.copy_texture_to_texture(
+                    t[current].texture().as_image_copy(),
+                    t[current ^ 1].texture().as_image_copy(),
+                    t[current].texture().size(),
+                );
+            }
+        }
+        // Attachments of a pass share a size. Iris clears both sides of a buffer: a pass that
+        // leaves pixels shows the clear colour there, not an older frame.
+        let mut by_size: Vec<([u32; 2], Vec<(usize, bool)>)> = Vec::new();
+        let sides = self
+            .other_clears
+            .iter()
+            .flat_map(|&b| [(b, false), (b, true)])
+            .chain(self.blit_clears.iter().map(|&b| (b, true)))
+            .chain(self.clears[0].is_some().then_some((0, true)));
+        for (b, alt) in sides {
             let at = targets.sizes[b];
             match by_size.iter_mut().find(|(s, l)| *s == at && l.len() < 8) {
-                Some((_, l)) => l.push(b),
-                None => by_size.push((at, vec![b])),
+                Some((_, l)) => l.push((b, alt)),
+                None => by_size.push((at, vec![(b, alt)])),
             }
         }
         for (_, chunk) in &by_size {
             let attachments: Vec<_> = chunk
                 .iter()
-                .map(|&b| attach(view(self.main, b, false).expect("used buffer"), clear_op(b)))
+                .map(|&(b, alt)| {
+                    // colortex0's other side: its clear colour, by default the fog colour.
+                    let op = if b == 0 {
+                        let c = match self.sky_clear {
+                            Some([r, g, b, a]) => glam::Vec4::new(r, g, b, a),
+                            None => self.uniforms.fog()[0],
+                        };
+                        wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: c.x.into(),
+                                g: c.y.into(),
+                                b: c.z.into(),
+                                a: c.w.into(),
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        }
+                    } else {
+                        clear_op(b)
+                    };
+                    attach(view(self.main, b, alt).expect("used buffer"), op)
+                })
                 .collect();
             encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Shader pack clear"),
@@ -3764,6 +4089,14 @@ impl PackPost {
                 terrain_drawn = true;
                 self.draw_opaque(device, queue, encoder, size, frame, terrain);
             }
+            // This frame's centre depth (sampled as the hand began) for every pass after it.
+            if terrain_drawn
+                && pass.group != Group::Prepare
+                && let Some(center) = &self.center
+                && let Some(offset) = center_offset(pass)
+            {
+                center.copy_into(encoder, &pass.ubo, offset);
+            }
             if !water_drawn && matches!(pass.group, Group::Composite | Group::Final) {
                 water_drawn = true;
                 self.draw_translucent(device, queue, encoder, size, terrain);
@@ -3811,12 +4144,13 @@ impl PackPost {
             } else if pass.sink {
                 attachments.push(attach(&targets.sink, overwrite));
             } else {
+                let ops = if pass.covers { overwrite } else { keep };
                 for &(location, buffer) in &pass.writes {
                     let l = location as usize;
                     if attachments.len() <= l {
                         attachments.resize(l + 1, None);
                     }
-                    attachments[l] = view(buffer).and_then(|v| attach(v, overwrite));
+                    attachments[l] = view(buffer).and_then(|v| attach(v, ops));
                 }
             }
             {
@@ -3826,6 +4160,20 @@ impl PackPost {
                     timestamp_writes: self.timing.as_mut().and_then(|t| t.writes(&pass.name)),
                     ..Default::default()
                 });
+                if let Some([scale, x, y]) = pass.viewport
+                    && !final_pass
+                {
+                    // Iris's viewport: (int) of the pass's size times the offsets and the scale,
+                    // in GL's rows, which are the buffers' memory rows here.
+                    let [w, h] = out.map(|v| v as f32);
+                    let x0 = (w * x).trunc();
+                    let y0 = (h * y).trunc();
+                    let vw = (w * scale).trunc().clamp(0.0, (w - x0).max(0.0));
+                    let vh = (h * scale).trunc().clamp(0.0, (h - y0).max(0.0));
+                    if vw >= 1.0 && vh >= 1.0 {
+                        rp.set_viewport(x0, y0, vw, vh, 0.0, 1.0);
+                    }
+                }
                 rp.set_pipeline(pass.render());
                 rp.set_bind_group(0, &group, &[]);
                 if pass.buffers
@@ -4010,7 +4358,7 @@ mod tests {
         let main = |n| source(n, false, false, false);
         assert!(main("gaux1") == Source::Color(4));
         assert!(main("gdepthtex") == Source::Depth);
-        assert!(main("depthtex2") == Source::Depth1);
+        assert!(main("depthtex2") == Source::Depth2);
         assert!(main("noisetex") == Source::Noise);
         // Without the shadow pass, the shadow buffers are stand-ins.
         assert!(main("shadowcolor0") == Source::Dummy);

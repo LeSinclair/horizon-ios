@@ -52,6 +52,72 @@ pub struct PackInputs {
     pub end_flash: f32,
     pub previous_end_flash: f32,
     pub end_flash_angles: [f32; 2],
+    /// `cloudTime`: (game time % (cloud texture width 256 * 400) + partial tick) * 0.03, as
+    /// MixinLevelRenderer sets it.
+    pub cloud_time: f32,
+    /// The dimension's time is fixed (`DimensionType.hasFixedTime`): `worldTime` reads 0.
+    pub fixed_time: bool,
+    /// `LocalPlayer.getWaterVision`: the legacy water fog's density (`fogDensity`).
+    pub water_vision: f32,
+    /// The local player, for Iris's player uniforms (`CommonUniforms`, `IrisExclusiveUniforms`).
+    pub player: PlayerState,
+    /// `heldBlockLightColor(2)`: white, as Iris gives every item.
+    pub held_light_color: [[f32; 3]; 2],
+    /// `currentSelectedBlockId` (`block.properties`' id of the outlined block, 0 without one)
+    /// and `currentSelectedBlockPos` (its centre from the camera; -256 without one).
+    pub selected_block: i32,
+    pub selected_block_pos: [f32; 3],
+    /// `lightningBoltPosition`: a bolt's position from the camera with w = 1, else zero.
+    pub lightning: [f32; 4],
+    /// `heavyFog`: a boss bar creates world fog.
+    pub heavy_fog: bool,
+    /// The dimension type: `seaLevel`, `hasCeiling`, `hasSkylight`, `ambientLight`.
+    pub sea_level: i32,
+    pub has_ceiling: bool,
+    pub has_skylight: bool,
+    pub ambient_light: f32,
+    /// `textureFilteringMode` (0 none, 1 RGSS, 2 anisotropic) and `anisotropicFiltering` (the
+    /// anisotropy while anisotropic, else 0).
+    pub texture_filtering: i32,
+    pub anisotropy: i32,
+    /// `chunkFadeTimeInv`: one over the chunk fade-in time in milliseconds.
+    pub chunk_fade_time_inv: f32,
+}
+
+/// What Iris's uniforms read from the local player (`LocalPlayer`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PlayerState {
+    pub sneaking: bool,
+    pub sprinting: bool,
+    /// `hurtTime > 0`.
+    pub hurt: bool,
+    pub invisible: bool,
+    pub burning: bool,
+    pub on_ground: bool,
+    pub elytra: bool,
+    pub swimming: bool,
+    /// `isInShallowWater`: in water, eyes above it.
+    pub feet_in_water: bool,
+    pub riding: bool,
+    pub spectator: bool,
+    /// The vehicle's `entity.properties` id, `isInShallowWater`, forward vector and its position
+    /// from the camera's (camera minus vehicle); zero without one.
+    pub vehicle_id: i32,
+    pub vehicle_in_water: bool,
+    pub vehicle_look: [f32; 3],
+    pub relative_vehicle: [f32; 3],
+    /// Survival or adventure: health, hunger (0..1), armour (of 50), air (0..1) and their
+    /// maxima; else Iris's -1.
+    pub survival: bool,
+    pub health: f32,
+    pub max_health: f32,
+    pub hunger: f32,
+    pub armor: f32,
+    pub air: f32,
+    pub max_air: f32,
+    /// `playerMood` and `constantMood` (the ambient mood sounds' moodiness), 0..1.
+    pub mood: f32,
+    pub constant_mood: f32,
 }
 
 /// One uniform's value: up to 16 floats or 3 integers.
@@ -196,21 +262,148 @@ pub const NAMES: &[&str] = &[
     "endFlashIntensity",
     "previousEndFlashIntensity",
     "endFlashPosition",
+    // Iris's other uniforms (CommonUniforms, IrisExclusiveUniforms, IdMapUniforms,
+    // IrisTimeUniforms), in no particular order.
+    "is_sneaking",
+    "is_sprinting",
+    "is_hurt",
+    "is_invisible",
+    "is_burning",
+    "is_on_ground",
+    "isElytraFlying",
+    "inSwimmingAnimation",
+    "feetInWater",
+    "isRiding",
+    "isSpectator",
+    "vehicleId",
+    "vehicleInWater",
+    "vehicleLookVector",
+    "relativeVehiclePosition",
+    "currentPlayerHealth",
+    "maxPlayerHealth",
+    "currentPlayerHunger",
+    "maxPlayerHunger",
+    "currentPlayerArmor",
+    "maxPlayerArmor",
+    "currentPlayerAir",
+    "maxPlayerAir",
+    "playerMood",
+    "constantMood",
+    "heavyFog",
+    "lightningBoltPosition",
+    "currentSelectedBlockId",
+    "currentSelectedBlockPos",
+    "seaLevel",
+    "hasCeiling",
+    "hasSkylight",
+    "ambientLight",
+    "cloudTime",
+    "currentColorSpace",
+    "chunkFadeTimeInv",
+    "textureFilteringMode",
+    "anisotropicFiltering",
+    "pi",
+    "heldBlockLightColor",
+    "heldBlockLightColor2",
+    "entityColor",
+    "blockEntityId",
+    "currentRenderedItemId",
+    "entityId",
+    "currentDate",
+    "currentTime",
+    "currentYearTime",
+    "dhFarPlane",
+    "dhNearPlane",
+    "dhRenderDistance",
+    "blendFunc",
+    "textureReloadCount",
+    "gtextureSize",
+    // Written on the GPU (pack_center.rs); the frame's value is a stand-in.
+    "centerDepthSmooth",
 ];
+
+/// Iris's `SmoothedFloat`: moves toward its target exponentially, with half-lives in tenths of
+/// a second (`halfLife * 0.1`), one going up and one going down, by the frame time; its first
+/// value is the target itself.
+#[derive(Clone, Copy, Debug, Default)]
+struct Smoothed {
+    value: Option<f32>,
+}
+
+impl Smoothed {
+    fn update(&mut self, target: f32, up: f32, down: f32, dt: f32) -> f32 {
+        let Some(value) = self.value else {
+            self.value = Some(target);
+            return target;
+        };
+        let half_life = if target > value { up } else { down } * 0.1;
+        let decay = std::f32::consts::LN_2 / half_life;
+        let factor = 1.0 - (-decay * dt).exp();
+        let next = (1.0 - factor) * value + factor * target;
+        self.value = Some(next);
+        next
+    }
+}
+
+/// Iris's `CameraPositionTracker`: `cameraPosition` and `previousCameraPosition` move by whole
+/// 30000 blocks on X and Z once the camera is past 30000 or jumps more than 1000 blocks, so
+/// packs keep their precision far from the origin.
+#[derive(Clone, Copy, Debug, Default)]
+struct CameraTracker {
+    shift: DVec3,
+    current: DVec3,
+    previous: DVec3,
+    current_unshifted: DVec3,
+    previous_unshifted: DVec3,
+}
+
+impl CameraTracker {
+    const WALK_RANGE: f64 = 30000.0;
+    const TP_RANGE: f64 = 1000.0;
+
+    fn update(&mut self, camera: DVec3) {
+        self.previous = self.current;
+        self.previous_unshifted = self.current_unshifted;
+        self.current = camera + self.shift;
+        self.current_unshifted = camera;
+        let shift = |value: f64, previous: f64| {
+            if value.abs() > Self::WALK_RANGE || (value - previous).abs() > Self::TP_RANGE {
+                // Java's `%` keeps the dividend's sign.
+                -(value - value % Self::WALK_RANGE)
+            } else {
+                0.0
+            }
+        };
+        let dx = shift(self.current.x, self.previous.x);
+        let dz = shift(self.current.z, self.previous.z);
+        if dx != 0.0 || dz != 0.0 {
+            for v in [&mut self.shift, &mut self.current, &mut self.previous] {
+                v.x += dx;
+                v.z += dz;
+            }
+        }
+    }
+}
 
 /// Values carried from frame to frame.
 pub struct FrameUniforms {
     pub values: Vec<Value>,
     /// The block atlas's size (`atlasSize`), 0 without one.
     pub atlas: [u32; 2],
-    start: std::time::Instant,
     last: Option<std::time::Instant>,
+    /// Iris's `SystemTimeUniforms`: the last frame's time in whole milliseconds, its running
+    /// sum (back to 0 at 3600 s) and the frame counter.
+    frame_time: f32,
+    frame_time_counter: f32,
     frame: u32,
-    previous: Option<(glam::DVec3, Mat4, Mat4)>,
-    wetness: f32,
-    eye_smooth: [f32; 2],
+    camera: CameraTracker,
+    previous: Option<(Mat4, Mat4)>,
+    wetness: Smoothed,
+    eye_smooth: [Smoothed; 2],
     /// The pack's shadow settings (7.1).
     pub shadow: Shadow,
+    /// The pack's half-lives (`wetnessHalflife`...).
+    pub smoothing: horizon_shaders::Smoothing,
 }
 
 impl Default for FrameUniforms {
@@ -218,13 +411,16 @@ impl Default for FrameUniforms {
         Self {
             values: Vec::new(),
             atlas: [0; 2],
-            start: std::time::Instant::now(),
             last: None,
+            frame_time: 0.0,
+            frame_time_counter: 0.0,
             frame: 0,
+            camera: CameraTracker::default(),
             previous: None,
-            wetness: 0.0,
-            eye_smooth: [0.0; 2],
+            wetness: Smoothed::default(),
+            eye_smooth: [Smoothed::default(); 2],
             shadow: Shadow::default(),
+            smoothing: horizon_shaders::Smoothing::default(),
         }
     }
 }
@@ -311,17 +507,38 @@ pub fn shadow_camera(light: Vec3, camera: DVec3, shadow: &Shadow) -> (Mat4, Mat4
     (view, projection)
 }
 
-/// `value` moved toward `target` with a half-life of `half_life` seconds over `dt` (5.6).
-fn smooth(value: f32, target: f32, half_life: f32, dt: f32) -> f32 {
-    target + (value - target) * 0.5f32.powf(dt / half_life)
+/// The local date and time (`IrisTimeUniforms`): year, month, day; hour, minute, second; the
+/// seconds since the year began and those left in it.
+fn local_time() -> ([i32; 3], [i32; 3], [i32; 2]) {
+    use chrono::{Datelike, Timelike};
+    let now = chrono::Local::now();
+    let into_year = (now.ordinal0() * 86400 + now.num_seconds_from_midnight()) as i32;
+    let leap = chrono::NaiveDate::from_ymd_opt(now.year(), 2, 29).is_some();
+    let year_length = if leap { 366 } else { 365 } * 86400;
+    (
+        [now.year(), now.month() as i32, now.day() as i32],
+        [now.hour() as i32, now.minute() as i32, now.second() as i32],
+        [into_year, year_length - into_year],
+    )
 }
 
 impl FrameUniforms {
     /// This frame's values for a render size of `size` pixels.
     pub fn update(&mut self, frame: &Frame, inputs: &PackInputs, size: [u32; 2]) {
         let now = std::time::Instant::now();
-        let dt = self.last.map_or(0.0, |l| (now - l).as_secs_f32());
+        // Iris's Timer: whole milliseconds since the last frame began, summed, and the sum
+        // back to zero once it reaches an hour.
+        let dt = self
+            .last
+            .map_or(0.0, |l| (now - l).as_millis() as f32 / 1000.0);
         self.last = Some(now);
+        self.frame_time = dt;
+        self.frame_time_counter += dt;
+        if self.frame_time_counter >= 3600.0 {
+            self.frame_time_counter = 0.0;
+        }
+        // Counted before the frame is drawn: the first frame reads 1.
+        self.frame = (self.frame + 1) % 720_720;
         let aspect = size[0] as f32 / size[1].max(1) as f32;
         // Packs take gbufferProjection for a plain perspective (they invert only its perspective
         // terms): the view bob and the nausea spin belong to the model-view, as GL drew them.
@@ -332,12 +549,13 @@ impl FrameUniforms {
             0.05,
             frame.depth_far,
         );
-        let camera = frame.camera.as_vec3();
-        let (previous_exact, previous_view, previous_projection) =
-            self.previous
-                .unwrap_or((glam::DVec3::ZERO, Mat4::ZERO, Mat4::ZERO));
-        let previous_camera = previous_exact.as_vec3();
-        self.previous = Some((frame.camera, view, projection));
+        self.camera.update(frame.camera);
+        let tracker = self.camera;
+        let camera = tracker.current.as_vec3();
+        let previous_camera = tracker.previous.as_vec3();
+        let (previous_view, previous_projection) =
+            self.previous.unwrap_or((Mat4::IDENTITY, Mat4::IDENTITY));
+        self.previous = Some((view, projection));
         // The camera's whole blocks and the rest, exact however far from the origin.
         let whole = |p: glam::DVec3| p.floor();
         let int = |p: glam::DVec3| Value::i(&whole(p).as_ivec3().to_array());
@@ -352,64 +570,79 @@ impl FrameUniforms {
         );
 
         let to_view = |v: Vec3| view.transform_vector3(v);
+        // Iris transforms the bodies as points (w = 1), so the view bob's offset is in them.
+        let point_to_view = |v: Vec3| view.transform_point3(v);
         let sun_angle = (frame.sky.sun_angle / 360.0 + 0.25).rem_euclid(1.0);
         let day = sun_angle < 0.5;
         let tilt = self.shadow.sun_path_rotation;
-        let sun = to_view(body(frame.sky.sun_angle, tilt));
-        let moon = to_view(body(frame.sky.moon_angle, tilt));
-        // Half-lives are given in ticks (7.2); smoothing runs per frame in seconds (OQ-26).
-        let half_life = if inputs.rain > self.wetness {
-            600.0
-        } else {
-            200.0
-        };
-        self.wetness = smooth(self.wetness, inputs.rain, half_life / 20.0, dt);
+        let sun = point_to_view(body(frame.sky.sun_angle, tilt));
+        let moon = point_to_view(body(frame.sky.moon_angle, tilt));
+        let smoothing = self.smoothing;
+        let wetness = self
+            .wetness
+            .update(inputs.rain, smoothing.wetness, smoothing.dryness, dt);
         let eye = inputs.eye_light.map(|l| (l * 16) as f32);
-        for (smoothed, target) in self.eye_smooth.iter_mut().zip(eye) {
-            *smoothed = smooth(*smoothed, target, 10.0 / 20.0, dt);
+        let mut eye_smooth = [0.0; 2];
+        for (k, smoothed) in self.eye_smooth.iter_mut().enumerate() {
+            let h = smoothing.eye_brightness;
+            eye_smooth[k] = smoothed.update(eye[k], h, h, dt);
         }
-        // Vanilla fades by the stronger of two linear fogs; a pack gets one: the pair (start
-        // and end together) of the one that is complete nearer (OQ-36). Mixing the nearer start
-        // of one with the nearer end of the other made fog begin at the camera on clear days.
+        // Sodium's fog parameters: the environmental fog's start and end (`fogStart`,
+        // `fogEnd`), whatever the render distance's fog does.
         let (fog_color, fog_start, fog_end) = match &frame.fog {
-            Some(f) => {
-                let (start, end) = if f.environmental_end < f.render_distance_end {
-                    (f.environmental_start, f.environmental_end)
-                } else {
-                    (f.render_distance_start, f.render_distance_end)
-                };
-                ([f.color[0], f.color[1], f.color[2]], start, end)
-            }
+            Some(f) => (
+                [f.color[0], f.color[1], f.color[2]],
+                f.environmental_start,
+                f.environmental_end,
+            ),
             None => (frame.sky.fog_color, frame.distance * 0.9, frame.distance),
+        };
+        // MixinFogRenderer: under water a legacy density (exponential fog), else -1 (linear).
+        let fog_density = if inputs.eye_in == 1 {
+            Some(0.05 - inputs.water_vision * inputs.water_vision * 0.03)
+        } else {
+            None
         };
         let light = shadow_light(frame, &self.shadow);
         let (shadow_view, shadow_projection) = shadow_camera(light, frame.camera, &self.shadow);
-        let day_time = inputs.day_time.rem_euclid(24000) as i32;
-        let world_day = inputs.day_time.div_euclid(24000);
-        let seconds = (now - self.start).as_secs_f32() % 3600.0;
+        // WorldTimeUniforms: Java's remainder and division.
+        let day_time = if inputs.fixed_time {
+            0
+        } else {
+            (inputs.day_time % 24000) as i32
+        };
+        let world_day = (inputs.day_time / 24000) as i32;
+        let frame_counter = self.frame;
+        let (seconds, frame_time) = (self.frame_time_counter, self.frame_time);
+        let (date, time, year_time) = local_time();
+        let player = inputs.player;
+        // IrisExclusiveUniforms: -1 outside survival and adventure.
+        let survival = |v: f32| if player.survival { v } else { -1.0 };
 
         let value = |name: &str| -> Value {
             let v3 = |v: Vec3| Value::f(&v.to_array());
             let m4 = |m: Mat4| Value::f(&m.to_cols_array());
+            let b = |v: bool| Value::i(&[i32::from(v)]);
+            let f = |v: f32| Value::f(&[v]);
             match name {
                 "cameraPosition" => v3(camera),
                 "previousCameraPosition" => v3(previous_camera),
-                "cameraPositionInt" => int(frame.camera),
-                "cameraPositionFract" => fract(frame.camera),
-                "previousCameraPositionInt" => int(previous_exact),
-                "previousCameraPositionFract" => fract(previous_exact),
+                "cameraPositionInt" => int(tracker.current_unshifted),
+                "cameraPositionFract" => fract(tracker.current_unshifted),
+                "previousCameraPositionInt" => int(tracker.previous_unshifted),
+                "previousCameraPositionFract" => fract(tracker.previous_unshifted),
                 // The camera is the eye in first person.
                 "eyePosition" => v3(frame.eye.as_vec3()),
                 "relativeEyePosition" => v3((frame.camera - frame.eye).as_vec3()),
                 "playerLookVector" | "playerBodyVector" => v3(look),
-                "firstPersonCamera" => Value::i(&[i32::from(frame.first_person)]),
+                "firstPersonCamera" => b(frame.first_person),
                 "bedrockLevel" => Value::i(&[inputs.bedrock_level]),
                 "heightLimit" => Value::i(&[inputs.height_limit]),
                 "logicalHeightLimit" => Value::i(&[inputs.logical_height_limit]),
-                "cloudHeight" => Value::f(&[inputs.cloud_height]),
-                "isRightHanded" => Value::i(&[i32::from(inputs.right_handed)]),
-                "endFlashIntensity" => Value::f(&[inputs.end_flash]),
-                "previousEndFlashIntensity" => Value::f(&[inputs.previous_end_flash]),
+                "cloudHeight" => f(inputs.cloud_height),
+                "isRightHanded" => b(inputs.right_handed),
+                "endFlashIntensity" => f(inputs.end_flash),
+                "previousEndFlashIntensity" => f(inputs.previous_end_flash),
                 // CelestialUniforms.getEndFlashPosition: (0, 100, 0) turned as
                 // SkyRenderer.renderEndFlash turns the sprite, into view space; zero without one.
                 "endFlashPosition" => {
@@ -422,55 +655,57 @@ impl FrameUniforms {
                         v3(Vec3::ZERO)
                     }
                 }
-                "eyeAltitude" => Value::f(&[frame.camera.y as f32]),
+                "eyeAltitude" => f(tracker.current.y as f32),
                 "upPosition" => v3(to_view(Vec3::new(0.0, 100.0, 0.0))),
                 "sunPosition" => v3(sun),
                 "moonPosition" => v3(moon),
                 "shadowLightPosition" => v3(if day { sun } else { moon }),
-                "sunAngle" => Value::f(&[sun_angle]),
-                "shadowAngle" => Value::f(&[if day { sun_angle } else { sun_angle - 0.5 }]),
+                "sunAngle" => f(sun_angle),
+                "shadowAngle" => f(if day { sun_angle } else { sun_angle - 0.5 }),
                 "worldTime" => Value::i(&[day_time]),
-                "worldDay" => Value::i(&[world_day as i32]),
-                "moonPhase" => Value::i(&[world_day.rem_euclid(8) as i32]),
-                "frameCounter" => Value::i(&[self.frame as i32]),
+                "worldDay" => Value::i(&[world_day]),
+                "moonPhase" => Value::i(&[inputs.day_time.div_euclid(24000).rem_euclid(8) as i32]),
+                "frameCounter" => Value::i(&[frame_counter as i32]),
                 "shadowModelView" => m4(shadow_view),
                 "shadowModelViewInverse" => m4(shadow_view.inverse()),
                 "shadowProjection" => m4(shadow_projection),
                 "shadowProjectionInverse" => m4(shadow_projection.inverse()),
                 "atlasSize" => Value::i(&[self.atlas[0] as i32, self.atlas[1] as i32]),
-                "frameTime" => Value::f(&[dt]),
-                "frameTimeCounter" => Value::f(&[seconds]),
-                "viewWidth" => Value::f(&[size[0] as f32]),
-                "viewHeight" => Value::f(&[size[1] as f32]),
-                "aspectRatio" => Value::f(&[aspect]),
-                "near" => Value::f(&[0.05]),
+                "frameTime" => f(frame_time),
+                "frameTimeCounter" => f(seconds),
+                "viewWidth" => f(size[0] as f32),
+                "viewHeight" => f(size[1] as f32),
+                "aspectRatio" => f(aspect),
+                "near" => f(0.05),
                 // The chunk render distance, not the distant terrain's reach.
-                "far" => Value::f(&[frame.detail_distance]),
-                "rainStrength" => Value::f(&[inputs.rain]),
-                "wetness" => Value::f(&[self.wetness]),
-                "thunderStrength" => Value::f(&[inputs.thunder]),
+                "far" => f(frame.detail_distance),
+                "rainStrength" => f(inputs.rain),
+                "wetness" => f(wetness),
+                "thunderStrength" => f(inputs.thunder),
                 "fogColor" => Value::f(&fog_color),
                 "skyColor" => Value::f(&frame.sky.sky_color),
-                // GL_LINEAR: vanilla's fog is linear.
-                "fogMode" => Value::i(&[9729]),
-                "fogStart" => Value::f(&[fog_start]),
-                "fogEnd" => Value::f(&[fog_end]),
-                "fogDensity" => Value::f(&[1.0]),
-                "fogShape" => Value::i(&[0]),
+                // FogUniforms: GL_EXP2 under water's density, else GL_LINEAR (composite-style
+                // programs read 0 and -1 instead: `bind`).
+                "fogMode" => Value::i(&[if fog_density.is_some() { 2049 } else { 9729 }]),
+                "fogStart" => f(fog_start),
+                "fogEnd" => f(fog_end),
+                "fogDensity" => f(fog_density.unwrap_or(0.0).max(0.0)),
+                "fogShape" => Value::i(&[1]),
                 "isEyeInWater" => Value::i(&[inputs.eye_in]),
-                "blindness" => Value::f(&[inputs.blindness]),
-                "nightVision" => Value::f(&[frame.night_vision]),
-                "darknessFactor" => Value::f(&[frame.darkness.0]),
-                "darknessLightFactor" => Value::f(&[frame.darkness.1]),
-                "screenBrightness" => Value::f(&[inputs.brightness]),
-                "hideGUI" => Value::i(&[inputs.hide_gui as i32]),
+                "blindness" => f(inputs.blindness),
+                "nightVision" => f(frame.night_vision),
+                "darknessFactor" => f(frame.darkness.0),
+                "darknessLightFactor" => f(frame.darkness.1),
+                "screenBrightness" => f(inputs.brightness),
+                "hideGUI" => b(inputs.hide_gui),
                 "eyeBrightness" => Value::i(&eye.map(|v| v as i32)),
                 "biome" => Value::i(&[inputs.biome]),
                 "biome_category" => Value::i(&[inputs.biome_category]),
                 "biome_precipitation" => Value::i(&[inputs.biome_precipitation]),
-                "temperature" => Value::f(&[inputs.temperature]),
-                "rainfall" => Value::f(&[inputs.rainfall]),
-                "eyeBrightnessSmooth" => Value::i(&self.eye_smooth.map(|v| v.round() as i32)),
+                "temperature" => f(inputs.temperature),
+                "rainfall" => f(inputs.rainfall),
+                // Iris casts the smoothed values to int: they truncate.
+                "eyeBrightnessSmooth" => Value::i(&eye_smooth.map(|v| v as i32)),
                 "gbufferModelView" => m4(view),
                 "gbufferModelViewInverse" => m4(view.inverse()),
                 "gbufferProjection" => m4(projection),
@@ -481,25 +716,78 @@ impl FrameUniforms {
                 "heldItemId2" => Value::i(&[inputs.held_items[1]]),
                 "heldBlockLightValue" => Value::i(&[inputs.held_light[0]]),
                 "heldBlockLightValue2" => Value::i(&[inputs.held_light[1]]),
-                // renderStage is NONE outside gbuffers draws.
+                "heldBlockLightColor" => Value::f(&inputs.held_light_color[0]),
+                "heldBlockLightColor2" => Value::f(&inputs.held_light_color[1]),
+                "is_sneaking" => b(player.sneaking),
+                "is_sprinting" => b(player.sprinting),
+                "is_hurt" => b(player.hurt),
+                "is_invisible" => b(player.invisible),
+                "is_burning" => b(player.burning),
+                "is_on_ground" => b(player.on_ground),
+                "isElytraFlying" => b(player.elytra),
+                "inSwimmingAnimation" => b(player.swimming),
+                "feetInWater" => b(player.feet_in_water),
+                "isRiding" => b(player.riding),
+                "isSpectator" => b(player.spectator),
+                "vehicleId" => Value::i(&[player.vehicle_id]),
+                "vehicleInWater" => b(player.vehicle_in_water),
+                "vehicleLookVector" => Value::f(&player.vehicle_look),
+                "relativeVehiclePosition" => Value::f(&player.relative_vehicle),
+                "currentPlayerHealth" => f(survival(player.health)),
+                "maxPlayerHealth" => f(survival(player.max_health)),
+                "currentPlayerHunger" => f(survival(player.hunger)),
+                "maxPlayerHunger" => f(20.0),
+                "currentPlayerArmor" => f(survival(player.armor)),
+                "maxPlayerArmor" => f(50.0),
+                "currentPlayerAir" => f(survival(player.air)),
+                "maxPlayerAir" => f(survival(player.max_air)),
+                "playerMood" => f(player.mood.clamp(0.0, 1.0)),
+                "constantMood" => f(player.constant_mood.clamp(0.0, 1.0)),
+                "heavyFog" => b(inputs.heavy_fog),
+                "lightningBoltPosition" => Value::f(&inputs.lightning),
+                "currentSelectedBlockId" => Value::i(&[inputs.selected_block]),
+                "currentSelectedBlockPos" => Value::f(&inputs.selected_block_pos),
+                "seaLevel" => Value::i(&[inputs.sea_level]),
+                "hasCeiling" => b(inputs.has_ceiling),
+                "hasSkylight" => b(inputs.has_skylight),
+                "ambientLight" => f(inputs.ambient_light),
+                "cloudTime" => f(inputs.cloud_time),
+                // sRGB: Horizon converts no colour space.
+                "currentColorSpace" => Value::i(&[0]),
+                "chunkFadeTimeInv" => f(inputs.chunk_fade_time_inv),
+                "textureFilteringMode" => Value::i(&[inputs.texture_filtering]),
+                "anisotropicFiltering" => Value::i(&[inputs.anisotropy]),
+                "pi" => f(std::f32::consts::PI),
+                // CommonUniforms' stand-ins outside the draws that set them.
+                "entityColor" => Value::f(&[0.0; 4]),
+                "blockEntityId" | "currentRenderedItemId" | "entityId" => Value::i(&[-1]),
+                "currentDate" => Value::i(&date),
+                "currentTime" => Value::i(&time),
+                "currentYearTime" => Value::i(&year_time),
+                // No Distant Horizons: its planes are zero (DHCompat).
+                "dhFarPlane" | "dhNearPlane" => f(0.0),
+                "dhRenderDistance" => Value::i(&[0]),
+                // renderStage is NONE outside gbuffers draws; blendFunc zero (blending off), as
+                // are textureReloadCount and gtextureSize outside them.
                 _ => Value::i(&[0]),
             }
         };
         self.values.clear();
         self.values.extend(NAMES.iter().map(|n| value(n)));
-        self.frame = (self.frame + 1) % 720_720;
     }
 
-    /// `hz_fog_color` and `hz_fog` of the translator's block (the compatibility `gl_Fog`).
+    /// `hz_fog_color` and `hz_fog` of the translator's block (the compatibility `gl_Fog`):
+    /// Iris's `iris_FogColor`, `iris_FogDensity`, `iris_FogStart` and `iris_FogEnd`.
     pub fn fog(&self) -> [Vec4; 2] {
         let get = |name| match index(name).and_then(|i| self.values.get(i)) {
             Some(Value::F(f)) => *f,
             _ => [0.0; 16],
         };
         let (color, start, end) = (get("fogColor"), get("fogStart")[0], get("fogEnd")[0]);
+        let density = get("fogDensity")[0];
         [
             Vec4::new(color[0], color[1], color[2], 1.0),
-            Vec4::new(1.0, start, end, 1.0 / (end - start).max(1e-3)),
+            Vec4::new(density, start, end, 1.0 / (end - start).max(1e-3)),
         ]
     }
 }
