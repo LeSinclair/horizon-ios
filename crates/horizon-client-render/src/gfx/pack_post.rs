@@ -165,6 +165,8 @@ fn share_samplers(module: &mut naga::Module, slot: &HashMap<u32, u32>) {
 /// program is Horizon's own.
 struct Sky {
     geometry: PackSky,
+    /// Iris's horizon cone goes under the sky disc (the pack's `sky`).
+    horizon: bool,
     basic: Option<Pass>,
     textured: Option<Pass>,
 }
@@ -1945,6 +1947,7 @@ impl PackPost {
             .zip(terrain_geometry.as_ref())
             .and_then(|(p, g)| build(p, Some(g)));
         let (hides_sky, hides_celestial) = (post.sky.is_some(), post.sky_textured.is_some());
+        let horizon = post.sky_disc;
         let sky = (post.sky.is_some() || post.sky_textured.is_some()).then(|| {
             let geometry = PackSky::new(device);
             let basic = Geometry {
@@ -1971,6 +1974,7 @@ impl PackPost {
             let textured = post.sky_textured.and_then(|p| build(p, Some(&textured)));
             Sky {
                 geometry,
+                horizon,
                 basic,
                 textured,
             }
@@ -2937,7 +2941,7 @@ impl PackPost {
         };
         let parts = sky
             .geometry
-            .prepare(queue, frame, self.uniforms.shadow.sun_path_rotation);
+            .prepare(queue, frame, self.uniforms.shadow.sun_path_rotation, sky.horizon);
         let mut groups = [None, None];
         for (i, pass) in [&mut sky.basic, &mut sky.textured].into_iter().enumerate() {
             if let Some(pass) = pass {

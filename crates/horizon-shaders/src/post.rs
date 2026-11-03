@@ -467,6 +467,9 @@ pub struct Post {
     pub particles_late: bool,
     /// `rain.depth`: rain and snow write depth (Iris: off unless the pack turns it on).
     pub rain_depth: bool,
+    /// `sky`: Iris draws its horizon cone under the sky disc for `gbuffers_skybasic` (on unless
+    /// the pack turns it off).
+    pub sky_disc: bool,
     /// The custom uniforms of `shaders.properties` (3.4).
     pub custom: Custom,
     /// `texture.*`: the textures the pack binds to sampler names.
@@ -553,6 +556,7 @@ pub fn load_post(
         translucent_late: false,
         particles_late: false,
         rain_depth: false,
+        sky_disc: true,
         custom: Custom::parse(properties),
         textures: Vec::new(),
         sizes: [None; crate::BUFFERS],
@@ -771,6 +775,7 @@ pub fn load_post(
     let flag = |key: &str| properties.get(key).map(|v| v.trim() == "true");
     loader.post.translucent_late = flag("separateEntityDraws").unwrap_or(false);
     loader.post.rain_depth = flag("rain.depth").unwrap_or(false);
+    loader.post.sky_disc = flag("sky").unwrap_or(true);
     // `after` when the pack has a deferred program, else `mixed`; ours are all translucent, so
     // `mixed` draws them after deferred too.
     loader.post.particles_late = match properties.get("particles.ordering").map(str::trim) {
