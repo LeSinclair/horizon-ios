@@ -41,6 +41,12 @@ pub const SPRINT_PUSH: f32 = 1.25;
 pub const STICK_GRAB: f32 = 1.7;
 /// GUI pixels a swipe moves per scroll line in menus.
 pub const SCROLL_PIXELS: f32 = 12.0;
+/// A swipe let go faster than this (GUI pixels a second) keeps scrolling and slows down.
+pub const FLING_START: f32 = 120.0;
+/// ... until it is slower than this.
+pub const FLING_STOP: f32 = 25.0;
+/// How quickly a fling slows: its speed shrinks by e^-FRICTION a second.
+pub const FLING_FRICTION: f32 = 3.5;
 
 const MARGIN: f32 = 8.0;
 const JUMP: f32 = 34.0;
@@ -89,6 +95,44 @@ impl TouchMode {
     }
 }
 
+/// When the crosshair comes on by itself (Joystick & Crosshair), whatever the control scheme:
+/// on servers, where aiming with the finger is easy to get wrong and anti-cheats watch the reach,
+/// always, or only when the scheme says so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum CrosshairMode {
+    #[default]
+    Servers,
+    Always,
+    Scheme,
+}
+impl CrosshairMode {
+    pub const ALL: [CrosshairMode; 3] =
+        [CrosshairMode::Servers, CrosshairMode::Always, CrosshairMode::Scheme];
+    pub fn name(self) -> &'static str {
+        match self {
+            CrosshairMode::Servers => "servers",
+            CrosshairMode::Always => "always",
+            CrosshairMode::Scheme => "scheme",
+        }
+    }
+    pub fn parse(name: &str) -> Self {
+        match name {
+            "always" => CrosshairMode::Always,
+            "scheme" => CrosshairMode::Scheme,
+            _ => CrosshairMode::Servers,
+        }
+    }
+    /// The scheme the controls use: `scheme` as picked, or Joystick & Crosshair when this
+    /// turns the crosshair on (`on_server`: playing on another computer's server).
+    pub fn scheme(self, scheme: Scheme, on_server: bool) -> Scheme {
+        match self {
+            CrosshairMode::Always => Scheme::Crosshair,
+            CrosshairMode::Servers if on_server => Scheme::Crosshair,
+            _ => scheme,
+        }
+    }
+}
+
 /// Bedrock's control schemes (Settings › Touch › Control Scheme).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Scheme {
@@ -133,6 +177,9 @@ pub struct Config {
     pub swap_jump_sneak: bool,
     /// 0..1: the buttons' size, 0.5 is 100 % (50 % to 150 %).
     pub size: f32,
+    /// Where the player moved the buttons and how big they made them, for each situation
+    /// (Touch Controls › Customize Layout).
+    pub layouts: Layouts,
 }
 
 impl Default for Config {
@@ -142,7 +189,271 @@ impl Default for Config {
             floating_stick: false,
             swap_jump_sneak: false,
             size: 0.5,
+            layouts: Layouts::default(),
         }
+    }
+}
+
+/// A part of the touch controls the player can move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Piece {
+    /// The joystick (or the D-pad, with its Sneak).
+    Stick,
+    /// Jump, and Up while flying or swimming.
+    Jump,
+    /// Sneak, and Down or Exit in their places.
+    Sneak,
+    Sprint,
+    Attack,
+    Use,
+    Chat,
+    Pause,
+    View,
+    /// The inventory's "..." beside the hotbar.
+    Inventory,
+    /// The native mods' Mods button.
+    Mods,
+    /// The close button (X) of inventories and chat.
+    Close,
+    /// The pinned mod keys' column (where the first one sits).
+    Pins,
+}
+
+impl Piece {
+    pub const ALL: [Piece; 13] = [
+        Piece::Stick,
+        Piece::Jump,
+        Piece::Sneak,
+        Piece::Sprint,
+        Piece::Attack,
+        Piece::Use,
+        Piece::Chat,
+        Piece::Pause,
+        Piece::View,
+        Piece::Inventory,
+        Piece::Mods,
+        Piece::Close,
+        Piece::Pins,
+    ];
+    fn index(self) -> usize {
+        Self::ALL.iter().position(|p| *p == self).unwrap_or(0)
+    }
+    /// Its name in horizon-controller.txt.
+    pub fn name(self) -> &'static str {
+        match self {
+            Piece::Stick => "stick",
+            Piece::Jump => "jump",
+            Piece::Sneak => "sneak",
+            Piece::Sprint => "sprint",
+            Piece::Attack => "attack",
+            Piece::Use => "use",
+            Piece::Chat => "chat",
+            Piece::Pause => "pause",
+            Piece::View => "view",
+            Piece::Inventory => "inventory",
+            Piece::Mods => "mods",
+            Piece::Close => "close",
+            Piece::Pins => "pins",
+        }
+    }
+    /// What the layout editor calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Piece::Stick => "Joystick",
+            Piece::Jump => "Jump",
+            Piece::Sneak => "Sneak",
+            Piece::Sprint => "Sprint",
+            Piece::Attack => "Hit",
+            Piece::Use => "Use",
+            Piece::Chat => "Chat",
+            Piece::Pause => "Pause",
+            Piece::View => "View",
+            Piece::Inventory => "Inventory",
+            Piece::Mods => "Mods",
+            Piece::Close => "Close",
+            Piece::Pins => "Mod keys",
+        }
+    }
+    /// The piece a button belongs to (the D-pad's arrows and middle go with the stick).
+    fn of(control: Control, dpad: bool) -> Option<Piece> {
+        Some(match control {
+            Control::Jump | Control::Up => Piece::Jump,
+            Control::Sneak if dpad => return None,
+            Control::Sneak | Control::Down | Control::Dismount => Piece::Sneak,
+            Control::Sprint => Piece::Sprint,
+            Control::Attack => Piece::Attack,
+            Control::Use => Piece::Use,
+            Control::Chat => Piece::Chat,
+            Control::Pause => Piece::Pause,
+            Control::View => Piece::View,
+            Control::Inventory => Piece::Inventory,
+            _ => return None,
+        })
+    }
+}
+
+/// A piece as the player set it: its centre, as fractions of the GUI's width and height (so a
+/// layout carries over between screen sizes and orientations), and its size (1 = as laid out).
+/// `None`: as the layout has it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Spot {
+    pub at: Option<(f32, f32)>,
+    pub size: Option<f32>,
+}
+
+/// The smallest and largest size a piece can be made.
+pub const MIN_SIZE: f32 = 0.5;
+pub const MAX_SIZE: f32 = 2.0;
+
+/// Every piece's [`Spot`] in one situation.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Positions([Spot; 13]);
+
+impl Positions {
+    pub fn get(&self, piece: Piece) -> Option<(f32, f32)> {
+        self.0[piece.index()].at
+    }
+    pub fn size(&self, piece: Piece) -> Option<f32> {
+        self.0[piece.index()].size
+    }
+    pub fn set(&mut self, piece: Piece, at: Option<(f32, f32)>) {
+        self.0[piece.index()].at = at.map(|(x, y)| (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)));
+    }
+    pub fn set_size(&mut self, piece: Piece, size: Option<f32>) {
+        self.0[piece.index()].size = size
+            .map(|k| k.clamp(MIN_SIZE, MAX_SIZE))
+            .filter(|k| (k - 1.0).abs() > 0.001);
+    }
+    /// The piece back as the layout has it (place and size).
+    pub fn reset(&mut self, piece: Piece) {
+        self.0[piece.index()] = Spot::default();
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.iter().all(|s| *s == Spot::default())
+    }
+    /// `jump=0.912,0.804;stick=0.1,0.75,1.3;view=-,-,0.8` (a `touchLayout…` line of
+    /// horizon-controller.txt): the centre, then the size when it isn't 1; `-` keeps the place.
+    pub fn parse(text: &str) -> Self {
+        let mut out = Self::default();
+        for part in text.split(';') {
+            let Some((name, value)) = part.split_once('=') else {
+                continue;
+            };
+            let Some(piece) = Piece::ALL.iter().find(|p| p.name() == name.trim()) else {
+                continue;
+            };
+            let num = |v: Option<&str>| {
+                v.and_then(|v| v.trim().parse::<f32>().ok())
+                    .filter(|v| v.is_finite())
+            };
+            let mut fields = value.split(',');
+            let (x, y, size) = (num(fields.next()), num(fields.next()), num(fields.next()));
+            if let (Some(x), Some(y)) = (x, y) {
+                out.set(*piece, Some((x, y)));
+            }
+            out.set_size(*piece, size);
+        }
+        out
+    }
+    pub fn text(&self) -> String {
+        Piece::ALL
+            .iter()
+            .filter(|p| self.0[p.index()] != Spot::default())
+            .map(|p| {
+                let at = match self.get(*p) {
+                    Some((x, y)) => format!("{x:.4},{y:.4}"),
+                    None => "-,-".to_owned(),
+                };
+                match self.size(*p) {
+                    Some(k) => format!("{}={at},{k:.2}", p.name()),
+                    None => format!("{}={at}", p.name()),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(";")
+    }
+}
+
+/// What the touch controls are showing for, each with a layout of its own (the editor switches
+/// between them). A piece not set for flying, swimming or riding sits as it does walking.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum Situation {
+    #[default]
+    Walking,
+    Flying,
+    Swimming,
+    Riding,
+    /// Inventories, containers and chat: their close button and the pinned mod keys.
+    Inventory,
+}
+
+impl Situation {
+    pub const ALL: [Situation; 5] = [
+        Situation::Walking,
+        Situation::Flying,
+        Situation::Swimming,
+        Situation::Riding,
+        Situation::Inventory,
+    ];
+    fn index(self) -> usize {
+        Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Situation::Walking => "Walking",
+            Situation::Flying => "Flying",
+            Situation::Swimming => "Swimming",
+            Situation::Riding => "Riding",
+            Situation::Inventory => "Inventory",
+        }
+    }
+    /// Its line in horizon-controller.txt.
+    pub fn key(self) -> &'static str {
+        match self {
+            Situation::Walking => "touchLayout",
+            Situation::Flying => "touchLayoutFlying",
+            Situation::Swimming => "touchLayoutSwimming",
+            Situation::Riding => "touchLayoutRiding",
+            Situation::Inventory => "touchLayoutInventory",
+        }
+    }
+    /// What the player is doing in it (for the buttons it shows).
+    pub fn context(self) -> Context {
+        Context {
+            flying: matches!(self, Situation::Flying | Situation::Swimming),
+            swimming: self == Situation::Swimming,
+            riding: self == Situation::Riding,
+            hold_uses: false,
+        }
+    }
+}
+
+/// The layouts of every situation.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Layouts([Positions; 5]);
+
+impl Layouts {
+    pub fn get(&self, situation: Situation) -> &Positions {
+        &self.0[situation.index()]
+    }
+    pub fn get_mut(&mut self, situation: Situation) -> &mut Positions {
+        &mut self.0[situation.index()]
+    }
+    /// Where `piece` sits in `situation`: its own place there, else walking's.
+    pub fn at(&self, situation: Situation, piece: Piece) -> Option<(f32, f32)> {
+        self.get(situation)
+            .get(piece)
+            .or_else(|| self.get(Situation::Walking).get(piece))
+    }
+    /// How big `piece` is in `situation` (1: as laid out).
+    pub fn size(&self, situation: Situation, piece: Piece) -> f32 {
+        self.get(situation)
+            .size(piece)
+            .or_else(|| self.get(Situation::Walking).size(piece))
+            .unwrap_or(1.0)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.iter().all(Positions::is_empty)
     }
 }
 
@@ -157,6 +468,8 @@ impl Config {
 pub struct Context {
     /// Flying or swimming: Up and Down instead of Jump and Sneak.
     pub flying: bool,
+    /// In water (with `flying`): the swimming layout is used.
+    pub swimming: bool,
     pub riding: bool,
     /// The held item is used by holding (a bow, food, a shield): holding on the world uses it
     /// instead of breaking.
@@ -203,6 +516,9 @@ pub enum Control {
     Pause,
     Chat,
     View,
+    /// Above the joystick (or the D-pad): sprint, as the sprint key (held, so a tap while
+    /// walking starts sprinting, which lasts until the player stops, as vanilla's).
+    Sprint,
     /// Joystick & Crosshair's action buttons.
     Attack,
     Use,
@@ -236,6 +552,7 @@ impl Control {
         match self {
             Control::Jump | Control::Up => Press::Hold("key.jump"),
             Control::Sneak => Press::Hold("key.sneak"),
+            Control::Sprint => Press::Hold("key.sprint"),
             Control::Down | Control::Dismount => Press::Descend,
             Control::Inventory => Press::Once("key.inventory"),
             Control::Chat => Press::Once("key.chat"),
@@ -265,6 +582,7 @@ impl Control {
         match self {
             Control::Jump => "Jump",
             Control::Sneak => "Sneak",
+            Control::Sprint => "Sprint",
             Control::Up => "Up",
             Control::Down => "Down",
             Control::Dismount => "Exit",
@@ -307,6 +625,39 @@ impl Layout {
         self.config.scale()
     }
 
+    /// Which layout is in use: the situation the player is in.
+    pub fn situation(&self) -> Situation {
+        let c = self.context;
+        if c.riding {
+            Situation::Riding
+        } else if c.swimming {
+            Situation::Swimming
+        } else if c.flying {
+            Situation::Flying
+        } else {
+            Situation::Walking
+        }
+    }
+
+    /// How big the player made `piece` in this situation.
+    fn size_of(&self, piece: Piece) -> f32 {
+        self.config.layouts.size(self.situation(), piece)
+    }
+
+    /// Where the player put `piece`'s centre (GUI px), kept `half` (w/2, h/2) inside the screen.
+    fn moved_to(&self, piece: Piece, half: (f32, f32)) -> Option<(f32, f32)> {
+        self.moved_in(self.situation(), piece, half)
+    }
+
+    fn moved_in(&self, situation: Situation, piece: Piece, half: (f32, f32)) -> Option<(f32, f32)> {
+        let (fx, fy) = self.config.layouts.at(situation, piece)?;
+        let clamp = |v: f32, h: f32, max: f32| if max > 2.0 * h { v.clamp(h, max - h) } else { max / 2.0 };
+        Some((
+            clamp(fx * self.width, half.0, self.width),
+            clamp(fy * self.height, half.1, self.height),
+        ))
+    }
+
     /// The hotbar's slot `i` (vanilla's: 182 x 22, centred along the bottom).
     pub fn slot(&self, i: usize) -> Area {
         Area {
@@ -332,7 +683,12 @@ impl Layout {
 
     /// The joystick's radius at this button size.
     pub fn stick_radius(&self) -> f32 {
-        STICK_RADIUS * self.scale()
+        STICK_RADIUS * self.scale() * self.size_of(Piece::Stick)
+    }
+
+    /// The D-pad's arrow size.
+    fn arrow(&self) -> f32 {
+        ARROW * self.scale() * self.size_of(Piece::Stick)
     }
 
     /// The bottom of the left thumb's area for something `width` wide from the left edge: the
@@ -349,13 +705,19 @@ impl Layout {
     /// Where the joystick sits (fixed), or rests while no thumb holds it (floating).
     pub fn stick_home(&self) -> (f32, f32) {
         let r = self.stick_radius();
+        if let Some(at) = self.moved_to(Piece::Stick, (r + 4.0, r + 4.0)) {
+            return at;
+        }
         let bottom = self.left_bottom(2.0 * r + 12.0);
         (MARGIN + r + 12.0, bottom - r - 12.0)
     }
 
     /// The D-pad's middle (its sneak button).
     fn dpad_center(&self) -> (f32, f32) {
-        let a = ARROW * self.scale();
+        let a = self.arrow();
+        if let Some(at) = self.moved_to(Piece::Stick, (a * 1.5, a * 1.5)) {
+            return at;
+        }
         (MARGIN + a * 1.5, self.left_bottom(a * 3.0) - a * 1.5)
     }
 
@@ -466,8 +828,19 @@ impl Layout {
             },
         ));
 
+        // Sprint above the left thumb's joystick or D-pad, clear of where it takes the thumb.
+        let s = JUMP * k * 0.85;
+        let sprint_center = if dpad {
+            let c = self.dpad_center();
+            (c.0, c.1 - self.arrow() * 1.5 - GAP - s / 2.0)
+        } else {
+            let (home, r) = (self.stick_home(), self.stick_radius());
+            (home.0, home.1 - r * STICK_GRAB - GAP - s / 2.0)
+        };
+        out.push((Control::Sprint, Area::square(sprint_center, s)));
+
         if dpad {
-            let a = ARROW * k;
+            let a = self.arrow();
             let c = self.dpad_center();
             out.push((Control::Forward, Area::square((c.0, c.1 - a), a)));
             out.push((Control::Back, Area::square((c.0, c.1 + a), a)));
@@ -481,6 +854,126 @@ impl Layout {
                 out.push((Control::ForwardRight, Area::square((c.0 + a, c.1 - a), a)));
             }
         }
+        // The pieces the player resized and moved.
+        for (control, area) in &mut out {
+            let Some(piece) = Piece::of(*control, dpad) else {
+                continue;
+            };
+            let k = self.size_of(piece);
+            let c = area.center();
+            area.w *= k;
+            area.h *= k;
+            let c = self.moved_to(piece, (area.w / 2.0, area.h / 2.0)).unwrap_or(c);
+            area.x = c.0 - area.w / 2.0;
+            area.y = c.1 - area.h / 2.0;
+        }
+        out
+    }
+
+    /// The close button of inventories and chat (top right), as the Inventory layout has it.
+    pub fn close_button(&self) -> Area {
+        let k = self.config.layouts.size(Situation::Inventory, Piece::Close);
+        let size = 20.0 * k;
+        let c = self
+            .moved_in(Situation::Inventory, Piece::Close, (size / 2.0, size / 2.0))
+            .unwrap_or((self.width - 4.0 - 10.0 * k, 4.0 + 10.0 * k));
+        Area::square(c, size)
+    }
+
+    /// The first pinned mod key (the others follow down, then in columns to the left): under
+    /// the top right corner, or where the player put it (`inventory`: the Inventory layout's).
+    pub fn pins_first(&self, inventory: bool) -> Area {
+        let situation = if inventory {
+            Situation::Inventory
+        } else {
+            self.situation()
+        };
+        let k = self.config.layouts.size(situation, Piece::Pins);
+        let size = 22.0 * k;
+        let c = self
+            .moved_in(situation, Piece::Pins, (size / 2.0, size / 2.0))
+            .unwrap_or((
+                self.width - 6.0 - size / 2.0,
+                (self.height * 0.36).max(30.0) + size / 2.0,
+            ));
+        Area::square(c, size)
+    }
+
+    /// The native mods' Mods button: right of the camera view button, its size (or where the
+    /// player moved it).
+    pub fn mods_button(&self) -> [f32; 4] {
+        let view = self
+            .controls(false)
+            .into_iter()
+            .find(|(c, _)| *c == Control::View)
+            .map(|(_, a)| a)
+            .unwrap_or(Area {
+                x: self.width / 2.0 + 30.0,
+                y: MARGIN / 2.0,
+                w: TOP_W,
+                h: TOP_H,
+            });
+        let k = self.size_of(Piece::Mods);
+        let (w, h) = (TOP_W * self.scale().min(1.2) * k, TOP_H * self.scale().min(1.2) * k);
+        let view_moved = self.config.layouts.at(self.situation(), Piece::View).is_some()
+            || (self.size_of(Piece::View) - 1.0).abs() > 0.001;
+        let (x, y) = match self.moved_to(Piece::Mods, (w / 2.0, h / 2.0)) {
+            Some(c) => (c.0 - w / 2.0, c.1 - h / 2.0),
+            None if view_moved => {
+                // View moved: the Mods button stays where it was beside it by default.
+                let plain = Layout {
+                    config: Config {
+                        layouts: Layouts::default(),
+                        ..self.config
+                    },
+                    ..*self
+                };
+                let [x, y, ..] = plain.mods_button();
+                (x, y)
+            }
+            None => (view.x + view.w + GAP, view.y + (view.h - h) / 2.0),
+        };
+        [x, y, w, h]
+    }
+
+    /// Every piece the layout editor shows in this layout's situation, with where it is now:
+    /// the buttons the situation has, both action buttons (Joystick & Crosshair can come on by
+    /// itself on servers), the joystick's ring or the D-pad, the Mods button and the pinned mod
+    /// keys; for inventories, their close button and the pinned keys.
+    pub fn pieces(&self) -> Vec<(Piece, Area)> {
+        if self.situation() == Situation::Inventory {
+            return vec![(Piece::Close, self.close_button()), (Piece::Pins, self.pins_first(true))];
+        }
+        let shown = Layout {
+            config: Config {
+                scheme: if self.config.scheme == Scheme::DPad {
+                    Scheme::DPad
+                } else {
+                    Scheme::Crosshair
+                },
+                ..self.config
+            },
+            ..*self
+        };
+        let dpad = shown.config.scheme == Scheme::DPad;
+        let mut out = Vec::new();
+        let stick = if dpad {
+            Area::square(shown.dpad_center(), shown.arrow() * 3.0)
+        } else {
+            let r = shown.stick_radius();
+            Area::square(shown.stick_home(), 2.0 * r)
+        };
+        out.push((Piece::Stick, stick));
+        for (control, area) in shown.controls(false) {
+            if let Some(piece) = Piece::of(control, dpad)
+                && !out.iter().any(|(p, _)| *p == piece)
+            {
+                out.push((piece, area));
+            }
+        }
+        let [x, y, w, h] = shown.mods_button();
+        out.push((Piece::Mods, Area { x, y, w, h }));
+        out.push((Piece::Pins, shown.pins_first(false)));
         out
     }
 
@@ -501,6 +994,142 @@ impl Layout {
         } else {
             let home = self.stick_home();
             (distance(home, at) <= self.stick_radius() * STICK_GRAB).then_some(home)
+        }
+    }
+}
+
+/// Touch Controls › Customize Layout: fingers drag the pieces where the player wants them, and
+/// size the touched one, in each situation's layout.
+#[derive(Clone, Debug, Default)]
+pub struct LayoutEditor {
+    pub layouts: Layouts,
+    /// The layout being changed.
+    pub situation: Situation,
+    /// The finger dragging a piece, and where on the piece it holds it (from its centre).
+    dragging: Option<(u64, Piece, (f32, f32))>,
+    /// The piece touched last (the editor outlines it; Reset and the size buttons act on it).
+    pub selected: Option<Piece>,
+}
+
+impl LayoutEditor {
+    pub fn new(layouts: Layouts) -> Self {
+        Self {
+            layouts,
+            ..Self::default()
+        }
+    }
+
+    /// The layout of the situation being changed, with the positions being edited.
+    pub fn layout(&self, layout: &Layout) -> Layout {
+        Layout {
+            config: Config {
+                layouts: self.layouts,
+                ..layout.config
+            },
+            context: if self.situation == Situation::Inventory {
+                Context {
+                    flying: false,
+                    swimming: false,
+                    riding: false,
+                    hold_uses: false,
+                }
+            } else {
+                self.situation.context()
+            },
+            ..*layout
+        }
+    }
+
+    /// Show and change another situation's layout.
+    pub fn switch_to(&mut self, situation: Situation) {
+        self.situation = situation;
+        self.selected = None;
+        self.dragging = None;
+    }
+
+    fn pieces(&self, layout: &Layout) -> Vec<(Piece, Area)> {
+        let shown = self.layout(layout);
+        if self.situation == Situation::Inventory {
+            return vec![(Piece::Close, shown.close_button()), (Piece::Pins, shown.pins_first(true))];
+        }
+        shown.pieces()
+    }
+
+    /// The pieces as they sit now in the situation being changed.
+    pub fn shown(&self, layout: &Layout) -> Vec<(Piece, Area)> {
+        self.pieces(layout)
+    }
+
+    /// A finger lands: on a piece, it takes hold of it. True when it did.
+    pub fn down(&mut self, layout: &Layout, id: u64, at: (f32, f32)) -> bool {
+        if self.dragging.is_some() {
+            return false;
+        }
+        let pieces = self.pieces(layout);
+        // The topmost (last drawn) first, with a little room around small buttons.
+        let hit = pieces.iter().rev().find(|(_, a)| {
+            let pad = if a.w < 30.0 { 4.0 } else { 0.0 };
+            at.0 >= a.x - pad && at.0 < a.x + a.w + pad && at.1 >= a.y - pad && at.1 < a.y + a.h + pad
+        });
+        let Some(&(piece, area)) = hit else {
+            return false;
+        };
+        let c = area.center();
+        self.dragging = Some((id, piece, (at.0 - c.0, at.1 - c.1)));
+        self.selected = Some(piece);
+        true
+    }
+
+    /// The finger moves its piece (the centre follows it, kept on screen).
+    pub fn moved(&mut self, layout: &Layout, id: u64, at: (f32, f32)) {
+        let Some((finger, piece, grab)) = self.dragging else {
+            return;
+        };
+        if finger != id || layout.width <= 0.0 || layout.height <= 0.0 {
+            return;
+        }
+        let (x, y) = (at.0 - grab.0, at.1 - grab.1);
+        // Whole GUI pixels, so it sits where it was let go.
+        self.layouts.get_mut(self.situation).set(
+            piece,
+            Some((x.round() / layout.width, y.round() / layout.height)),
+        );
+    }
+
+    pub fn up(&mut self, id: u64) {
+        if self.dragging.is_some_and(|(f, ..)| f == id) {
+            self.dragging = None;
+        }
+    }
+
+    /// A piece is being dragged.
+    pub fn dragging(&self) -> Option<Piece> {
+        self.dragging.map(|(_, p, _)| p)
+    }
+
+    /// The touched piece's size in this situation.
+    pub fn size(&self) -> Option<f32> {
+        Some(self.layouts.size(self.situation, self.selected?))
+    }
+
+    /// The touched piece bigger (`step` > 0) or smaller, by tenths, from 50 % to 200 %.
+    pub fn resize(&mut self, step: f32) {
+        let Some(piece) = self.selected else {
+            return;
+        };
+        let now = self.layouts.size(self.situation, piece);
+        let next = ((now + step) * 10.0).round() / 10.0;
+        self.layouts
+            .get_mut(self.situation)
+            .set_size(piece, Some(next.clamp(MIN_SIZE, MAX_SIZE)));
+    }
+
+    /// The touched piece back as laid out in this situation (or the whole situation's layout,
+    /// with none touched).
+    pub fn reset(&mut self) {
+        match self.selected {
+            Some(piece) => self.layouts.get_mut(self.situation).reset(piece),
+            None => *self.layouts.get_mut(self.situation) = Positions::default(),
         }
     }
 }
@@ -528,7 +1157,8 @@ pub enum Menu {
     /// The left (false) or right (true) button.
     Press(bool),
     Release(bool),
-    /// Scroll lines, positive up (as a wheel turned away).
+    /// Scroll lines, positive up (as a wheel turned away): fractions of one while a finger
+    /// drags a list, so it follows smoothly.
     Wheel(f32),
 }
 
@@ -580,6 +1210,25 @@ struct MenuFinger {
     mode: MenuMode,
     /// The scroll swipe's leftover, under a line.
     carry: f32,
+    /// A scroll bar's column the finger took hold of: the pointer stays on it while dragging.
+    bar_x: Option<f32>,
+    /// A slider's middle row the finger landed on: a sideways move drags it at once (no hold
+    /// first), with the pointer kept on that row; an up-or-down one still scrolls the list.
+    slider_y: Option<f32>,
+    /// A slide drags with the button down from where the finger landed instead of scrolling
+    /// (an inventory with a stack on the cursor: sliding over slots splits it between them).
+    slide_drags: bool,
+    /// The swipe's speed (GUI pixels a second, smoothed) and its last move, for the fling.
+    velocity: f32,
+    moved_at: Instant,
+}
+
+/// A swipe that was let go moving: it keeps scrolling, slowing down.
+#[derive(Clone, Copy, Debug)]
+struct Fling {
+    velocity: f32,
+    carry: f32,
+    last: Instant,
 }
 
 /// The fingers on the screen and what each is doing.
@@ -591,11 +1240,15 @@ pub struct TouchControls {
     /// The D-pad: when forward was last pressed, and whether its double tap's sprint is on.
     forward_tapped: Option<Instant>,
     dpad_sprint: bool,
+    /// The Sprint button was tapped: sprinting stays on (Bedrock's sprint button) until it is
+    /// tapped again or the player stops moving. Holding it needed a second thumb on the stick's side.
+    sprint_latched: bool,
     menu: Option<MenuFinger>,
     /// A second finger in a menu: (id, when it landed); a two-finger tap right-clicks.
     second: Option<(u64, Instant)>,
     /// Fingers that belong to neither mode any more.
     ignored: Vec<u64>,
+    fling: Option<Fling>,
 }
 
 fn distance(a: (f32, f32), b: (f32, f32)) -> f32 {
@@ -631,6 +1284,14 @@ impl TouchControls {
                         self.forward_tapped = Some(now);
                     }
                     Role::Arrow(control)
+                }
+                _ if control == Control::Sprint => {
+                    self.sprint_latched = !self.sprint_latched;
+                    // Already held by the stick's push or the D-pad: only the latch changes.
+                    if !self.stick_sprinting() && !self.dpad_sprint {
+                        out.push(Play::Action("key.sprint", self.sprint_latched));
+                    }
+                    Role::Button(control)
                 }
                 press => {
                     out.extend(Self::press(press, true));
@@ -671,6 +1332,7 @@ impl TouchControls {
         let mut look = (0.0, 0.0);
         let diagonals = self.diagonals();
         let radius = layout.stick_radius();
+        let latched = self.sprint_latched;
         if let Some(finger) = self.fingers.iter_mut().find(|f| f.id == id) {
             match &mut finger.role {
                 Role::Stick {
@@ -682,7 +1344,10 @@ impl TouchControls {
                     let sprint = Self::sprint_push(*origin, at, radius);
                     if sprint != *sprinting {
                         *sprinting = sprint;
-                        out.push(Play::Action("key.sprint", sprint));
+                        // The latch keeps the key down whatever the push does.
+                        if !latched {
+                            out.push(Play::Action("key.sprint", sprint));
+                        }
                     }
                 }
                 Role::World {
@@ -719,17 +1384,44 @@ impl TouchControls {
         let Some(i) = self.fingers.iter().position(|f| f.id == id) else {
             return Vec::new();
         };
-        let mut out = Self::release(self.fingers.remove(i), Some(now));
+        let finger = self.fingers.remove(i);
+        let moving = matches!(finger.role, Role::Stick { .. } | Role::Arrow(_));
+        let mut out = match finger.role {
+            // The latch, not the finger, holds the sprint.
+            Role::Button(Control::Sprint) => Vec::new(),
+            Role::Stick { sprinting: true, .. } if self.sprint_latched => Vec::new(),
+            _ => Self::release(finger, Some(now)),
+        };
+        // Stopped moving: the latched sprint ends too.
+        if moving && self.sprint_latched && !self.stick_held() && !self.moving_arrow() {
+            self.sprint_latched = false;
+            if !self.dpad_sprint {
+                out.push(Play::Action("key.sprint", false));
+            }
+        }
         out.extend(self.end_dpad_sprint());
         out
+    }
+
+    /// A D-pad arrow is held.
+    fn moving_arrow(&self) -> bool {
+        self.fingers.iter().any(|f| matches!(f.role, Role::Arrow(_)))
+    }
+
+    /// The stick is pushed past its ring.
+    fn stick_sprinting(&self) -> bool {
+        self.fingers
+            .iter()
+            .any(|f| matches!(f.role, Role::Stick { sprinting: true, .. }))
     }
 
     /// The D-pad's sprint ends when forward is let go.
     fn end_dpad_sprint(&mut self) -> Option<Play> {
         (self.dpad_sprint && !self.diagonals()).then(|| {
             self.dpad_sprint = false;
-            Play::Action("key.sprint", false)
-        })
+            // A latched sprint keeps the key down.
+            (!self.sprint_latched).then_some(Play::Action("key.sprint", false))
+        })?
     }
 
     /// Once a frame while playing: holds turn into breaking (or using) and drops.
@@ -828,7 +1520,8 @@ impl TouchControls {
 
     /// Sprinting from the joystick's push or the D-pad's double tap.
     pub fn sprinting(&self) -> bool {
-        self.dpad_sprint
+        self.sprint_latched
+            || self.dpad_sprint
             || self
                 .fingers
                 .iter()
@@ -901,7 +1594,8 @@ impl TouchControls {
             out.extend(Self::release(finger, None));
             self.ignored.push(finger.id);
         }
-        if std::mem::take(&mut self.dpad_sprint) {
+        let latched = std::mem::take(&mut self.sprint_latched);
+        if std::mem::take(&mut self.dpad_sprint) || latched {
             out.push(Play::Action("key.sprint", false));
         }
         self.look = (0.0, 0.0);
@@ -911,28 +1605,67 @@ impl TouchControls {
     // ---- menus ----
 
     /// A finger lands in a menu.
-    pub fn menu_down(&mut self, id: u64, at: (f32, f32), now: Instant) -> Vec<Menu> {
+    /// A finger lands in a menu. `bar`: the column (x) of a scroll bar under it, which it takes
+    /// hold of at once, as the mouse pressing it (a swipe there would scroll the other way).
+    pub fn menu_down(
+        &mut self,
+        id: u64,
+        at: (f32, f32),
+        now: Instant,
+        bar: Option<f32>,
+    ) -> Vec<Menu> {
         if self.ignored.contains(&id) {
             return Vec::new();
         }
         match self.menu {
             None => {
+                // A finger on the list stops a fling.
+                self.fling = None;
                 self.menu = Some(MenuFinger {
                     id,
                     start: at,
                     at,
                     since: now,
-                    mode: MenuMode::Pending,
+                    mode: if bar.is_some() {
+                        MenuMode::Drag
+                    } else {
+                        MenuMode::Pending
+                    },
                     carry: 0.0,
+                    bar_x: bar,
+                    slider_y: None,
+                    slide_drags: false,
+                    velocity: 0.0,
+                    moved_at: now,
                 });
-                // The pointer goes there at once, so the screen shows what is under it.
-                vec![Menu::Move(at.0, at.1)]
+                match bar {
+                    Some(x) => vec![Menu::Move(x, at.1), Menu::Press(false)],
+                    // The pointer goes there at once, so the screen shows what is under it.
+                    None => vec![Menu::Move(at.0, at.1)],
+                }
             }
             Some(_) if self.second.is_none() => {
                 self.second = Some((id, now));
                 Vec::new()
             }
             Some(_) => Vec::new(),
+        }
+    }
+
+    /// The menu finger `id` just landed on a slider whose middle row is `y` (GUI px).
+    pub fn menu_on_slider(&mut self, id: u64, y: f32) {
+        if let Some(finger) = self.menu.as_mut().filter(|f| f.id == id && f.bar_x.is_none()) {
+            finger.slider_y = Some(y);
+        }
+    }
+
+    /// The menu finger `id` just landed where a slide should drag rather than scroll (an
+    /// inventory while a stack is carried): a tap still clicks, a two-finger tap still
+    /// right-clicks, and a slide presses where it landed and drags over the slots, as the mouse
+    /// splits a stack evenly.
+    pub fn menu_slide_drags(&mut self, id: u64) {
+        if let Some(finger) = self.menu.as_mut().filter(|f| f.id == id && f.bar_x.is_none()) {
+            finger.slide_drags = true;
         }
     }
 
@@ -943,6 +1676,33 @@ impl TouchControls {
         let mut out = Vec::new();
         let dy = at.1 - finger.at.1;
         finger.at = at;
+        let dt = now.duration_since(finger.moved_at).as_secs_f32();
+        if dt > 0.0 {
+            // Smoothed over the last few moves.
+            let k = (dt / 0.05).min(1.0);
+            finger.velocity += (dy / dt - finger.velocity) * k;
+        }
+        finger.moved_at = now;
+        if finger.mode == MenuMode::Pending
+            && let Some(row) = finger.slider_y
+            && distance(finger.start, at) > SLOP
+            && (at.0 - finger.start.0).abs() >= (at.1 - finger.start.1).abs()
+        {
+            // Sideways on a slider: take hold of it where the finger landed, then follow.
+            out.push(Menu::Move(finger.start.0, row));
+            out.push(Menu::Press(false));
+            finger.mode = MenuMode::Drag;
+        }
+        if finger.mode == MenuMode::Pending
+            && finger.slide_drags
+            && self.second.is_none()
+            && distance(finger.start, at) > SLOP
+        {
+            // A slide over an inventory: the button goes down where the finger landed.
+            out.push(Menu::Move(finger.start.0, finger.start.1));
+            out.push(Menu::Press(false));
+            finger.mode = MenuMode::Drag;
+        }
         if finger.mode == MenuMode::Pending && distance(finger.start, at) > SLOP {
             // Moved before it was held long enough to press: a swipe scrolls. (A late enough
             // move was already pressed by `menu_frame` and drags instead.)
@@ -957,13 +1717,17 @@ impl TouchControls {
             }
         }
         match finger.mode {
-            MenuMode::Drag => out.push(Menu::Move(at.0, at.1)),
+            MenuMode::Drag => out.push(Menu::Move(
+                finger.bar_x.unwrap_or(at.0),
+                finger.slider_y.unwrap_or(at.1),
+            )),
             MenuMode::Scroll => {
+                // Smooth: the list follows the finger by fractions of a line (the game rounds
+                // for screens that only step whole lines).
                 finger.carry += dy;
-                let lines = (finger.carry / SCROLL_PIXELS).trunc();
-                if lines != 0.0 {
-                    finger.carry -= lines * SCROLL_PIXELS;
-                    out.push(Menu::Wheel(lines));
+                if finger.carry != 0.0 {
+                    out.push(Menu::Wheel(finger.carry / SCROLL_PIXELS));
+                    finger.carry = 0.0;
                 }
             }
             MenuMode::Pending => {}
@@ -1007,12 +1771,38 @@ impl TouchControls {
                 Menu::Release(false),
             ],
             MenuMode::Drag => vec![Menu::Release(false)],
+            MenuMode::Scroll => {
+                // Let go while still moving: it carries on (not after the finger stopped).
+                let still = now.duration_since(finger.moved_at) > Duration::from_millis(80);
+                if !cancelled && !still && finger.velocity.abs() > FLING_START {
+                    self.fling = Some(Fling {
+                        velocity: finger.velocity,
+                        carry: finger.carry,
+                        last: now,
+                    });
+                }
+                Vec::new()
+            }
             _ => Vec::new(),
         }
     }
 
-    /// Once a frame in a menu: a finger held still long enough presses.
+    /// Once a frame in a menu: a finger held still long enough presses, and a fling scrolls on.
     pub fn menu_frame(&mut self, now: Instant) -> Vec<Menu> {
+        if let Some(fling) = self.fling.as_mut() {
+            let dt = now.duration_since(fling.last).as_secs_f32().min(0.1);
+            fling.last = now;
+            fling.carry += fling.velocity * dt;
+            fling.velocity *= (-FLING_FRICTION * dt).exp();
+            let lines = fling.carry / SCROLL_PIXELS;
+            fling.carry = 0.0;
+            if fling.velocity.abs() < FLING_STOP {
+                self.fling = None;
+            }
+            if lines != 0.0 {
+                return vec![Menu::Wheel(lines)];
+            }
+        }
         if self.second.is_some() {
             return Vec::new();
         }
@@ -1030,6 +1820,7 @@ impl TouchControls {
     /// The menu's finger lets go of what it holds (a menu closed under it); it and any second
     /// finger are ignored until they lift.
     pub fn menu_release_all(&mut self) -> Vec<Menu> {
+        self.fling = None;
         let mut out = Vec::new();
         if let Some(f) = self.menu.take() {
             if f.mode == MenuMode::Drag {
@@ -1041,6 +1832,14 @@ impl TouchControls {
             self.ignored.push(id);
         }
         out
+    }
+
+    /// Leave finger `id` alone until it lifts (it did something of its own, such as opening
+    /// the chat).
+    pub fn ignore(&mut self, id: u64) {
+        if !self.ignored.contains(&id) {
+            self.ignored.push(id);
+        }
     }
 
     /// A finger left over from the other mode, still down.
@@ -1066,7 +1865,176 @@ impl TouchControls {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_crosshair_comes_on_on_servers_by_default() {
+        let m = CrosshairMode::default();
+        assert_eq!(m.scheme(Scheme::Joystick, true), Scheme::Crosshair);
+        assert_eq!(m.scheme(Scheme::Joystick, false), Scheme::Joystick);
+        assert_eq!(m.scheme(Scheme::DPad, true), Scheme::Crosshair);
+        assert_eq!(CrosshairMode::Always.scheme(Scheme::DPad, false), Scheme::Crosshair);
+        assert_eq!(CrosshairMode::Scheme.scheme(Scheme::Joystick, true), Scheme::Joystick);
+        for m in CrosshairMode::ALL {
+            assert_eq!(CrosshairMode::parse(m.name()), m);
+        }
+    }
+
     use super::*;
+
+    #[test]
+    fn the_sprint_button_overlaps_nothing_and_sprints() {
+        let overlap = |a: &Area, b: &Area| {
+            a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+        };
+        // A phone's GUI at a few scales and every button size.
+        for (w, h) in [(560.0, 280.0), (694.0, 321.0), (463.0, 214.0)] {
+            for scheme in Scheme::ALL {
+                for size in [0.0, 0.5, 1.0] {
+                    let l = Layout::new(
+                        w,
+                        h,
+                        Config {
+                            scheme,
+                            size,
+                            ..Config::default()
+                        },
+                        Context::default(),
+                    );
+                    let controls = l.controls(true);
+                    let sprint = controls
+                        .iter()
+                        .find(|(c, _)| *c == Control::Sprint)
+                        .map(|(_, a)| *a)
+                        .expect("a sprint button");
+                    assert!(sprint.x >= 0.0 && sprint.y >= 0.0, "{scheme:?} {size} {w}x{h}");
+                    for (c, a) in &controls {
+                        assert!(
+                            *c == Control::Sprint || !overlap(&sprint, a),
+                            "{scheme:?} {size} {w}x{h}: sprint over {c:?}"
+                        );
+                    }
+                    for i in 0..9 {
+                        assert!(!overlap(&sprint, &l.slot(i)));
+                    }
+                    if scheme != Scheme::DPad {
+                        // Not where the fixed joystick takes the thumb.
+                        assert!(l.grabs_stick(sprint.center()).is_none());
+                    }
+                }
+            }
+        }
+        let l = layout(Scheme::Joystick);
+        let at = l
+            .controls(false)
+            .into_iter()
+            .find(|(c, _)| *c == Control::Sprint)
+            .unwrap()
+            .1
+            .center();
+        let mut t = TouchControls::default();
+        let now = Instant::now();
+        // A tap turns sprinting on and it stays on after the finger lifts (Bedrock's button)…
+        assert_eq!(t.down(&l, 1, at, now), vec![Play::Action("key.sprint", true)]);
+        assert!(t.up(1, now).is_empty());
+        assert!(t.sprinting());
+        // …the stick pushed and eased back keeps it…
+        let (cx, cy) = l.stick_home();
+        let r = l.stick_radius();
+        assert!(t.down(&l, 2, (cx, cy), now).is_empty());
+        assert!(t.moved(&l, 2, (cx, cy - r * 2.0)).is_empty());
+        assert!(t.moved(&l, 2, (cx, cy - r * 0.5)).is_empty());
+        // …and letting go of the stick (stopping) ends it.
+        assert_eq!(t.up(2, now), vec![Play::Action("key.sprint", false)]);
+        assert!(!t.sprinting());
+        // A second tap turns it off again.
+        t.down(&l, 3, at, now);
+        t.up(3, now);
+        assert_eq!(t.down(&l, 4, at, now), vec![Play::Action("key.sprint", false)]);
+        assert!(!t.sprinting());
+    }
+
+    #[test]
+    fn sliding_sideways_on_a_slider_drags_it_at_once() {
+        let mut t = TouchControls::default();
+        let now = Instant::now();
+        t.menu_down(1, (100.0, 52.0), now, None);
+        t.menu_on_slider(1, 50.0);
+        // Straight away (no hold), sideways with a little wobble: pressed where it landed,
+        // then the pointer follows along the slider's row.
+        assert_eq!(
+            t.menu_moved(1, (110.0, 55.0), now),
+            vec![
+                Menu::Move(100.0, 50.0),
+                Menu::Press(false),
+                Menu::Move(110.0, 50.0)
+            ]
+        );
+        assert_eq!(t.menu_moved(1, (140.0, 70.0), now), vec![Menu::Move(140.0, 50.0)]);
+        assert_eq!(t.menu_up(1, now, false), vec![Menu::Release(false)]);
+    }
+
+    #[test]
+    fn swiping_up_from_a_slider_still_scrolls() {
+        let mut t = TouchControls::default();
+        let now = Instant::now();
+        t.menu_down(1, (100.0, 52.0), now, None);
+        t.menu_on_slider(1, 50.0);
+        let out = t.menu_moved(1, (102.0, 80.0), now);
+        assert!(out.iter().all(|m| matches!(m, Menu::Wheel(_))), "{out:?}");
+        assert!(!out.is_empty());
+    }
+
+    #[test]
+    fn a_finger_on_a_scroll_bar_holds_it_and_stays_on_its_column() {
+        let mut t = TouchControls::default();
+        let now = Instant::now();
+        assert_eq!(
+            t.menu_down(1, (300.0, 50.0), now, Some(303.0)),
+            vec![Menu::Move(303.0, 50.0), Menu::Press(false)]
+        );
+        // Moving at once drags the bar (no swipe scroll), on the bar's column.
+        assert_eq!(
+            t.menu_moved(1, (296.0, 90.0), ms(now, 20)),
+            vec![Menu::Move(303.0, 90.0)]
+        );
+        assert_eq!(t.menu_up(1, ms(now, 40), false), vec![Menu::Release(false)]);
+    }
+
+    #[test]
+    fn a_quick_swipe_flings_and_slows_down_and_a_finger_stops_it() {
+        let mut t = TouchControls::default();
+        let now = Instant::now();
+        t.menu_down(1, (100.0, 200.0), now, None);
+        let mut y = 200.0;
+        for i in 1..=5 {
+            y -= 20.0;
+            t.menu_moved(1, (100.0, y), ms(now, 10 * i));
+        }
+        assert!(t.menu_up(1, ms(now, 55), false).is_empty());
+        // It keeps scrolling the same way as the swipe (up: the wheel turned towards the player).
+        let mut lines = 0.0;
+        for i in 1..=10 {
+            for m in t.menu_frame(ms(now, 55 + 16 * i)) {
+                if let Menu::Wheel(n) = m {
+                    assert!(n < 0.0);
+                    lines += n;
+                }
+            }
+        }
+        assert!(lines < 0.0);
+        // A finger landing stops it.
+        t.menu_down(2, (100.0, 100.0), ms(now, 300), None);
+        assert!(
+            !t.menu_frame(ms(now, 316))
+                .iter()
+                .any(|m| matches!(m, Menu::Wheel(_)))
+        );
+        // A slow drag that stopped before lifting doesn't fling.
+        let mut t = TouchControls::default();
+        t.menu_down(1, (100.0, 200.0), now, None);
+        t.menu_moved(1, (100.0, 150.0), ms(now, 50));
+        t.menu_up(1, ms(now, 400), false);
+        assert!(t.menu_frame(ms(now, 416)).is_empty());
+    }
 
     fn layout(scheme: Scheme) -> Layout {
         Layout::new(
@@ -1120,6 +2088,7 @@ mod tests {
                                 size,
                                 swap_jump_sneak: swap,
                                 floating_stick: false,
+                                layouts: Layouts::default(),
                             };
                             let l = Layout::new(w, h, config, context);
                             let all = l.controls(true);
@@ -1423,7 +2392,7 @@ mod tests {
         );
         assert!(t.is_ignored(1) && t.is_ignored(2));
         // In the menu that opened, the leftover finger does nothing until it lifts.
-        assert!(t.menu_down(2, (10.0, 10.0), now).is_empty());
+        assert!(t.menu_down(2, (10.0, 10.0), now, None).is_empty());
         assert!(t.menu_up(2, now, false).is_empty());
         assert!(!t.is_ignored(2));
     }
@@ -1433,7 +2402,7 @@ mod tests {
         let mut t = TouchControls::default();
         let now = Instant::now();
         assert_eq!(
-            t.menu_down(1, (50.0, 60.0), now),
+            t.menu_down(1, (50.0, 60.0), now, None),
             vec![Menu::Move(50.0, 60.0)]
         );
         assert!(t.menu_frame(ms(now, 80)).is_empty());
@@ -1441,7 +2410,7 @@ mod tests {
             t.menu_up(1, ms(now, 100), false),
             vec![Menu::Move(50.0, 60.0), Menu::Press(false), Menu::Release(false)]
         );
-        t.menu_down(2, (50.0, 60.0), now);
+        t.menu_down(2, (50.0, 60.0), now, None);
         assert_eq!(
             t.menu_frame(ms(now, 160)),
             vec![Menu::Move(50.0, 60.0), Menu::Press(false)]
@@ -1454,7 +2423,7 @@ mod tests {
             t.menu_up(2, ms(now, 300), false),
             vec![Menu::Release(false)]
         );
-        t.menu_down(3, (50.0, 100.0), now);
+        t.menu_down(3, (50.0, 100.0), now, None);
         let mut lines = 0.0;
         for (i, y) in [96.0, 80.0, 60.0, 40.0].into_iter().enumerate() {
             for m in t.menu_moved(3, (50.0, y), ms(now, 20 + 10 * i as u64)) {
@@ -1464,17 +2433,143 @@ mod tests {
                 }
             }
         }
-        assert_eq!(lines, -5.0);
+        assert!((lines + 5.0f32).abs() < 1e-4, "{lines}");
         assert!(t.menu_frame(ms(now, 400)).is_empty());
         assert!(t.menu_up(3, ms(now, 450), false).is_empty());
+    }
+
+    #[test]
+    fn sliding_over_an_inventory_with_a_stack_drags_from_where_it_landed() {
+        let mut t = TouchControls::default();
+        let now = Instant::now();
+        t.menu_down(1, (50.0, 60.0), now, None);
+        t.menu_slide_drags(1);
+        // A slide at once (no hold first) presses where the finger landed, then follows it.
+        assert_eq!(
+            t.menu_moved(1, (70.0, 60.0), ms(now, 30)),
+            vec![Menu::Move(50.0, 60.0), Menu::Press(false), Menu::Move(70.0, 60.0)]
+        );
+        assert_eq!(t.menu_moved(1, (90.0, 62.0), ms(now, 60)), vec![Menu::Move(90.0, 62.0)]);
+        assert_eq!(t.menu_up(1, ms(now, 90), false), vec![Menu::Release(false)]);
+        // A tap is still a click.
+        t.menu_down(2, (50.0, 60.0), now, None);
+        t.menu_slide_drags(2);
+        assert_eq!(
+            t.menu_up(2, ms(now, 100), false),
+            vec![Menu::Move(50.0, 60.0), Menu::Press(false), Menu::Release(false)]
+        );
+    }
+
+    #[test]
+    fn moved_buttons_go_where_they_were_dragged_and_stay_on_screen() {
+        let plain = layout(Scheme::Joystick);
+        let jump = plain.controls(false).into_iter().find(|(c, _)| *c == Control::Jump).unwrap().1;
+        let mut editor = LayoutEditor::new(Layouts::default());
+        // Take Jump by its middle and drag it to the top left quarter.
+        assert!(editor.down(&plain, 7, jump.center()));
+        assert_eq!(editor.dragging(), Some(Piece::Jump));
+        editor.moved(&plain, 7, (120.0, 90.0));
+        editor.up(7);
+        let moved = editor.layout(&plain);
+        let jump = moved.controls(false).into_iter().find(|(c, _)| *c == Control::Jump).unwrap().1;
+        assert_eq!(jump.center(), (120.0, 90.0));
+        // Flying (no layout of its own yet), Up takes walking's Jump place.
+        let flying = Layout {
+            context: Context { flying: true, ..Context::default() },
+            ..moved
+        };
+        let up = flying.controls(false).into_iter().find(|(c, _)| *c == Control::Up).unwrap().1;
+        assert_eq!(up.center(), (120.0, 90.0));
+        // Off the screen's edge: kept on it.
+        editor.down(&moved, 8, (120.0, 90.0));
+        editor.moved(&moved, 8, (-50.0, 5000.0));
+        editor.up(8);
+        let edge = editor.layout(&plain);
+        let jump = edge.controls(false).into_iter().find(|(c, _)| *c == Control::Jump).unwrap().1;
+        assert!(jump.x >= 0.0 && jump.y + jump.h <= edge.height + 0.01, "{jump:?}");
+        // The joystick moves with its ring, the Mods button on its own.
+        editor.down(&plain, 9, plain.stick_home());
+        editor.moved(&plain, 9, (300.0, 200.0));
+        editor.up(9);
+        assert_eq!(editor.layout(&plain).stick_home(), (300.0, 200.0));
+        let mods = plain.mods_button();
+        editor.down(&plain, 10, (mods[0] + 2.0, mods[1] + 2.0));
+        editor.up(10);
+        assert_eq!(editor.selected, Some(Piece::Mods));
+        // Reset puts the selected one back, then (nothing selected) all of them.
+        editor.reset();
+        assert_eq!(editor.layouts.get(Situation::Walking).get(Piece::Mods), None);
+        assert!(editor.layouts.get(Situation::Walking).get(Piece::Jump).is_some());
+        editor.selected = None;
+        editor.reset();
+        assert!(editor.layouts.is_empty());
+    }
+
+    #[test]
+    fn each_situation_has_its_own_layout_and_sizes() {
+        let plain = layout(Scheme::Joystick);
+        let mut editor = LayoutEditor::new(Layouts::default());
+        editor.switch_to(Situation::Swimming);
+        let shown = editor.layout(&plain);
+        let up = shown.controls(false).into_iter().find(|(c, _)| *c == Control::Up).unwrap().1;
+        // Make Up bigger and move it, swimming only.
+        assert!(editor.down(&plain, 1, up.center()));
+        editor.up(1);
+        editor.resize(0.5);
+        assert_eq!(editor.size(), Some(1.5));
+        editor.down(&plain, 2, up.center());
+        editor.moved(&plain, 2, (200.0, 100.0));
+        editor.up(2);
+        let swim = editor.layout(&plain);
+        let up2 = swim.controls(false).into_iter().find(|(c, _)| *c == Control::Up).unwrap().1;
+        assert_eq!(up2.center(), (200.0, 100.0));
+        assert!((up2.w - up.w * 1.5).abs() < 0.01);
+        // Flying keeps the default place and size.
+        let fly = Layout { context: Situation::Flying.context(), ..swim };
+        let up3 = fly.controls(false).into_iter().find(|(c, _)| *c == Control::Up).unwrap().1;
+        assert_eq!(up3, up);
+        // Sizes stop at 50 % and 200 %.
+        for _ in 0..10 {
+            editor.resize(0.5);
+        }
+        assert_eq!(editor.size(), Some(MAX_SIZE));
+        // The inventory layout: its close button and the pinned keys.
+        editor.switch_to(Situation::Inventory);
+        let pieces = editor.shown(&plain);
+        assert_eq!(pieces.iter().map(|p| p.0).collect::<Vec<_>>(), vec![Piece::Close, Piece::Pins]);
+        let close = pieces[0].1;
+        assert_eq!(close, Area { x: plain.width - 24.0, y: 4.0, w: 20.0, h: 20.0 });
+        editor.down(&plain, 3, close.center());
+        editor.moved(&plain, 3, (30.0, 30.0));
+        editor.up(3);
+        assert_eq!(editor.layout(&plain).close_button().center(), (30.0, 30.0));
+        // The walking joystick a size bigger has a bigger ring.
+        editor.switch_to(Situation::Walking);
+        editor.down(&plain, 4, plain.stick_home());
+        editor.up(4);
+        editor.resize(0.2);
+        assert!((editor.layout(&plain).stick_radius() - plain.stick_radius() * 1.2).abs() < 0.01);
+    }
+
+    #[test]
+    fn positions_are_kept_as_text() {
+        let mut p = Positions::default();
+        p.set(Piece::Jump, Some((0.9, 0.8)));
+        p.set(Piece::Mods, Some((0.5, 0.05)));
+        p.set_size(Piece::Mods, Some(1.3));
+        p.set_size(Piece::View, Some(0.7));
+        let text = p.text();
+        assert_eq!(text, "jump=0.9000,0.8000;view=-,-,0.70;mods=0.5000,0.0500,1.30");
+        assert_eq!(Positions::parse(&text), p);
+        assert_eq!(Positions::parse("bogus=1,2;stick=x,1;"), Positions::default());
     }
 
     #[test]
     fn a_two_finger_tap_right_clicks_in_menus() {
         let mut t = TouchControls::default();
         let now = Instant::now();
-        t.menu_down(1, (70.0, 80.0), now);
-        t.menu_down(2, (120.0, 80.0), ms(now, 30));
+        t.menu_down(1, (70.0, 80.0), now, None);
+        t.menu_down(2, (120.0, 80.0), ms(now, 30), None);
         assert!(t.menu_frame(ms(now, 200)).is_empty());
         assert_eq!(
             t.menu_up(2, ms(now, 150), false),
@@ -1487,7 +2582,7 @@ mod tests {
     fn a_cancelled_touch_doesnt_click() {
         let mut t = TouchControls::default();
         let now = Instant::now();
-        t.menu_down(1, (70.0, 80.0), now);
+        t.menu_down(1, (70.0, 80.0), now, None);
         assert!(t.menu_up(1, ms(now, 50), true).is_empty());
     }
 

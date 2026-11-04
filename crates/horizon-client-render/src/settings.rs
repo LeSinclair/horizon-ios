@@ -808,6 +808,8 @@ pub enum Opt {
     /// The touch controls (`touch.rs`, Bedrock Edition's), stored with the controller's.
     TouchMode,
     TouchScheme,
+    /// When the crosshair comes on by itself (`touch::CrosshairMode`).
+    TouchCrosshair,
     TouchFloatingStick,
     TouchSwapJumpSneak,
     TouchSensitivity,

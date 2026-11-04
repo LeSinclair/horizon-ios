@@ -260,7 +260,7 @@ impl Game<'_> {
             Some(Stage::Writes) => 0.9,
             _ => 0.0,
         };
-        horizon_client::level_loading::draw_progress(
+        super::horizon_loading_progress(
             &mut hud,
             &self.gui.atlas,
             "Saving world...",

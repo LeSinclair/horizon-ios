@@ -796,7 +796,8 @@ impl Game<'_> {
                 use horizon_client::options_ui::Page;
                 let page = match words.get(1).copied().unwrap_or("main") {
                     "main" => Page::Main,
-                    "video" => Page::Video,
+                    "video" => Page::VideoPages,
+                    "video_classic" => Page::Video,
                     "sound" => Page::Sound,
                     "controls" => Page::Controls,
                     "keybinds" => Page::KeyBinds,

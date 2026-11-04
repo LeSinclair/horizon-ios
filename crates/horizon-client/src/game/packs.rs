@@ -32,6 +32,18 @@ pub fn packs_dir() -> PathBuf {
 }
 /// `Util.getPlatform().openPath`: the system file manager on the folder.
 pub fn open_folder(dir: &Path) {
+    // iPhone and iPad: the Files app, at that folder (`shareddocuments://` opens the app's own
+    // Documents there, which the Info.plist shares).
+    #[cfg(target_os = "ios")]
+    {
+        let path = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        let url = format!("shareddocuments://{}", path.display()).replace(' ', "%20");
+        if !horizon_ios::open_url(&url) {
+            log::warn!("Horizon: could not open {} in Files", dir.display());
+        }
+        return;
+    }
+    #[allow(unreachable_code)]
     let program = if cfg!(target_os = "windows") {
         "explorer"
     } else if cfg!(target_os = "macos") {
@@ -52,7 +64,12 @@ pub fn open_uri(uri: &str) {
     if let Err(error) = open::that_detached(uri) {
         log::warn!("Horizon: could not open URI {uri}: {error}");
     }
-    #[cfg(not(windows))]
+    // iPhone and iPad: UIKit opens it (no `open` program to start there).
+    #[cfg(target_os = "ios")]
+    if !horizon_ios::open_url(uri) {
+        log::warn!("Horizon: could not open URI {uri}");
+    }
+    #[cfg(not(any(windows, target_os = "ios")))]
     open_folder(Path::new(uri));
 }
 /// The resource root to load from, given the vanilla root, the selection and

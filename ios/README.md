@@ -9,16 +9,77 @@ for `aarch64-apple-ios` (checked on Linux with `cargo check`); it has not been r
 |---|---|
 | Controllers through Apple's GameController framework (gilrs has no iOS backend): PS5/PS4, Xbox, Switch Pro, MFi | `crates/horizon-ios`, fed into `game/pad.rs` |
 | Game folder = the app's Documents (shown in Files: *On My iPhone › Horizon*): saves, options, logs | `main.rs` `ios_folders` |
-| Prepared resources from `Documents/resources/` or inside the app | `game.rs` `GameOptions::parse` |
+| Prepared resources from `Documents/resources/` or `GameFiles/` inside the app (not `resources/`: codesign takes it for `Resources/`) | `game.rs` `GameOptions::parse` |
 | The world fills the screen; the GUI keeps to the safe area (notch / Dynamic Island, home indicator) | `hud.rs` `set_safe_area`, `hud.wgsl`, `window.rs` `safe_area_insets` |
 | No status bar, home indicator hidden, edge swipes need a second swipe | `window.rs` `ios_attributes` |
 | Metal only; no Vulkan/OpenGL, no X11/Wayland clipboard | `cfg(target_vendor = "apple")` in horizon-hdr and the renderer |
+| Up to 120 FPS on ProMotion: frames drawn from the loop (not UIKit's 60 Hz `drawRect:`), a CADisplayLink asking for 120 Hz, `CADisableMinimumFrameDurationOnPhone` | `game.rs`, `horizon-ios` `window_ready` |
+| The keyboard's Return/Tab (typed as "\n"/"\t") are Enter/Tab; no autocorrection or automatic capitals | `game.rs` `follow_keymap`, `horizon-ios` `plain_keyboard` |
+| Server SRV redirects (hypixel.net → mc.hypixel.net) through the system resolver: apps can't read `/etc/resolv.conf` | `horizon-ios` `dns_query_srv`, `horizon-protocol` `set_system_srv_query` |
 | Touch controls after Bedrock Edition's (see below) | `horizon-client-input/src/touch.rs` (gestures, tested), `game/touch.rs` (glue, drawing) |
 | Button hints after Java Edition's controller mods: Controllable's bar along the bottom of menus, MidnightControls' action indicators beside the hotbar | `pad_hints.rs`, `game/pad_menu.rs` `draw_pad_hints`; `buttonHints:off\|menus\|always` in `horizon-controller.txt` (default `always` on iOS, `off` elsewhere) |
 
 Horizon's existing controller UI does the rest: focus navigation through every screen (or a
 virtual pointer), its on-screen keyboard for text fields, and button glyphs in the controller's
 own symbols.
+
+## The launcher
+
+The app starts in its own launcher (`crates/horizon-client/src/launcher.rs`), after a short intro
+(`intro.rs`, with Kenney's CC0 interface sounds):
+
+- **Instances**: the default one is the Documents folder itself (your settings stay where they
+  were); New instance makes `Documents/instances/<name>/` with a copy of the default's
+  `options.txt`/`horizon.txt`. Each instance has its own settings and mods. `saves`,
+  `resourcepacks`, `shaderpacks` and `screenshots` are links to the Documents folder's, so every
+  instance sees the same worlds and packs.
+- **Mods**: `Documents/mods/` is the library (drop `.hmod` files in with the Files app, or press
+  Get on **Get mods**, which downloads from Horizon's registry and checks size, SHA-256 and
+  signature like the desktop launcher). A switch turns a mod on per instance: its file is copied
+  into the instance's `horizon-mods/` and turned on in its `horizon-mods.txt`.
+- **Native mods** are Rust built into the app, so the phone can only queue them
+  (`Documents/native-mods.json`). `build.sh` runs `native_mods.py`, which reads that queue from the
+  plugged-in phone, downloads and checks each `.hnmod`, applies the ones that fit with
+  horizon-mixins (built once into `~/horizon-native/tools`) to a copy of the source in
+  `~/horizon-native/stage`, and builds that. Mods that don't apply are left out with the reason.
+  Built-in native mods can be switched off per instance; Remove takes one out at the next build.
+- Play runs a short animation (the loading screen's night spreads out of the button) into
+  Horizon's loading screen. Quit on the title screen goes back to the launcher; playing another
+  instance with different content mods needs the app reopened (their registries load once a run).
+- Loading screens are Horizon's own animation (`loading_screen.rs`); `loadingScreens:vanilla` in
+  an instance's `horizon.txt` brings Minecraft's back. `startupIntro:off` skips the intro.
+- **Screen Transitions** is a built-in mod (Mods tab, Options › Mods), on by default: the loading
+  screen builds its logo, its words cross-fade, and it splits open along the horizon when loading
+  ends. Switching it off writes `mod.screen_transitions:false`.
+- `build.sh --queue FILE` builds with a native-mod queue file instead of reading the phone's.
+- **Mods on touch**: the Mods button (right of the camera button at the top) opens Mod Controls:
+  every key the built-in mods use (and their mouse-wheel steps) can be pressed there or **pinned**
+  as a button down the right edge, held like the key (`game/mod_touch.rs`). Unbound mod keys get a
+  spare F13–F25 key. Some mods start off on phones (`launcher::MOBILE_DEFAULT_OFF`: keyboard
+  displays, duplicates, X-ray, Distant Horizons); each can be switched on per instance.
+- The launcher's **Setup** tab: Microsoft sign-in (device code, `msa.rs`; the account must own
+  Minecraft: Java Edition), then the game files Mojang serves are downloaded from Mojang
+  (`game_files.rs`: the pinned client jar's assets/data, and the asset index's sounds, languages,
+  fonts, panorama and built-in packs, each checked by SHA-1). The files only the Java exporters make
+  still come from a computer (copy its prepared 26.3 folder minus assets and data).
+- The launcher shows each mod's summary on its row; a tap on the row opens its whole description
+  (from the registry; `native_mods.py` builds them into the app for the built-in ones).
+- Leaving a server closes Screen Transitions' halves over the world, then opens them on the
+  server list. Video Settings › Shader Packs is laid out as Iris's screen (Shaders: Enabled, the
+  list, Apply, Cancel, Done; picks wait for Apply), and Open Shader Pack Folder opens Files there.
+- Quit in a game started from the launcher goes back to it; any instance can be played next
+  (only a different set of content mods needs the app reopened).
+- Mods made for other Horizon revisions get small API fixes from `ios/mod-patches/<id>-<version>/`
+  (applied by native_mods.py; listed as modified in the credits).
+
+## A release for sideloading stores
+
+`ios/make_ipa.sh [--queue native-mods.json] [--out DIR]` makes an unsigned `Horizon-<version>.ipa`
+(no game files, no signature: AltStore, SideStore or Sideloadly sign it with the player's Apple
+ID), `credits/` (CREDITS.md, every mod's and crate's license; also inside the app, shown in
+Files › Horizon › Credits and the launcher's About tab), `horizon-ios-source.tar.gz` (the
+complete source of the build, which the GPL/LGPL mods require to be offered) and
+`altstore-source.json` (fill in the .ipa's and icon's addresses after uploading).
 
 ## Touch controls
 
@@ -46,14 +107,23 @@ and iPad; they hide while a controller is playing and come back at the next touc
 |---|---|
 | Click | tap |
 | Drag (sliders, stacks) | hold still a moment, then move |
-| Scroll | a quick swipe up or down |
+| Scroll | a quick swipe up or down (the list follows the finger; a fling keeps it going) |
 | Right click (split a stack) | tap with two fingers |
+| Split a stack evenly | with a stack picked up, slide over the slots |
 | Type | tap a text field: the iPhone keyboard opens |
 
 The settings page has Bedrock's options: Touch Controls (Auto/On/Off; On also works on a
 touchscreen computer), Control Scheme, Joystick (Fixed/Floating), Swap Jump/Sneak, Touch
 Sensitivity, Invert Y-Axis, Button Size, Interface Opacity, the Sneak Button (toggle/hold) and
-Auto-Jump. `horizon-ctl options touch` opens it.
+Auto-Jump. `horizon-ctl options touch` opens it. **Customize Layout...** at its top opens the
+layout editor: drag any button (the joystick or D-pad, Jump, Sneak, Sprint, Hit, Use, Chat, Pause,
+View, the inventory's button, the Mods button) where you want it; Reset puts the touched one back
+(Reset All, with none touched); Done keeps it (`touchLayout` in `horizon-controller.txt`, as
+fractions of the screen so it fits other sizes; `game/touch_editor.rs`).
+
+Native mods hear the stick as W, A, S and D (and the buttons as their keys), so a freecam flies with
+it and Keystrokes lights up; while a mod takes the movement keys (a freecam's camera flying), the
+stick stops moving the player (`game/stick_keys.rs`).
 
 Try the phone layout on a computer: `HORIZON_SAFE_AREA=150,0,150,60 horizon-client ...` and
 `buttonHints:always` in `horizon-controller.txt`.
@@ -78,8 +148,9 @@ Never share them.
 
 ## Known gaps
 
-- Touch controls: no layout editor (Bedrock's "Customize Touch Controls"), no emotes, and the
-  button labels are text, not Bedrock's icons.
+- Touch controls: no emotes, no per-button size, and the button labels are text, not Bedrock's
+  icons. Freecam+ reads the keyboard's own events, so the stick doesn't fly it (Freecam and Fair
+  Freecam do).
 - iOS closes apps that use too much memory; keep the render distance modest (8 or less).
 - No system clipboard, narrator, Discord presence or opening links.
 - Untested on a device: expect fixes after the first run (the log is in

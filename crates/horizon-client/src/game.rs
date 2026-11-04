@@ -180,6 +180,8 @@ mod mob_blocks;
 mod mob_gear;
 mod mob_looting;
 mod mob_sounds;
+mod mod_touch;
+mod stick_keys;
 mod mods;
 mod mount_menu;
 mod mounts;
@@ -211,6 +213,7 @@ mod natural_spawning;
 mod nautili;
 mod net_harness;
 mod nether_portal;
+mod launcher_app;
 mod no_resources;
 mod ominous_item_spawner;
 mod options;
@@ -218,6 +221,7 @@ mod packs;
 mod pad;
 mod pad_menu;
 mod touch;
+mod touch_editor;
 mod paintings;
 mod pandas;
 mod passengers;
@@ -490,7 +494,8 @@ impl Options {
     /// The command line, then what it asks of the process: the game folder, the account.
     /// A bad command line is a [`launch_api::UsageError`] (exit code 2, no crash report).
     fn read() -> Result<Option<Self>> {
-        let Some(mut o) = Self::parse(std::env::args().skip(1))
+        // `--launcher` was the launcher's (`horizon_client::launcher::wanted`).
+        let Some(mut o) = Self::parse(std::env::args().skip(1).filter(|a| a != "--launcher"))
             .map_err(|e| launch_api::UsageError(e.to_string()))?
         else {
             return Ok(None);
@@ -509,6 +514,13 @@ impl Options {
                 .filter(|p| !p.is_empty())
                 .map(|path| horizon_client::auth::AuthSession::load(path.as_ref()))
                 .transpose()
+        };
+        // iPhone and iPad have no launcher: the account signed in on the title screen
+        // (`msa`), kept in the app's private folder.
+        #[cfg(target_os = "ios")]
+        let session = match session {
+            Ok(None) => Ok(horizon_client::msa::saved_session()),
+            other => other,
         };
         match session {
             Ok(Some(session)) => {
@@ -548,13 +560,22 @@ impl Options {
     /// The command line alone: no file is read and nothing changes. `None` for `--help` and
     /// `--launch-api`, which print and end the run.
     fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Self>> {
-        let sibling = std::env::current_exe()?
+        let exe_dir = std::env::current_exe()?
             .parent()
             .ok_or("missing executable directory")?
-            .join("resources");
+            .to_path_buf();
+        // Inside an iPhone app the folder is `GameFiles/`: a top-level `resources/` reads as
+        // macOS's `Resources/` on case-insensitive disks and codesign refuses the bundle.
+        let sibling = if cfg!(target_os = "ios") {
+            exe_dir.join("GameFiles")
+        } else {
+            exe_dir.join("resources")
+        };
         // iPhone and iPad: `resources/` in the app's Documents folder (the working directory,
         // main.rs), copied in with the Files app, when the app doesn't carry its own.
-        let documents = std::path::PathBuf::from("resources");
+        // The app's own Documents folder, not the working directory: an instance plays in
+        // `instances/<name>/` (the launcher), and they all share these files.
+        let documents = horizon_client::logging::game_home().join("resources");
         let mut o = Self {
             resources: if sibling.join("horizon-resources.json").exists() {
                 sibling
@@ -2003,6 +2024,24 @@ fn ticking_chunk(world: &World, x: i32, z: i32) -> bool {
 /// from the keysym the keymap resolved instead.
 fn follow_keymap(event: &mut WindowEvent) {
     use winit::keyboard::{Key, NamedKey};
+    // The iPhone's and iPad's on-screen keyboard types its Return and Tab keys as text ("\n",
+    // "\t", winit's `insertText:`) with no key code: they are the Enter and Tab keys, so Return
+    // sends a chat message and confirms a text box as on a computer.
+    if let WindowEvent::KeyboardInput { event, .. } = event
+        && event.physical_key
+            == PhysicalKey::Unidentified(winit::keyboard::NativeKeyCode::Unidentified)
+        && let Key::Character(c) = &event.logical_key
+    {
+        let (code, named) = match c.as_str() {
+            "\n" | "\r" => (KeyCode::Enter, NamedKey::Enter),
+            "\t" => (KeyCode::Tab, NamedKey::Tab),
+            _ => return,
+        };
+        event.physical_key = PhysicalKey::Code(code);
+        event.logical_key = Key::Named(named);
+        event.text = None;
+        return;
+    }
     if let WindowEvent::KeyboardInput { event, .. } = event
         && let Key::Named(named) = &event.logical_key
     {
@@ -2260,6 +2299,17 @@ struct Game<'a> {
     pad: pad::Pads,
     /// Touch controls on phones and tablets (Horizon's own).
     touch: touch::TouchState,
+    /// The movement stick as W, A, S and D for native mods (`stick_keys`).
+    stick_keys: stick_keys::StickKeys,
+    /// Leaving a server waits for Screen Transitions to cover the world (`finish_leaving`), and
+    /// the leave it then makes is the real one.
+    leave_pending: bool,
+    leaving_now: bool,
+    /// Quit waits for its closing animation (`finish_quitting`), then quits for real.
+    quit_pending: bool,
+    quitting_now: bool,
+    /// The mouse in the touch layout editor (GUI px).
+    editor_pointer: (f32, f32),
     frames: u64,
     /// The glint clock and options, read once at the start of each frame
     /// (game/item_draw.rs).
@@ -2852,6 +2902,17 @@ enum Dim {
     End,
 }
 impl Dim {
+    /// The lowest block height (older Horizon's `Dim::min_y`, which native mods made for it call).
+    #[allow(dead_code)]
+    fn min_y(self) -> i32 {
+        self.shape().min_y
+    }
+    /// The highest block height, inclusive (older Horizon's `Dim::max_y`).
+    #[allow(dead_code)]
+    fn max_y(self) -> i32 {
+        let shape = self.shape();
+        shape.min_y + shape.height - 1
+    }
     fn id(self) -> &'static str {
         match self {
             Self::Overworld => "minecraft:overworld",
@@ -7328,7 +7389,12 @@ impl Game<'_> {
                 Some(KeyCode::ControlLeft | KeyCode::ControlRight) => control,
                 _ => continue,
             };
-            if !held {
+            // A controller or the touch controls hold it without the keyboard's modifier: the
+            // Sprint button and the stick's push send the sprint key, which this used to let go
+            // of on the next frame (so touch sprinting never stuck).
+            let held_elsewhere = self.pad.holds_action(&self.settings.controller, mapping)
+                || self.touch_holds(slot);
+            if !held && !held_elsewhere {
                 self.toggles.0[slot].set_down(false, needs_toggle);
                 self.sync_toggle(slot);
             }
@@ -7337,6 +7403,10 @@ impl Game<'_> {
     /// A key event after rebinding, as the default key of its mapping (the
     /// keyboard and controllers both end here).
     fn mapped_key(&mut self, key: KeyCode, pressed: bool, repeat: bool) -> Result<()> {
+        // The stick's probe got past the mods' hooks here: on to `key_pressed`'s, then done.
+        if self.stick_probe_reached(false) {
+            return self.key_pressed(key);
+        }
         // Sneak and sprint are ToggleKeyMappings: a press (or a key
         // repeat) flips them when toggling; only releases reach them
         // behind a screen (KeyboardHandler.keyPress).
@@ -7810,8 +7880,19 @@ impl Game<'_> {
         self.frame_graph
             .draw(self.settings.horizon.overlay, &mut batch, &self.gui.atlas);
         self.draw_touch(&mut batch);
+        // Native mods' keys as touch buttons (Mods button, Mod Controls, pins).
+        if self.touch_shown() {
+            let in_menu = self.pad_in_menu();
+            self.draw_mod_touch(&mut batch, in_menu);
+        }
+        self.draw_touch_editor(&mut batch);
         self.draw_pad_hints(&mut batch);
         self.draw_pad_cursor(&mut batch);
+        // Horizon Loading Screens and Screen Transitions (built-in mods, Options > Mods): a
+        // loading screen that just ended splits open over this frame.
+        let disabled = &self.settings.mods.disabled;
+        horizon_client::loading_screen::set_built_ins(&|id| disabled.contains(id));
+        horizon_client::loading_screen::after_frame(&self.gui.atlas, &mut batch);
         self.resolve_inline_profiles(&batch.inline_profiles);
         batch
     }
@@ -7880,6 +7961,8 @@ impl Game<'_> {
             self.draw_tutorial_toasts(&mut batch, false);
             self.draw_pack_toasts(&mut batch, false);
             self.draw_music_toast(&mut batch, false);
+            // The startup intro, when it is still fading into the title.
+            horizon_client::intro::draw(&self.gui.atlas, &mut batch, true, &[]);
             return batch;
         }
         let atlas_ptr: *const HudAtlas = &self.gui.atlas;
@@ -11228,11 +11311,60 @@ impl Game<'_> {
         }
         Ok(())
     }
+    /// Once a loop iteration: a Quit waiting for its closing animation goes ahead once the screen
+    /// is covered (back to the launcher, where the halves open again, or out of the app).
+    pub(super) fn finish_quitting(&mut self, event_loop: &dyn EventLoopCtl) {
+        if !self.quit_pending || !horizon_client::loading_screen::leave_closed() {
+            return;
+        }
+        self.quit_pending = false;
+        self.quitting_now = true;
+        // The halves open again on whatever comes next (the launcher).
+        horizon_client::loading_screen::left();
+        let result = self.title_action(event_loop, Action::Quit);
+        self.quitting_now = false;
+        if let Err(e) = result {
+            log::warn!("Horizon: quitting: {e}");
+        }
+    }
     /// What the title screen asked for, from a click or Enter.
     fn title_action(&mut self, event_loop: &dyn EventLoopCtl, action: Action) -> Result<()> {
         match action {
             // A splitscreen player's title never ends the process (P1's does).
             Action::Quit if self.options.split_guest => {}
+            // Screen Transitions: the screen closes along the horizon first ("Closing
+            // Horizon"); the quit below happens once it has (`finish_quitting`).
+            Action::Quit
+                if !self.quitting_now
+                    && self.window.is_some()
+                    && horizon_client::loading_screen::enabled()
+                    && horizon_client::loading_screen::transitions() =>
+            {
+                if !self.quit_pending {
+                    self.audio.play_button_click();
+                    horizon_client::loading_screen::start_leaving(&horizon_client::lang::get_or(
+                        "horizon.closing",
+                        "Closing Horizon",
+                    ));
+                    self.quit_pending = true;
+                }
+            }
+            // iOS ignores winit's exit (apps aren't meant to quit themselves): shut down as
+            // winit's `exiting` would (save, stop the server), then end the process.
+            // From the launcher: Quit goes back to it (the world is closed here; the app's
+            // loop swaps the game for the launcher).
+            Action::Quit if launcher_app::quits_to_launcher() => {
+                self.shut_down();
+                launcher_app::back_to_launcher();
+            }
+            #[cfg(target_os = "ios")]
+            Action::Quit => {
+                let _ = event_loop;
+                self.shut_down();
+                horizon_client::logging::flush();
+                std::process::exit(0);
+            }
+            #[cfg(not(target_os = "ios"))]
             Action::Quit => event_loop.exit(),
             Action::Options => self.open_options(true),
             Action::Accessibility => {
@@ -14389,6 +14521,23 @@ impl Game<'_> {
             horizon_client::widgets::begin_screen(|| {
                 screen_info::level_loading(progress, &screen_info::tr)
             });
+            if horizon_client::loading_screen::enabled()
+                && let Some(renderer) = &mut self.renderer
+            {
+                let mut hud = HudBatch::new([renderer.config.width, renderer.config.height]);
+                let progress = self
+                    .integrated_starting
+                    .as_ref()
+                    .is_some_and(|s| s.handle.load_view().has_progress())
+                    .then_some(self.loading_progress);
+                horizon_client::loading_screen::draw(
+                    &self.gui.atlas,
+                    &mut hud,
+                    &horizon_client::loading_screen::terrain_line(),
+                    progress,
+                );
+                return renderer.render(&loading_frame(&hud));
+            }
             if let Some(renderer) = &mut self.renderer {
                 let mut hud = HudBatch::new([renderer.config.width, renderer.config.height]);
                 let (w, h) = (hud.width, hud.height);
@@ -14449,7 +14598,7 @@ impl Game<'_> {
                     );
                     return renderer.render(&loading_frame(&hud));
                 }
-                horizon_client::level_loading::draw_progress(
+                horizon_loading_progress(
                     &mut hud,
                     &self.gui.atlas,
                     &if loader.cancelled {
@@ -14475,7 +14624,7 @@ impl Game<'_> {
                     screen_info::level_loading(Some(loader.progress.fraction()), &screen_info::tr)
                 });
                 let mut hud = HudBatch::new([renderer.config.width, renderer.config.height]);
-                horizon_client::level_loading::draw_progress(
+                horizon_loading_progress(
                     &mut hud,
                     &self.gui.atlas,
                     loader.progress.line(),
@@ -14490,7 +14639,7 @@ impl Game<'_> {
         if let Some(reload) = &self.pack_reload {
             if let Some(renderer) = &mut self.renderer {
                 let mut hud = HudBatch::new([renderer.config.width, renderer.config.height]);
-                horizon_client::level_loading::draw_loading_overlay(
+                horizon_loading_overlay(
                     &mut hud,
                     &self.gui.atlas,
                     reload.progress.line(),
@@ -15071,6 +15220,15 @@ impl Game<'_> {
         horizon_client::widgets::begin_screen(|| {
             screen_info::level_loading(Some(self.level_load_progress()), &screen_info::tr)
         });
+        if horizon_client::loading_screen::enabled() {
+            horizon_client::loading_screen::draw(
+                &self.gui.atlas,
+                batch,
+                &horizon_client::loading_screen::terrain_line(),
+                Some(self.loading_progress),
+            );
+            return;
+        }
         self.draw_level_loading_background(batch, reason);
         let atlas = &self.gui.atlas;
         let (cx, cz) = self.streaming.center;
@@ -15156,6 +15314,10 @@ impl Game<'_> {
     }
     /// A key press while a world is open (keyboard or control socket).
     fn key_pressed(&mut self, key: KeyCode) -> Result<()> {
+        // The stick's probe got past every mod's hook: the key would reach the player.
+        if self.stick_probe_reached(true) {
+            return Ok(());
+        }
         if self.sleeping.is_some()
             && self.screen == Screen::Playing
             && !matches!(
@@ -15710,12 +15872,16 @@ impl ApplicationHandler for Game<'_> {
         let attributes = horizon_client::window::ios_attributes(attributes);
         // `--offscreen` renders into a texture: its window would only show white.
         let window = match event_loop.create_window(
-            attributes
-                .with_inner_size(winit::dpi::LogicalSize::new(size[0], size[1]))
+            horizon_client::window::with_start_size(attributes, size)
                 .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
                 .with_visible(!self.options.offscreen),
         ) {
-            Ok(w) => Arc::new(w),
+            Ok(w) => {
+                // iPhone and iPad: 120 Hz and a plain keyboard.
+                #[cfg(target_os = "ios")]
+                horizon_ios::window_ready();
+                Arc::new(w)
+            }
             Err(e) => {
                 self.error = Some(e.into());
                 event_loop.exit();
@@ -15788,10 +15954,17 @@ impl Game<'_> {
         if !ours {
             return;
         }
+        if let WindowEvent::Occluded(hidden) = event {
+            WINDOW_HIDDEN.store(hidden, std::sync::atomic::Ordering::Relaxed);
+        }
         // A phone's or tablet's touches: the touch controls turn them into play input or the
         // mouse's events (`game/touch.rs`).
         if let WindowEvent::Touch(touch) = event {
             self.touch_event(event_loop, touch);
+            return;
+        }
+        // The touch layout editor takes the mouse and Escape while it is open.
+        if self.touch_editor_event(&event) {
             return;
         }
         follow_keymap(&mut event);
@@ -17184,6 +17357,9 @@ impl Game<'_> {
         }
         self.poll_pads(event_loop);
         self.touch_frame(event_loop);
+        self.stick_keys_frame();
+        self.finish_leaving();
+        self.finish_quitting(event_loop);
         self.pause_if_inactive();
         if self.options.frames.is_some() && self.started.elapsed() > self.options.timeout {
             self.error = Some("frame-limited run timed out".into());
@@ -17191,7 +17367,30 @@ impl Game<'_> {
             return;
         }
         if let Some(w) = &self.window {
-            if self.options.offscreen {
+            // iPhone and iPad: winit's redraws come through UIKit's `drawRect:`, which UIKit calls
+            // at most 60 times a second whatever Max Framerate says. Draw from the loop instead:
+            // the Metal drawables pace the frames to the display (120 Hz with ProMotion,
+            // CADisableMinimumFrameDurationOnPhone in Info.plist) and the limiter does the rest.
+            if cfg!(target_os = "ios")
+                && !self.options.offscreen
+                && WINDOW_HIDDEN.load(std::sync::atomic::Ordering::Relaxed)
+            {
+                // In the background (winit's Occluded): iOS refuses GPU work from apps there.
+                event_loop.set_control_flow(ControlFlow::WaitUntil(
+                    Instant::now() + Duration::from_millis(100),
+                ));
+                return;
+            }
+            if cfg!(target_os = "ios")
+                && !self.options.offscreen
+                && let Some(due) = next_frame_due()
+            {
+                // A capped frame rate (`schedule_next_frame`): wait for the frame's time with the
+                // loop free for touches.
+                event_loop.set_control_flow(ControlFlow::WaitUntil(due));
+                return;
+            }
+            if self.options.offscreen || cfg!(target_os = "ios") {
                 // Offscreen frames don't wait for the window to be drawn: an
                 // occluded window (a locked macOS session) gets no redraws.
                 let id = w.id();
@@ -17207,6 +17406,33 @@ impl Game<'_> {
         event_loop.set_control_flow(ControlFlow::Poll);
     }
 }
+/// The window is hidden (winit's `Occluded`: an iPhone app in the background), so the loop
+/// doesn't draw on its own (iOS).
+static WINDOW_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// iOS's frame limiter: when the next frame may start, for a capped frame rate.
+static NEXT_FRAME: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+/// A frame just ended: the next starts one frame's time (`limit` per second) after this one was
+/// due, or after now when the loop fell behind; none for unlimited (260).
+fn schedule_next_frame(limit: i32) {
+    let mut next = NEXT_FRAME.lock().unwrap_or_else(|e| e.into_inner());
+    *next = (limit > 0 && limit < 260).then(|| {
+        let period = Duration::from_nanos(1_000_000_000 / limit as u64);
+        let now = Instant::now();
+        let base = next.filter(|due| now.saturating_duration_since(*due) < period);
+        base.unwrap_or(now) + period
+    });
+}
+
+/// When the next capped frame is due, if it isn't yet.
+fn next_frame_due() -> Option<Instant> {
+    NEXT_FRAME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .filter(|due| *due > Instant::now())
+}
+
 /// clouds.png as filled cells (`CloudRenderer.prepare`: alpha 10 or more).
 fn load_clouds(root: &std::path::Path) -> (u32, u32, Vec<bool>) {
     horizon_client::hud::decode(&root.join("assets/minecraft/textures/environment/clouds.png"))
@@ -17384,6 +17610,12 @@ impl<'a> Game<'a> {
             last_input: now,
             pad: Default::default(),
             touch: Default::default(),
+            stick_keys: Default::default(),
+            leave_pending: false,
+            leaving_now: false,
+            quit_pending: false,
+            quitting_now: false,
+            editor_pointer: (0.0, 0.0),
             frames: 0,
             glint_frame: Default::default(),
             kept_block_entities: Default::default(),
@@ -18890,6 +19122,8 @@ fn hwnd(window: &Window) -> Option<isize> {
 }
 
 fn loading_frame(hud: &HudBatch) -> Frame<'_> {
+    // A frame of its own (a loading screen's, the launcher's): nothing splits open over it.
+    horizon_client::loading_screen::frame_done();
     Frame {
         weather: &[],
         weather_time: horizon_client::weather::Time::new(0, 0.0),
@@ -19219,12 +19453,16 @@ impl Loading {
         let attributes = horizon_client::window::ios_attributes(attributes);
         // `--offscreen` renders into a texture: its window would only show white.
         let window = match event_loop.create_window(
-            attributes
-                .with_inner_size(winit::dpi::LogicalSize::new(size[0], size[1]))
+            horizon_client::window::with_start_size(attributes, size)
                 .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
                 .with_visible(!self.options.as_ref().is_some_and(|o| o.offscreen)),
         ) {
-            Ok(w) => Arc::new(w),
+            Ok(w) => {
+                // iPhone and iPad: 120 Hz and a plain keyboard.
+                #[cfg(target_os = "ios")]
+                horizon_ios::window_ready();
+                Arc::new(w)
+            }
             Err(e) => {
                 self.error = Some(e.into());
                 event_loop.exit();
@@ -19388,6 +19626,8 @@ impl Loading {
     }
     fn finish(&mut self, loaded: Loaded) -> Result<Option<split::Split<'static>>> {
         let handoff_at = Instant::now();
+        // The launcher's and the intro's sounds end where the game's sound engine starts.
+        horizon_client::ui_sounds::stop();
         let mut options = self.options.take().ok_or("loading already finished")?;
         options.resources = loaded.root.clone();
         // StartupMenu owns world selection until it can hand it to Game.
@@ -19463,18 +19703,24 @@ impl Loading {
 /// The application: the loading screen until the resources are ready, then
 /// the game itself, on the same event loop and window.
 enum App {
+    /// iPhone and iPad: the launcher, before any of the game starts.
+    Launcher(Box<launcher_app::LauncherApp>),
     Loading(Box<Loading>),
     Ready(Box<split::Split<'static>>),
 }
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         match self {
+            App::Launcher(launcher) => launcher.resumed(event_loop),
             App::Loading(loading) => loading.resumed(event_loop),
             App::Ready(game) => game.resumed(event_loop),
         }
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         match self {
+            // A tap, click or key skips the startup intro instead of reaching what is under it.
+            _ if horizon_client::intro::take_event(&event) => {}
+            App::Launcher(launcher) => launcher.window_event(event_loop, id, event),
             App::Loading(loading) => loading.window_event(event_loop, id, event),
             App::Ready(game) => game.window_event(event_loop, id, event),
         }
@@ -19491,7 +19737,39 @@ impl ApplicationHandler for App {
             Done,
             Failed(Box<dyn std::error::Error>),
         }
+        // Quit from a game the launcher started: back to the launcher in the same window.
+        if launcher_app::take_back() {
+            let window = match self {
+                App::Ready(split) => {
+                    let window = split.host.window.take();
+                    drop(split.host.renderer.take());
+                    window
+                }
+                App::Loading(loading) => {
+                    drop(loading.renderer.take());
+                    loading.window.take()
+                }
+                App::Launcher(_) => None,
+            };
+            if let Some(window) = window {
+                match launcher_app::LauncherApp::back(window) {
+                    Ok(launcher) => *self = App::Launcher(Box::new(launcher)),
+                    Err(e) => {
+                        log::error!("Horizon: the launcher didn't come back: {e}");
+                        event_loop.exit();
+                    }
+                }
+                return;
+            }
+        }
         let step = match self {
+            App::Launcher(launcher) => {
+                // Play: the instance's game starts loading in the launcher's window.
+                if let Some(loading) = launcher.about_to_wait(event_loop) {
+                    *self = App::Loading(loading);
+                }
+                return;
+            }
             App::Ready(game) => {
                 game.about_to_wait(event_loop);
                 return;
@@ -19554,15 +19832,19 @@ fn missing_resources(root: &std::path::Path) -> Option<String> {
     ))
 }
 
-/// The ordinary launch: load the resources on a worker while the window shows
-/// the loading screen, then swap in the game on the main thread.
-fn run_loading(
+/// The loading screen's state, its loader started.
+fn make_loading(
     options: Options,
     settings: Settings,
     vanilla_root: PathBuf,
     pack_error: Option<String>,
     started: Instant,
-) -> Result<()> {
+) -> Result<Box<Loading>> {
+    // Horizon's startup intro over the loading screen (iPhone/iPad, or startupIntro:on).
+    if !options.offscreen && !options.headless {
+        let options_path = Game::options_path();
+        horizon_client::intro::start(options_path.parent().unwrap_or(std::path::Path::new(".")));
+    }
     let progress = Progress::new();
     let (receiver, loader) =
         startup_menu::spawn_loader(&options, &settings, &vanilla_root, started, &progress)?;
@@ -19589,13 +19871,18 @@ fn run_loading(
         menu,
         error: None,
     };
-    let mut app = App::Loading(Box::new(loading));
+    Ok(Box::new(loading))
+}
+
+/// The window's event loop over `app` (the launcher, or the loading screen), until the game quits.
+fn run_app(mut app: App) -> Result<()> {
     let result = EventLoop::new()?.run_app(&mut app);
     narrator::stop();
     match &mut app {
         // Ready: splitscreen around P1's game.
         App::Ready(split) => leave_fullscreen_after(&result, &mut split.host.settings),
         App::Loading(loading) => leave_fullscreen_after(&result, &mut loading.settings),
+        App::Launcher(_) => {}
     }
     result?;
     horizon_client::discord_presence::stop();
@@ -19611,6 +19898,11 @@ fn run_loading(
                 return Err(e);
             }
         }
+        App::Launcher(launcher) => {
+            if let Some(e) = launcher.error {
+                return Err(e);
+            }
+        }
     }
     Ok(())
 }
@@ -19618,41 +19910,68 @@ fn run_loading(
 pub use launch_api::{UsageError, exit_code};
 
 pub fn run() -> Result<()> {
-    let Some(mut options) = Options::read()? else {
+    // iPhone and iPad: the launcher first (instances, mods); Play reads the options in the
+    // instance's folder and goes on like any start (`start_client`).
+    if horizon_client::launcher::wanted() {
+        let _ = horizon_client::health::HURT_SERVER.set(native_hooks::hurt_server);
+        let _ = horizon_client::block_contact::HOOK.set(native_hooks::block_contact);
+        horizon_threads::put_helpers_behind();
+        horizon_threads::favour_current();
+        horizon_threads::catch_stop_signals();
+        return run_app(App::Launcher(Box::new(launcher_app::LauncherApp::new()?)));
+    }
+    let Some(options) = Options::read()? else {
         return Ok(());
     };
+    match start_client(options, false)? {
+        Some(loading) => run_app(App::Loading(loading)),
+        None => Ok(()),
+    }
+}
+
+/// A start from its options: the checks and services, then the loading screen's state, or
+/// None when it ran to the end already (a server, a synchronous start, the missing-files window).
+/// From the launcher (`in_launcher`) there is one event loop: the missing files are an error.
+fn start_client(mut options: Options, in_launcher: bool) -> Result<Option<Box<Loading>>> {
     if options.execution_role == execution_role::ExecutionRole::DedicatedServer
         && !dedicated::preflight(&mut options)?
     {
-        return Ok(());
+        return Ok(None);
     }
     let _ = horizon_client::health::HURT_SERVER.set(native_hooks::hurt_server);
     let _ = horizon_client::block_contact::HOOK.set(native_hooks::block_contact);
-    // Before any worker starts: on Linux they go behind the server thread
-    // and the render thread.
-    horizon_threads::put_helpers_behind();
-    if options.execution_role.is_client() {
-        // The render thread, like the server thread, ahead of the workers on
-        // macOS and Windows. While terrain loads, the worker pools (two with
-        // single player's server thread) and other programs outnumber the
-        // cores, and a frame that gave its core up (in a GPU submit) waited
-        // 10 to 200 ms to get one back.
-        horizon_threads::favour_current();
-    }
-    if options.execution_role.is_client() {
-        horizon_threads::catch_stop_signals();
+    if !in_launcher {
+        // Before any worker starts: on Linux they go behind the server thread
+        // and the render thread.
+        horizon_threads::put_helpers_behind();
+        if options.execution_role.is_client() {
+            // The render thread, like the server thread, ahead of the workers on
+            // macOS and Windows. While terrain loads, the worker pools (two with
+            // single player's server thread) and other programs outnumber the
+            // cores, and a frame that gave its core up (in a GPU submit) waited
+            // 10 to 200 ms to get one back.
+            horizon_threads::favour_current();
+        }
+        if options.execution_role.is_client() {
+            horizon_threads::catch_stop_signals();
+        }
     }
     let started = Instant::now();
     horizon_client::spans::enable(options.spikes.is_some());
+    // The built-in mods (loading screens, transitions) are on unless the game folder's mod
+    // list switched them off.
+    let disabled = horizon_client::mod_list::ModList::load(&std::env::current_dir()?).disabled;
+    horizon_client::loading_screen::set_built_ins(&|id| disabled.contains(id));
     let vanilla_root = options.resources.clone();
     if let Some(error) = missing_resources(&vanilla_root) {
         // The game build started by hand (the release's zip), not by the
         // launcher: a window says where to get it. Scripts and servers get
         // the error.
-        if !options.offscreen && !synchronous_startup(&options) {
+        if !in_launcher && !options.offscreen && !synchronous_startup(&options) {
             log::error!("Horizon: {error}");
             let settings = Settings::load(&std::env::current_dir()?.join("options.txt"));
-            return no_resources::show(&vanilla_root, &settings);
+            no_resources::show(&vanilla_root, &settings)?;
+            return Ok(None);
         }
         return Err(error.into());
     }
@@ -19684,8 +20003,8 @@ pub fn run() -> Result<()> {
     // Snapshots of derived tables live in the game folder, never beside the
     // shared resources.
     Behaviours::set_cache_dir(std::env::current_dir()?.join(".horizon-cache"));
-    if !synchronous_startup(&options) {
-        return run_loading(options, early_settings, vanilla_root, None, started);
+    if in_launcher || !synchronous_startup(&options) {
+        return make_loading(options, early_settings, vanilla_root, None, started).map(Some);
     }
     let mut pack_error = None;
     options.resources = packs::startup_root(&vanilla_root, &early_settings.resource_packs, &[])
@@ -19734,7 +20053,7 @@ pub fn run() -> Result<()> {
     if let Some(game) = game {
         run_event_loop(game)?;
     }
-    Ok(())
+    Ok(None)
 }
 
 /// The right and left arms of a player model layer (`PlayerModel.rightArm`
@@ -20624,5 +20943,34 @@ fn write_level_for_role(
         level.write(dir)
     } else {
         level.write_without_player(dir)
+    }
+}
+
+/// A loading screen with a line and a bar: Horizon's (`loading_screen`), or Minecraft's plain one.
+pub(super) fn horizon_loading_progress(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    line: &str,
+    progress: f32,
+) {
+    if horizon_client::loading_screen::enabled() {
+        horizon_client::loading_screen::draw(atlas, batch, line, Some(progress));
+    } else {
+        horizon_client::level_loading::draw_progress(batch, atlas, line, progress);
+    }
+}
+
+/// The resource reload's screen: Horizon's (`loading_screen`), or Mojang Studios' `LoadingOverlay`.
+pub(super) fn horizon_loading_overlay(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    line: &str,
+    progress: f32,
+    dark: bool,
+) {
+    if horizon_client::loading_screen::enabled() {
+        horizon_client::loading_screen::draw(atlas, batch, line, Some(progress));
+    } else {
+        horizon_client::level_loading::draw_loading_overlay(batch, atlas, line, progress, dark);
     }
 }

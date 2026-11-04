@@ -42,6 +42,15 @@ pub(super) struct TouchState {
     /// the tick until which a tap keeps it (its click is handled at the next tick).
     pub(super) aim: Option<[f64; 3]>,
     aim_until: Option<u64>,
+    /// Native mods' keys as buttons (`mod_touch`).
+    pub(super) mods: super::mod_touch::ModTouch,
+    /// A tap outside every text box put the on-screen keyboard away while its field kept the
+    /// focus; a tap on a text box brings it back.
+    pub(super) keyboard_hidden: bool,
+    /// A swipe's scrolling not sent yet, for screens that only scroll whole lines.
+    wheel_carry: f32,
+    /// Touch Controls › Customize Layout is open (`touch_editor`).
+    pub(super) editor: Option<horizon_client::touch::LayoutEditor>,
 }
 
 impl Game<'_> {
@@ -52,24 +61,49 @@ impl Game<'_> {
 
     /// Bedrock's tap interact has no crosshair: the finger aims.
     pub(super) fn touch_hides_crosshair(&self) -> bool {
-        self.touch_shown() && self.settings.controller.touch_scheme.taps_aim()
+        self.touch_shown() && self.touch_scheme().taps_aim()
+    }
+
+    /// The control scheme in use: the picked one, or Joystick & Crosshair where the Crosshair
+    /// setting turns it on (on servers, by default).
+    pub(super) fn touch_scheme(&self) -> horizon_client::touch::Scheme {
+        let c = &self.settings.controller;
+        c.touch_crosshair.scheme(c.touch_scheme, self.external_server())
     }
 
     /// The layout for this GUI, with the buttons the player's state calls for (Up and Down
     /// while flying or swimming, Dismount while riding).
-    fn touch_layout(&self, batch: &HudBatch) -> Layout {
+    pub(super) fn touch_layout(&self, batch: &HudBatch) -> Layout {
         let player = self.player.as_ref();
+        let swimming = player.is_some_and(|p| !p.flying && p.fluids.was_touching_water);
         let context = Context {
-            flying: player.is_some_and(|p| p.flying || p.fluids.was_touching_water),
+            // A mod flying the camera (a freecam) gets Up and Down too.
+            flying: player.is_some_and(|p| p.flying || p.fluids.was_touching_water)
+                || self.stick_keys.camera_flies,
+            swimming: swimming && !self.stick_keys.camera_flies,
             riding: self.riding.is_some(),
             hold_uses: self.held().is_some_and(|s| self.use_duration(s) > 0),
         };
         Layout::new(
             batch.width,
             batch.height,
-            self.settings.controller.touch_config(),
+            horizon_client::touch::Config {
+                scheme: self.touch_scheme(),
+                ..self.settings.controller.touch_config()
+            },
             context,
         )
+    }
+
+    /// The touch controls hold sneak (slot 0: Sneak, flying Down, Dismount) or sprint (slot 1: the Sprint
+    /// button's latch, the stick's push, the D-pad's double tap).
+    pub(super) fn touch_holds(&self, slot: usize) -> bool {
+        match slot {
+            0 => [Control::Sneak, Control::Down, Control::Dismount]
+                .into_iter()
+                .any(|c| self.touch.controls.held(c)),
+            _ => self.touch.controls.sprinting(),
+        }
     }
 
     /// `WindowEvent::Touch`.
@@ -77,6 +111,11 @@ impl Game<'_> {
         // A finger on the screen hands control back from a controller (as the mouse does).
         if touch.phase == TouchPhase::Started {
             self.pad.in_use = false;
+        }
+        // The layout editor takes every touch while it is open.
+        if self.touch_editor_open() {
+            self.touch_editor_touch(&touch);
+            return;
         }
         if !self.touch_shown() {
             return;
@@ -94,7 +133,41 @@ impl Game<'_> {
         let id = touch.id;
         if self.touch.in_menu {
             let out = match touch.phase {
-                TouchPhase::Started => self.touch.controls.menu_down(id, at, now),
+                // The close button (screens with no Done button of their own, as Bedrock's X):
+                // the touch is the close button's alone.
+                // The chat's history arrows (no arrow keys on a phone): older and newer
+                // sent messages into the box.
+                // A pinned mod key made for inventories (a recipe viewer's).
+                TouchPhase::Started if self.mod_touch_down(&batch, id, at, true) => Vec::new(),
+                TouchPhase::Ended | TouchPhase::Cancelled if self.mod_touch_release(id) => {
+                    Vec::new()
+                }
+                TouchPhase::Started if let Some(button) = self.touch_chat_button_hit(&batch, at) => {
+                    self.touch_chat_button(button);
+                    Vec::new()
+                }
+                TouchPhase::Started if self.touch_close_hit(&batch, at) => {
+                    if let Err(e) = self.pad_back() {
+                        log::warn!("Horizon: touch close: {e}");
+                    }
+                    Vec::new()
+                }
+                TouchPhase::Started => {
+                    self.touch_keyboard(at);
+                    // A scroll bar under the fingertip (8 GUI px either side of it) is taken
+                    // hold of, as by the mouse.
+                    let bar = horizon_client::ui::scrollbar_near(at, 8.0);
+                    let out = self.touch.controls.menu_down(id, at, now, bar);
+                    // On a slider (last frame's targets): sliding sideways moves it at once.
+                    if let Some(row) = slider_row(at) {
+                        self.touch.controls.menu_on_slider(id, row);
+                    }
+                    // A stack on the cursor: sliding over slots splits it between them.
+                    if self.touch_carrying() {
+                        self.touch.controls.menu_slide_drags(id);
+                    }
+                    out
+                }
                 TouchPhase::Moved => self.touch.controls.menu_moved(id, at, now),
                 TouchPhase::Ended => self.touch.controls.menu_up(id, now, false),
                 TouchPhase::Cancelled => self.touch.controls.menu_up(id, now, true),
@@ -103,6 +176,17 @@ impl Game<'_> {
         } else {
             let layout = self.touch_layout(&batch);
             let out = match touch.phase {
+                // The Mods button, Mod Controls and pinned mod keys come first.
+                TouchPhase::Started if self.mod_touch_down(&batch, id, at, false) => Vec::new(),
+                TouchPhase::Ended | TouchPhase::Cancelled if self.mod_touch_release(id) => {
+                    Vec::new()
+                }
+                // A tap on the chat's lines opens the chat; this finger then does nothing else.
+                TouchPhase::Started if self.touch_chat_hit(&batch, &layout, at) => {
+                    self.touch.controls.ignore(id);
+                    self.open_chat("");
+                    Vec::new()
+                }
                 TouchPhase::Started => {
                     if !self.captured && self.focused {
                         // Like a click into the window: the game takes the pointer.
@@ -206,9 +290,12 @@ impl Game<'_> {
             return None;
         }
         let batch = self.gui_scale()?;
+        // The touch vector is the stick's (right positive); the move vector, as `pad_move`'s
+        // controller one, has left positive (`Input.leftImpulse`).
         self.touch
             .controls
             .move_vector(&self.touch_layout(&batch))
+            .map(|[x, y]| [-x, y])
     }
 
     /// Swipes turn the view, once per frame (`Entity.turn`).
@@ -327,7 +414,11 @@ impl Game<'_> {
         let result = if action == DESCEND {
             // Held, not toggled: flying down and dismounting last as long as the finger.
             match key_code(KeyBinds::default_of("key.sneak")) {
-                Some(key) => self.mapped_key(key, down, false),
+                Some(key) => {
+                    // Mods hear it held (a freecam sinks while Down is held).
+                    self.native_key_event(key, down, false);
+                    self.mapped_key(key, down, false)
+                }
                 None => Ok(()),
             }
         } else {
@@ -370,13 +461,249 @@ impl Game<'_> {
                     state: ElementState::Released,
                     button: button(right),
                 },
-                Menu::Wheel(lines) => WindowEvent::MouseWheel {
-                    device_id: DeviceId::dummy(),
-                    delta: MouseScrollDelta::LineDelta(0.0, lines),
-                    phase: TouchPhase::Moved,
-                },
+                Menu::Wheel(lines) => {
+                    // Lists that scroll by any amount follow the finger smoothly; the others
+                    // still get whole lines.
+                    let lines = if self.touch_scrolls_smoothly() {
+                        self.touch.wheel_carry = 0.0;
+                        lines
+                    } else {
+                        self.touch.wheel_carry += lines;
+                        let whole = self.touch.wheel_carry.trunc();
+                        self.touch.wheel_carry -= whole;
+                        whole
+                    };
+                    if lines == 0.0 {
+                        continue;
+                    }
+                    let event = WindowEvent::MouseWheel {
+                        device_id: DeviceId::dummy(),
+                        delta: MouseScrollDelta::LineDelta(0.0, lines),
+                        phase: TouchPhase::Moved,
+                    };
+                    // The list scrolls; whatever control is under the finger stays as it is.
+                    horizon_client::ui::TOUCH_SCROLL.store(true, std::sync::atomic::Ordering::Relaxed);
+                    self.handle_window_event(event_loop, id, event);
+                    horizon_client::ui::TOUCH_SCROLL.store(false, std::sync::atomic::Ordering::Relaxed);
+                    continue;
+                }
             };
             self.handle_window_event(event_loop, id, event);
+        }
+    }
+
+    /// An inventory (a container's, the creative one) with a stack on the cursor.
+    fn touch_carrying(&self) -> bool {
+        matches!(self.screen, Screen::Inventory | Screen::Creative)
+            && self.title.is_none()
+            && self.carried.is_some()
+    }
+
+    /// The screen's lists scroll by fractions of a line (the options, the world and server
+    /// lists, the creative inventory, statistics): a finger's swipe goes to them as it moves.
+    fn touch_scrolls_smoothly(&self) -> bool {
+        if self.settings.discrete_scroll || self.dialog_open() {
+            return false;
+        }
+        if let Some(title) = &self.title
+            && self.screen != Screen::Options
+        {
+            return matches!(
+                title.mode,
+                horizon_client::title::Mode::Select { .. } | horizon_client::title::Mode::Multiplayer(_)
+            );
+        }
+        matches!(self.screen, Screen::Options | Screen::Creative | Screen::Stats)
+    }
+
+    /// A finger lands on a menu: on a text box (the last frame's targets) the on-screen keyboard
+    /// shows, anywhere else it goes away, as in iOS apps. The field keeps its focus (vanilla's
+    /// screens keep it on a click beside it), so a hardware keyboard still types there.
+    fn touch_keyboard(&mut self, at: (f32, f32)) {
+        if !self.ime_allowed {
+            return;
+        }
+        let on_field = horizon_client::widgets::last_targets().iter().any(|t| {
+            let [x, y, w, h] = t.rect;
+            t.kind == horizon_client::widgets::Kind::Field
+                && at.0 >= x
+                && at.0 < x + w
+                && at.1 >= y
+                && at.1 < y + h
+        });
+        if on_field == !self.touch.keyboard_hidden {
+            return;
+        }
+        if let Some(window) = &self.window {
+            window.set_ime_allowed(on_field);
+            self.touch.keyboard_hidden = !on_field;
+        }
+    }
+
+    /// Where the close button sits (GUI px, top right of the safe area), on the screens that
+    /// have no way back without a keyboard: inventories and containers, the creative inventory,
+    /// chat, the game mode switcher, the credits. `None` elsewhere and without touch controls.
+    fn touch_close_area(&self, batch: &HudBatch) -> Option<[f32; 4]> {
+        if !self.touch_shown()
+            || self.title.is_some()
+            || self.dialog_open()
+            || self.sign_edit.is_some()
+            || self.book.is_some()
+            || !matches!(
+                self.screen,
+                Screen::Inventory
+                    | Screen::Creative
+                    | Screen::Chat
+                    | Screen::GameModeSwitcher
+                    | Screen::Win
+            )
+        {
+            return None;
+        }
+        // Where the touch layout's Inventory page puts it (top right by default).
+        let a = self.touch_layout(batch).close_button();
+        Some([a.x, a.y, a.w, a.h])
+    }
+
+    /// A finger landed on the close button (with a little room around it).
+    fn touch_close_hit(&self, batch: &HudBatch, at: (f32, f32)) -> bool {
+        self.touch_close_area(batch).is_some_and(|[x, y, w, h]| {
+            at.0 >= x - 4.0 && at.0 < x + w + 4.0 && at.1 >= y - 4.0 && at.1 < y + h + 4.0
+        })
+    }
+
+    /// The chat's buttons, left of the close button: Send (Enter), then the history arrows,
+    /// older (Up) and newer (Down). No keyboard needed for either.
+    fn touch_chat_buttons(&self, batch: &HudBatch) -> Option<[([f32; 4], ChatButton); 3]> {
+        let [x, y, w, h] = self.touch_close_area(batch)?;
+        if self.screen != Screen::Chat || self.ui.chat_screen.is_none() {
+            return None;
+        }
+        const GAP: f32 = 4.0;
+        const SEND: f32 = 40.0;
+        let down = x - (w + GAP);
+        let up = down - (w + GAP);
+        Some([
+            ([up - GAP - SEND, y, SEND, h], ChatButton::Send),
+            ([up, y, w, h], ChatButton::Older),
+            ([down, y, w, h], ChatButton::Newer),
+        ])
+    }
+
+    /// A finger landed on a chat button (a little room around it, none into its neighbour).
+    fn touch_chat_button_hit(&self, batch: &HudBatch, at: (f32, f32)) -> Option<ChatButton> {
+        self.touch_chat_buttons(batch)?
+            .into_iter()
+            .find(|&([x, y, w, h], _)| {
+                at.0 >= x - 2.0 && at.0 < x + w + 2.0 && at.1 >= y - 4.0 && at.1 < y + h + 4.0
+            })
+            .map(|(_, b)| b)
+    }
+
+    fn touch_chat_button(&mut self, button: ChatButton) {
+        match button {
+            ChatButton::Older => self.chat_history_step(-1),
+            ChatButton::Newer => self.chat_history_step(1),
+            // The Enter key: sends (or runs the command) and closes the chat.
+            ChatButton::Send => self.chat_key_code(winit::keyboard::KeyCode::Enter, None),
+        }
+    }
+
+    /// A tap on the chat's lines while playing opens the chat (as T does), unless it is on the
+    /// joystick's own spot.
+    fn touch_chat_hit(&self, batch: &HudBatch, layout: &Layout, at: (f32, f32)) -> bool {
+        if self.title.is_some() || self.screen != Screen::Playing || self.ui.hide_gui {
+            return false;
+        }
+        let Some([x, y, w, h]) = self.ui.chat.shown_area(batch.height as i32, self.ticks) else {
+            return false;
+        };
+        let home = layout.stick_home();
+        let r = layout.stick_radius() * 1.3;
+        let on_stick = layout.config.scheme != Scheme::DPad
+            && (at.0 - home.0).powi(2) + (at.1 - home.1).powi(2) < r * r;
+        let on_control = layout
+            .controls(self.touch.controls.diagonals())
+            .into_iter()
+            .any(|(_, a)| at.0 >= a.x && at.0 < a.x + a.w && at.1 >= a.y && at.1 < a.y + a.h);
+        !on_stick && !on_control && at.0 >= x && at.0 < x + w && at.1 >= y && at.1 < y + h
+    }
+
+    /// The chat's buttons: dark squares, Send with its word, the arrows with a white triangle;
+    /// Down dimmed while the box holds the draft (nothing newer), Up dimmed with no history.
+    fn draw_touch_chat_buttons(&self, batch: &mut HudBatch) {
+        let Some(buttons) = self.touch_chat_buttons(batch) else {
+            return;
+        };
+        let history = &self.ui.chat.recent;
+        let browsing = self
+            .ui
+            .chat_screen
+            .as_ref()
+            .is_some_and(|s| s.in_history(history));
+        let atlas = &self.gui.atlas;
+        for ([x, y, w, h], button) in buttons {
+            let usable = match button {
+                ChatButton::Older => !history.is_empty(),
+                ChatButton::Newer => browsing,
+                ChatButton::Send => true,
+            };
+            let a = if usable { 235 } else { 90 };
+            let edge = if button == ChatButton::Send {
+                rgba(154, 134, 255, 220)
+            } else {
+                rgba(255, 255, 255, if usable { 170 } else { 90 })
+            };
+            batch.fill(atlas, x, y, w, h, edge);
+            batch.fill(atlas, x + 1.0, y + 1.0, w - 2.0, h - 2.0, rgba(0, 0, 0, 170));
+            let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+            if button == ChatButton::Send {
+                let label = horizon_client::text::Text::literal("Send");
+                let tw = atlas.font.width_text(&label);
+                batch.text_styled(atlas, &label, (cx - tw / 2.0).round(), (cy - 4.0).round(), u32::MAX, true);
+                continue;
+            }
+            let (r, tall) = (w * 0.28, h * 0.26);
+            // Up points up, Down points down (a quad with two corners at the tip).
+            let (tip, base) = if button == ChatButton::Older {
+                (cy - tall, cy + tall * 0.8)
+            } else {
+                (cy + tall, cy - tall * 0.8)
+            };
+            batch.fill_quad(
+                atlas,
+                [[cx, tip], [cx, tip], [cx + r, base], [cx - r, base]],
+                rgba(255, 255, 255, a),
+            );
+        }
+    }
+
+    /// The close button: a dark square with a white X.
+    fn draw_touch_close(&self, batch: &mut HudBatch) {
+        let Some([x, y, w, h]) = self.touch_close_area(batch) else {
+            return;
+        };
+        let atlas = &self.gui.atlas;
+        batch.fill(atlas, x, y, w, h, rgba(255, 255, 255, 170));
+        batch.fill(atlas, x + 1.0, y + 1.0, w - 2.0, h - 2.0, rgba(0, 0, 0, 170));
+        // Two crossed bars.
+        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+        let (r, t) = (w * 0.28, 1.1);
+        for (dx, dy) in [(1.0f32, 1.0f32), (1.0, -1.0)] {
+            let k = t * std::f32::consts::FRAC_1_SQRT_2;
+            let n = (-dy * k, dx * k);
+            let a = (cx - dx * r, cy - dy * r);
+            let b = (cx + dx * r, cy + dy * r);
+            batch.fill_quad(
+                atlas,
+                [
+                    [a.0 + n.0, a.1 + n.1],
+                    [b.0 + n.0, b.1 + n.1],
+                    [b.0 - n.0, b.1 - n.1],
+                    [a.0 - n.0, a.1 - n.1],
+                ],
+                rgba(255, 255, 255, 235),
+            );
         }
     }
 
@@ -385,6 +712,8 @@ impl Game<'_> {
     /// The joystick (or D-pad) and the buttons over the world, while playing, at the Interface
     /// Opacity option's strength.
     pub(super) fn draw_touch(&self, batch: &mut HudBatch) {
+        self.draw_touch_close(batch);
+        self.draw_touch_chat_buttons(batch);
         if !self.touch_shown() || self.pad_in_menu() || self.player.is_none() {
             return;
         }
@@ -427,7 +756,7 @@ impl Game<'_> {
         for (control, area) in layout.controls(controls.diagonals()) {
             let lit = controls.held(control)
                 || (control == Control::Sneak && self.toggles.is_down(SNEAK))
-                || (control == Control::Forward && controls.sprinting());
+                || (matches!(control, Control::Forward | Control::Sprint) && controls.sprinting());
             let (edge, fill) = if lit {
                 (white(200), white(90))
             } else {
@@ -455,6 +784,27 @@ impl Game<'_> {
             );
         }
     }
+}
+
+/// The middle row (GUI px) of the slider under `at`, if any, with a little room above and below.
+fn slider_row(at: (f32, f32)) -> Option<f32> {
+    horizon_client::widgets::last_targets().iter().find_map(|t| {
+        let [x, y, w, h] = t.rect;
+        (matches!(t.kind, horizon_client::widgets::Kind::Slider { .. })
+            && at.0 >= x
+            && at.0 < x + w
+            && at.1 >= y - 3.0
+            && at.1 < y + h + 3.0)
+            .then_some(y + h / 2.0)
+    })
+}
+
+/// [`disc`] and [`ring`] for the layout editor.
+pub(super) fn disc_at(batch: &mut HudBatch, atlas: &HudAtlas, c: (f32, f32), r: f32, colour: u32) {
+    disc(batch, atlas, c, r, colour);
+}
+pub(super) fn ring_at(batch: &mut HudBatch, atlas: &HudAtlas, c: (f32, f32), r: f32, width: f32, colour: u32) {
+    ring(batch, atlas, c, r, width, colour);
 }
 
 /// A filled circle, as a fan of quads.
@@ -489,4 +839,12 @@ fn ring(batch: &mut HudBatch, atlas: &HudAtlas, c: (f32, f32), r: f32, width: f3
             colour,
         );
     }
+}
+
+/// The chat screen's touch buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ChatButton {
+    Send,
+    Older,
+    Newer,
 }

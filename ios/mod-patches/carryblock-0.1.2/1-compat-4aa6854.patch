@@ -1,0 +1,30 @@
+diff -ruN a/native.rs b/native.rs
+--- a/native.rs	2026-11-02 04:22:54.566061196 +0000
++++ b/native.rs	2026-11-02 04:23:07.582156825 +0000
+@@ -316,7 +316,7 @@
+                     let halves = match menu.slots {
+                         Slots::Block(k) => vec![k],
+                         Slots::Double(a, b) => vec![a, b],
+-                        Slots::Ender => Vec::new(),
++                        Slots::Ender | Slots::Native => Vec::new(),
+                     };
+                     for k in menu.pos.into_iter().chain(halves) {
+                         view.open.insert((level, k));
+@@ -569,7 +569,7 @@
+             return None;
+         }
+         let mob = match guest {
+-            Some(GuestUse::Entity(Hand::Main)) => true,
++            Some(GuestUse::Entity(Hand::Main, _)) => true,
+             Some(GuestUse::OnBlock(Hand::Main)) => false,
+             Some(_) => return None,
+             None => self.entity_targeted(),
+@@ -609,7 +609,7 @@
+                 .assets
+                 .registry
+                 .state(state)
+-                .map(|s| s.properties.clone())
++                .map(|s| s.properties.clone().into_iter().collect())
+                 .unwrap_or_default(),
+             block_entity: facts.block_entity || data.is_some(),
+             hardness: facts.hardness,

@@ -8,7 +8,7 @@ pub use crate::settings::Opt;
 
 use crate::{
     gamepad::{self, GlyphStyle},
-    touch::{Scheme, TouchMode},
+    touch::{CrosshairMode, Scheme, TouchMode},
     hud::{HudAtlas, HudBatch, rgba},
     keybinds::{self, CATEGORIES, KeyBinds, MAPPINGS},
     lang::{self, LanguageInfo},
@@ -287,6 +287,7 @@ impl Opt {
             Opt::PadKeyboard => "horizon.options.on_screen_keyboard",
             Opt::TouchMode => "horizon.options.touch_controls",
             Opt::TouchScheme => "horizon.options.touch_scheme",
+            Opt::TouchCrosshair => "horizon.options.touch_crosshair",
             Opt::TouchFloatingStick => "horizon.options.touch_joystick",
             Opt::TouchSwapJumpSneak => "horizon.options.touch_swap",
             Opt::TouchSensitivity => "horizon.options.touch_sensitivity",
@@ -374,7 +375,7 @@ impl Opt {
         }
     }
     /// OptionInstance's static or value-dependent tooltip translation.
-    fn tooltip_key(self, s: &Settings) -> String {
+    pub(crate) fn tooltip_key(self, s: &Settings) -> String {
         let key = match self {
             Opt::InactivityFps => {
                 if s.inactivity_fps_limit == "minimized" {
@@ -823,6 +824,11 @@ impl Opt {
                 Scheme::Crosshair => "horizon.options.touch_scheme.crosshair",
                 Scheme::DPad => "horizon.options.touch_scheme.dpad",
             }),
+            Opt::TouchCrosshair => tr(match s.controller.touch_crosshair {
+                CrosshairMode::Servers => "horizon.options.touch_crosshair.servers",
+                CrosshairMode::Always => "horizon.options.touch_crosshair.always",
+                CrosshairMode::Scheme => "horizon.options.touch_crosshair.scheme",
+            }),
             Opt::TouchFloatingStick => tr(if s.controller.touch_floating_stick {
                 "horizon.options.touch_joystick.floating"
             } else {
@@ -1123,6 +1129,14 @@ impl Opt {
                     .unwrap_or(0) as u8;
                 s.controller.touch_scheme = all[usize::from(next(i, 3))];
             }
+            Opt::TouchCrosshair => {
+                let all = CrosshairMode::ALL;
+                let i = all
+                    .iter()
+                    .position(|m| *m == s.controller.touch_crosshair)
+                    .unwrap_or(0) as u8;
+                s.controller.touch_crosshair = all[usize::from(next(i, 3))];
+            }
             Opt::TouchFloatingStick => {
                 s.controller.touch_floating_stick = !s.controller.touch_floating_stick
             }
@@ -1276,6 +1290,10 @@ const NATIVE_KEY: &str = "horizon.nativeModKey";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Main,
+    /// Video Settings as Sodium lays them out (`graphics_ui::video`), shader packs included:
+    /// what Options' Video Settings... opens.
+    VideoPages,
+    /// Vanilla's Video Settings screen, from VideoPages' Advanced page.
     Video,
     Sound,
     Controls,
@@ -1363,6 +1381,8 @@ enum Act {
     NativeButton(usize, usize),
     OpenModFolder,
     /// Credits & Attribution's Credits button (WinScreen without the poem).
+    /// Touch Controls › Customize Layout...
+    TouchLayout,
     Credits,
     CopyAgentDetails,
 }
@@ -1490,6 +1510,8 @@ pub enum Event {
     NativeButton(usize, usize),
     /// Roll the credits (`CreditsAndAttributionScreen.openCreditsScreen`).
     Credits,
+    /// Touch Controls › Customize Layout: the game opens its layout editor.
+    TouchLayout,
     /// Copy how an agent connects (the AI Agent page).
     CopyAgentDetails,
     /// The narrator option changed (after its `Changed`): the option's
@@ -2180,9 +2202,93 @@ impl OptionsUi {
         ) {
             self.graphics.reset();
         }
+        if page == Page::VideoPages {
+            self.graphics.reset();
+            self.graphics.select_tab(crate::graphics_ui::Tab::General);
+        }
         if page == Page::SplitProfiles {
             self.split_profiles.reset();
         }
+    }
+    /// What the graphics screens' and Video Settings' actions do here.
+    fn graphics_events(&mut self, s: &mut Settings, actions: Vec<crate::graphics_ui::Action>) -> Vec<Event> {
+        use crate::graphics_ui::Action;
+        let mut events = Vec::new();
+        for action in actions {
+            match action {
+                Action::ButtonClick => events.push(Event::ButtonClick),
+                Action::Changed => events.push(Event::Changed),
+                Action::SliderDrag => events.push(Event::SliderDrag),
+                Action::OpenAdvanced => self.push(Page::GraphicsAdvanced),
+                Action::OpenHdr => self.push(Page::GraphicsHdr),
+                Action::OpenSimple => {
+                    if self.stack.len() >= 2 && self.stack[self.stack.len() - 2] == Page::Graphics {
+                        events.extend(self.back(s));
+                    } else {
+                        self.stack.pop();
+                        self.push(Page::Graphics);
+                    }
+                }
+                Action::BindKey(name) => self.selected_key = Some(name),
+                Action::Calibrate => {
+                    self.calibration = Some(crate::hdr_calibration::Calibration::new(s));
+                    self.push(Page::HdrCalibration);
+                }
+                Action::Done => events.extend(self.back(s)),
+                Action::Tab(tab) => {
+                    self.graphics.select_tab(tab);
+                    if tab == crate::graphics_ui::Tab::Shaders {
+                        events.push(Event::ListShaderPacks);
+                    }
+                }
+                Action::PickShaderPack(i) => {
+                    if let Some(pack) = s.shader_packs.get(i) {
+                        s.horizon.shader_pack = if s.horizon.shader_pack == pack.file {
+                            String::new()
+                        } else {
+                            pack.file.clone()
+                        };
+                        events.push(Event::ShaderPack);
+                    }
+                }
+                Action::ShaderPackSettings => {
+                    let picked = s
+                        .shader_packs
+                        .iter()
+                        .position(|p| p.file == s.horizon.shader_pack);
+                    match picked.map(|i| (i, s.shader_packs[i].kind)) {
+                        Some((_, crate::shader_pack_list::Kind::Classic)) => {
+                            s.shader_options = None;
+                            self.push(Page::ShaderOptions);
+                            events.push(Event::OpenShaderOptions);
+                        }
+                        Some((i, crate::shader_pack_list::Kind::Horizon)) => {
+                            self.push(Page::NativePackOptions(i, 0));
+                        }
+                        None => {}
+                    }
+                }
+                Action::OpenShaderFolder => events.push(Event::OpenShaderPackFolder),
+                Action::OpenClassic => self.push(Page::Video),
+                // The Iris-style Shader Packs page's Apply and Done.
+                Action::SetShaderPack(pick) => {
+                    let file = pick
+                        .and_then(|i| s.shader_packs.get(i))
+                        .map_or_else(String::new, |p| p.file.clone());
+                    if s.horizon.shader_pack != file {
+                        s.horizon.shader_pack = file;
+                        events.push(Event::ShaderPack);
+                    }
+                }
+                // The page handles these itself.
+                Action::IrisToggle
+                | Action::IrisPick(_)
+                | Action::IrisApply
+                | Action::IrisCancel
+                | Action::IrisDone => {}
+            }
+        }
+        events
     }
     /// The graphics screen level of `page`, if it is one.
     fn graphics_level(page: Page) -> Option<crate::graphics_ui::Level> {
@@ -2190,6 +2296,7 @@ impl OptionsUi {
             Page::Graphics => Some(crate::graphics_ui::Level::Simple),
             Page::GraphicsAdvanced => Some(crate::graphics_ui::Level::Advanced),
             Page::GraphicsHdr => Some(crate::graphics_ui::Level::Hdr),
+            Page::VideoPages => Some(crate::graphics_ui::Level::Video),
             _ => None,
         }
     }
@@ -2204,7 +2311,7 @@ impl OptionsUi {
     fn title(page: Page) -> &'static str {
         match page {
             Page::Main => "options.title",
-            Page::Video => "options.videoTitle",
+            Page::Video | Page::VideoPages => "options.videoTitle",
             Page::Sound => "options.sounds.title",
             Page::Skin => "options.skinCustomisation.title",
             Page::Online => "options.online.title",
@@ -2591,10 +2698,15 @@ impl OptionsUi {
                 ]));
                 rows
             }
-            // Bedrock's Settings › Touch, in its order.
-            Page::Touch => pairs(&[
+            // Bedrock's Settings › Touch, in its order, after the layout editor's button.
+            Page::Touch => std::iter::once(Row::Buttons(
+                button(0.0, 0.0, 310.0, tr("horizon.options.touch_layout"), Act::TouchLayout),
+                None,
+            ))
+            .chain(pairs(&[
                 Opt::TouchMode,
                 Opt::TouchScheme,
+                Opt::TouchCrosshair,
                 Opt::TouchFloatingStick,
                 Opt::TouchSwapJumpSneak,
                 Opt::TouchSensitivity,
@@ -2603,7 +2715,8 @@ impl OptionsUi {
                 Opt::TouchOpacity,
                 Opt::PadToggleSneak,
                 Opt::AutoJump,
-            ]),
+            ]))
+            .collect(),
             Page::Mouse => pairs(MOUSE_OPTIONS),
             Page::Chat => pairs(&[
                 Opt::ChatVisibility,
@@ -2764,7 +2877,7 @@ impl OptionsUi {
                 let entries = [
                     ("options.skinCustomisation", Some(Page::Skin)),
                     ("options.sounds", Some(Page::Sound)),
-                    ("options.video", Some(Page::Video)),
+                    ("options.video", Some(Page::VideoPages)),
                     ("options.controls", Some(Page::Controls)),
                     (
                         "options.language",
@@ -3749,7 +3862,6 @@ impl OptionsUi {
             return self.calibration_outcome(s, outcome);
         }
         if let Some(level) = Self::graphics_level(self.page()) {
-            use crate::graphics_ui::Action;
             // Waiting on a key: a mouse button binds, as on Key Binds.
             if self.selected_key.is_some() && !drag {
                 let button = if right {
@@ -3759,36 +3871,10 @@ impl OptionsUi {
                 };
                 return self.bind_mouse(s, button);
             }
-            let mut events = Vec::new();
-            for action in self
+            let actions = self
                 .graphics
-                .click(level, s, (x, y), size, framebuffer, drag, right)
-            {
-                match action {
-                    Action::ButtonClick => events.push(Event::ButtonClick),
-                    Action::Changed => events.push(Event::Changed),
-                    Action::SliderDrag => events.push(Event::SliderDrag),
-                    Action::OpenAdvanced => self.push(Page::GraphicsAdvanced),
-                    Action::OpenHdr => self.push(Page::GraphicsHdr),
-                    Action::BindKey(name) => self.selected_key = Some(name),
-                    Action::Calibrate => {
-                        self.calibration = Some(crate::hdr_calibration::Calibration::new(s));
-                        self.push(Page::HdrCalibration);
-                    }
-                    Action::OpenSimple => {
-                        if self.stack.len() >= 2
-                            && self.stack[self.stack.len() - 2] == Page::Graphics
-                        {
-                            events.extend(self.back(s));
-                        } else {
-                            self.stack.pop();
-                            self.push(Page::Graphics);
-                        }
-                    }
-                    Action::Done => events.extend(self.back(s)),
-                }
-            }
-            return events;
+                .click(level, s, (x, y), size, framebuffer, drag, right);
+            return self.graphics_events(s, actions);
         }
         if self.page() == Page::Packs {
             let mut events = Vec::new();
@@ -4071,6 +4157,7 @@ impl OptionsUi {
                             }
                         }
                         Act::Credits => events.push(Event::Credits),
+                        Act::TouchLayout => events.push(Event::TouchLayout),
                         Act::CopyAgentDetails => events.push(Event::CopyAgentDetails),
                         Act::None => {}
                     }
@@ -4193,41 +4280,15 @@ impl OptionsUi {
         self.size = size;
         self.framebuffer = framebuffer;
         if let Some(level) = Self::graphics_level(self.page()) {
-            use crate::graphics_ui::Action;
             let actions = self
                 .graphics
                 .wheel(level, s, cursor, size, framebuffer, amount);
-            let mut events = Vec::new();
-            for action in actions {
-                match action {
-                    Action::ButtonClick => events.push(Event::ButtonClick),
-                    Action::Changed => events.push(Event::Changed),
-                    Action::SliderDrag => events.push(Event::SliderDrag),
-                    Action::OpenAdvanced => self.push(Page::GraphicsAdvanced),
-                    Action::OpenHdr => self.push(Page::GraphicsHdr),
-                    Action::OpenSimple => {
-                        if self.stack.len() >= 2
-                            && self.stack[self.stack.len() - 2] == Page::Graphics
-                        {
-                            events.extend(self.back(s));
-                        } else {
-                            self.stack.pop();
-                            self.push(Page::Graphics);
-                        }
-                    }
-                    Action::BindKey(name) => self.selected_key = Some(name),
-                    Action::Calibrate => {
-                        self.calibration = Some(crate::hdr_calibration::Calibration::new(s));
-                        self.push(Page::HdrCalibration);
-                    }
-                    Action::Done => events.extend(self.back(s)),
-                }
-            }
-            return events;
+            return self.graphics_events(s, actions);
         }
         let plain = self.resource_error.is_none()
             && !(self.pack_screen.is_some() && self.stack.last() == Some(&Page::Packs));
-        if !plain {
+        // A finger dragging the list only scrolls it (never cycles what is under it).
+        if !plain || ui::touch_scroll() {
             self.scroll_at(s, size, cursor, amount);
             return Vec::new();
         }
@@ -4623,36 +4684,10 @@ impl OptionsUi {
         }
 
         if let Some(level) = Self::graphics_level(self.page()) {
-            use crate::graphics_ui::Action;
             let size = (self.size.0.max(480.0), self.size.1.max(240.0));
             let fb = [self.framebuffer[0].max(480), self.framebuffer[1].max(240)];
             let (actions, handled) = self.graphics.key_modifiers(level, s, key, shift, size, fb);
-            let mut events = Vec::new();
-            for action in actions {
-                match action {
-                    Action::ButtonClick => events.push(Event::ButtonClick),
-                    Action::Changed => events.push(Event::Changed),
-                    Action::SliderDrag => events.push(Event::SliderDrag),
-                    Action::OpenAdvanced => self.push(Page::GraphicsAdvanced),
-                    Action::OpenHdr => self.push(Page::GraphicsHdr),
-                    Action::OpenSimple => {
-                        if self.stack.len() >= 2
-                            && self.stack[self.stack.len() - 2] == Page::Graphics
-                        {
-                            events.extend(self.back(s));
-                        } else {
-                            self.stack.pop();
-                            self.push(Page::Graphics);
-                        }
-                    }
-                    Action::BindKey(name) => self.selected_key = Some(name),
-                    Action::Calibrate => {
-                        self.calibration = Some(crate::hdr_calibration::Calibration::new(s));
-                        self.push(Page::HdrCalibration);
-                    }
-                    Action::Done => events.extend(self.back(s)),
-                }
-            }
+            let mut events = self.graphics_events(s, actions);
             if key == K::Escape {
                 events.extend(self.back(s));
                 return events;
@@ -4994,6 +5029,7 @@ impl OptionsUi {
                             }
                         }
                         Act::Credits => events.push(Event::Credits),
+                        Act::TouchLayout => events.push(Event::TouchLayout),
                         Act::CopyAgentDetails => events.push(Event::CopyAgentDetails),
                         Act::None => {}
                     }

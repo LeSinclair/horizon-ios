@@ -17,7 +17,12 @@ pub enum Level {
     Advanced,
     /// HDR output's own settings, opened from Advanced while HDR is on.
     Hdr,
+    /// Video Settings laid out as Sodium's (`video`): pages on the left, flat option rows.
+    Video,
 }
+
+mod video;
+pub use video::Tab;
 
 /// Horizon's own settings (`graphics::Graphics`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,6 +143,8 @@ pub fn rows(level: Level) -> Vec<Row> {
     );
     let mut rows = match level {
         Level::Simple => vec![preset, render, lod, far, fov, fps, vsync, gui],
+        // Its own rows, page by page (`video::rows`).
+        Level::Video => Vec::new(),
         Level::Hdr => vec![
             Row::Header("HDR"),
             h(
@@ -857,6 +864,7 @@ impl Item {
                     | Opt::Vignette
                     | Opt::Autosave
                     | Opt::AttackIndicator
+                    | Opt::TouchCrosshair
             )
         );
         if !presetless {
@@ -912,6 +920,24 @@ pub enum Action {
     /// Start HDR calibration.
     Calibrate,
     Done,
+    /// Video Settings: show one of its pages.
+    Tab(Tab),
+    /// Video Settings' Shader Packs page: pick the pack (or none, when it is the picked one).
+    PickShaderPack(usize),
+    /// Open the picked shader pack's own settings.
+    ShaderPackSettings,
+    OpenShaderFolder,
+    /// Vanilla's Video Settings screen, every option of it.
+    OpenClassic,
+    /// The Shader Packs page (laid out as Iris's): the Shaders: Enabled row, a pack picked in
+    /// the list, Apply, Cancel and Done. Picks wait for Apply or Done, as in Iris.
+    IrisToggle,
+    IrisPick(usize),
+    IrisApply,
+    IrisCancel,
+    IrisDone,
+    /// Use pack `.0` (an index in `Settings::shader_packs`), or none.
+    SetShaderPack(Option<usize>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -937,6 +963,11 @@ pub struct GraphicsUi {
     pub can_change_value: bool,
     /// The key binding the options screen is waiting on (`Action::BindKey`).
     pub binding: Option<&'static str>,
+    /// Video Settings' page.
+    pub tab: Tab,
+    /// The Shader Packs page's picks not applied yet, and the page it was opened from.
+    pub(crate) iris: Option<video::IrisPick>,
+    pub(crate) before_shaders: Tab,
 }
 
 impl GraphicsUi {
@@ -952,6 +983,55 @@ impl GraphicsUi {
     }
     fn bounds(h: f32) -> (f32, f32) {
         (STYLE.band, h - STYLE.band)
+    }
+    /// The list's top and bottom on `level`'s screen.
+    fn bounds_of(&self, level: Level, h: f32) -> (f32, f32) {
+        if level == Level::Video && self.tab == Tab::Shaders {
+            video::iris_bounds(h)
+        } else if level == Level::Video {
+            video::bounds(h)
+        } else {
+            Self::bounds(h)
+        }
+    }
+    fn scrollbar_x_of(&self, level: Level, w: f32) -> f32 {
+        if level == Level::Video && self.tab == Tab::Shaders {
+            video::iris_geom(w).bar_x
+        } else if level == Level::Video {
+            video::geom(w, 0.0).bar_x
+        } else {
+            Self::scrollbar_x(w)
+        }
+    }
+    /// The list's height on `level`'s screen (Video Settings: its page's).
+    fn content_of(&self, level: Level, s: &Settings) -> f32 {
+        if level == Level::Video && self.tab == Tab::Shaders {
+            video::iris_content(s)
+        } else if level == Level::Video {
+            video::content(&video::rows(self.tab, s))
+        } else {
+            Self::content_height(level, s)
+        }
+    }
+    /// Where a click sets a slider's value: the slider's own track on Video Settings' rows,
+    /// the whole control elsewhere (`ui::slider_value`'s `x` and `w`).
+    fn track(level: Level, wd: &Widget) -> (f32, f32) {
+        if level == Level::Video {
+            video::track(wd.x, wd.w)
+        } else {
+            (wd.x, wd.w)
+        }
+    }
+    /// Show a page of Video Settings, from its top.
+    pub fn select_tab(&mut self, tab: Tab) {
+        if tab == Tab::Shaders && self.tab != Tab::Shaders {
+            self.before_shaders = self.tab;
+        }
+        // The Shader Packs page starts from what is applied each time it opens.
+        self.iris = None;
+        self.tab = tab;
+        self.scroll = ui::Scroll::default();
+        self.dragging = None;
     }
     fn content_height(level: Level, s: &Settings) -> f32 {
         extra_rows(level, s).iter().fold(4.0, |height, row| {
@@ -970,6 +1050,10 @@ impl GraphicsUi {
         w: f32,
         h: f32,
     ) -> (Vec<Widget>, Vec<(f32, &'static str)>, f32) {
+        if level == Level::Video {
+            let (widgets, _, content) = self.video_layout(s, w, h);
+            return (widgets, Vec::new(), content);
+        }
         let content = Self::content_height(level, s);
         self.clamp_scroll(h, content);
         let (top, _) = Self::bounds(h);
@@ -1000,6 +1084,7 @@ impl GraphicsUi {
         let other = match level {
             Level::Simple => Action::OpenAdvanced,
             Level::Advanced => Action::OpenSimple,
+            Level::Video => return (widgets, headers, content),
             // One Done, back to Advanced.
             Level::Hdr => {
                 widgets.push(Widget {
@@ -1029,7 +1114,10 @@ impl GraphicsUi {
         (widgets, headers, content)
     }
     fn clamp_scroll(&mut self, h: f32, content: f32) {
-        let (top, bottom) = Self::bounds(h);
+        self.clamp_scroll_of(Level::Simple, h, content);
+    }
+    fn clamp_scroll_of(&mut self, level: Level, h: f32, content: f32) {
+        let (top, bottom) = self.bounds_of(level, h);
         self.scroll.clamp(top, bottom, content);
     }
     pub fn draw(
@@ -1041,6 +1129,10 @@ impl GraphicsUi {
         cursor: (f32, f32),
         in_world: bool,
     ) {
+        if level == Level::Video {
+            self.draw_video(s, batch, atlas, cursor, in_world);
+            return;
+        }
         let (w, h) = (batch.width, batch.height);
         let (widgets, headers, content) = self.layout(level, s, w, h);
         let (top, bottom) = Self::bounds(h);
@@ -1147,6 +1239,7 @@ impl GraphicsUi {
             Level::Simple => "Graphics",
             Level::Advanced => "Graphics: Advanced",
             Level::Hdr => "Graphics: HDR",
+            Level::Video => "Video Settings",
         };
         STYLE.title(batch, atlas, &Text::literal(lang::get(title)));
         if let Some(lines) = tooltip {
@@ -1165,7 +1258,7 @@ impl GraphicsUi {
         right: bool,
     ) -> Vec<Action> {
         let (widgets, _, content) = self.layout(level, s, w, h);
-        let (top, bottom) = Self::bounds(h);
+        let (top, bottom) = self.bounds_of(level, h);
         if drag {
             // AbstractScrollArea.mouseDragged: the held scrollbar follows the pointer.
             if self.scroll.held() {
@@ -1177,7 +1270,8 @@ impl GraphicsUi {
                     .iter()
                     .find(|wd| matches!(wd.target, Target::Item(i) if i == item))
             {
-                item.set_slider(s, ui::slider_value(wd.x, wd.w, x));
+                let (tx, tw) = Self::track(level, wd);
+                item.set_slider(s, ui::slider_value(tx, tw, x));
                 return vec![Action::SliderDrag];
             }
             return Vec::new();
@@ -1188,7 +1282,7 @@ impl GraphicsUi {
         // AbstractScrollArea.updateScrolling: a press on the scrollbar holds it, silently.
         if self
             .scroll
-            .press((x, y), Self::scrollbar_x(w), top, bottom, content)
+            .press((x, y), self.scrollbar_x_of(level, w), top, bottom, content)
         {
             return Vec::new();
         }
@@ -1203,7 +1297,7 @@ impl GraphicsUi {
             return match wd.target {
                 Target::Button(action) => {
                     self.can_change_value = false;
-                    vec![Action::ButtonClick, action]
+                    self.iris_action(s, action)
                 }
                 // A disabled control does nothing: no sound, no preset change.
                 Target::Item(item) if item.blocked(s).is_some() => Vec::new(),
@@ -1226,10 +1320,15 @@ impl GraphicsUi {
                     ]
                 }
                 Target::Item(item) => {
-                    if item.slider(s).is_some() {
+                    let (tx, tw) = Self::track(level, &wd);
+                    if item.slider(s).is_some() && (x < tx || x >= tx + tw) {
+                        // Video Settings' rows: only the slider itself takes the value.
+                        self.can_change_value = true;
+                        Vec::new()
+                    } else if item.slider(s).is_some() {
                         self.can_change_value = true;
                         self.dragging = Some(item);
-                        item.set_slider(s, ui::slider_value(wd.x, wd.w, x));
+                        item.set_slider(s, ui::slider_value(tx, tw, x));
                         vec![Action::SliderDrag]
                     } else {
                         self.can_change_value = false;
@@ -1247,8 +1346,8 @@ impl GraphicsUi {
         self.dragging.take().is_some()
     }
     pub fn scroll(&mut self, level: Level, s: &Settings, h: f32, amount: f32) {
-        let content = Self::content_height(level, s);
-        let (top, bottom) = Self::bounds(h);
+        let content = self.content_of(level, s);
+        let (top, bottom) = self.bounds_of(level, h);
         self.scroll.clamp(top, bottom, content);
         self.scroll.wheel(amount, 18.0, top, bottom, content);
     }
@@ -1268,6 +1367,11 @@ impl GraphicsUi {
         framebuffer: [i32; 2],
         amount: f32,
     ) -> Vec<Action> {
+        // A finger dragging the list only scrolls it.
+        if ui::touch_scroll() {
+            self.scroll(level, s, h, amount);
+            return Vec::new();
+        }
         // Horizon improvement: focused slider/cycle intercepts wheel first.
         if amount != 0.0
             && self.can_change_value
@@ -1284,7 +1388,7 @@ impl GraphicsUi {
             }
         }
         let (widgets, _, _) = self.layout(level, s, w, h);
-        let (top, bottom) = Self::bounds(h);
+        let (top, bottom) = self.bounds_of(level, h);
         let hovered = widgets.iter().find(|wd| {
             ui::hovered(cursor, wd.x, wd.y, wd.w, 20.0)
                 && (!wd.list
@@ -1322,7 +1426,7 @@ impl GraphicsUi {
     ) -> (Vec<Action>, bool) {
         use winit::keyboard::KeyCode as K;
         let (widgets, _, content) = self.layout(level, s, w, h);
-        let (top, bottom) = Self::bounds(h);
+        let (top, bottom) = self.bounds_of(level, h);
         let focusables: Vec<(Target, [f32; 4], bool)> = widgets
             .iter()
             .filter_map(|wd| match wd.target {
@@ -1369,7 +1473,7 @@ impl GraphicsUi {
                 } else if wy + wh > bottom - 4.0 {
                     self.scroll.amount += wy + wh - (bottom - 4.0);
                 }
-                self.clamp_scroll(h, content);
+                self.clamp_scroll_of(level, h, content);
             }
             return (Vec::new(), true);
         }
@@ -1408,7 +1512,7 @@ impl GraphicsUi {
                         } else if wy + wh > bottom - 4.0 {
                             self.scroll.amount += wy + wh - (bottom - 4.0);
                         }
-                        self.clamp_scroll(h, content);
+                        self.clamp_scroll_of(level, h, content);
                     }
                     return (Vec::new(), true);
                 }
@@ -1439,7 +1543,7 @@ impl GraphicsUi {
                         } else if wy + wh > bottom - 4.0 {
                             self.scroll.amount += wy + wh - (bottom - 4.0);
                         }
-                        self.clamp_scroll(h, content);
+                        self.clamp_scroll_of(level, h, content);
                     }
                     return (Vec::new(), true);
                 }
@@ -1454,7 +1558,7 @@ impl GraphicsUi {
                     } else if wy + wh > bottom - 4.0 {
                         self.scroll.amount += wy + wh - (bottom - 4.0);
                     }
-                    self.clamp_scroll(h, content);
+                    self.clamp_scroll_of(level, h, content);
                 }
                 return (Vec::new(), true);
             }
@@ -1478,7 +1582,7 @@ impl GraphicsUi {
                     }
                 }
                 Target::Button(action) => {
-                    return (vec![Action::ButtonClick, action], true);
+                    return (self.iris_action(s, action), true);
                 }
             }
         }

@@ -1,0 +1,12 @@
+diff -ruN a/item.rs b/item.rs
+--- a/item.rs	2026-11-02 04:22:54.561155222 +0000
++++ b/item.rs	2026-11-02 04:23:07.581891641 +0000
+@@ -47,7 +47,7 @@
+ pub fn new_stack() -> ItemStack {
+     let mut s = ItemStack::new(bc::ITEM, 1);
+     let d = s.data_mut();
+-    d.custom_name = Some(bc::ITEM_NAME.to_owned());
++    d.custom_name = Some(horizon_world::nbt::Tag::String(bc::ITEM_NAME.into()));
+     d.set_other(bc::ITEM_NAME_COMPONENT, Some(tag(&bc::item_name())));
+     d.set_other(bc::CUSTOM_DATA, Some(tag(&bc::custom_data())));
+     d.set_other(bc::LORE, Some(tag(&bc::lore(&Pointing::Idle))));

@@ -101,7 +101,7 @@ pub fn put_helpers_behind() {
 /// meshing, a connection's packet writer): work no tick or frame waits for.
 /// Once `put_helpers_behind` was called, on Linux and Android, where the server and
 /// render threads can't be raised (`favour_current`), the helper lowers
-/// itself instead, which an unprivileged thread may: 10 nice levels below
+/// itself instead, which an unprivileged thread may (on iOS: utility QoS): 10 nice levels below
 /// the process, or, where nice runs out (a game started under nice 10 or
 /// more), the idle class, which runs the thread only when no ordinary thread
 /// wants its core. A tick or a frame then gets a core when it starts instead
@@ -126,7 +126,16 @@ fn behind() -> bool {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+/// iPhone and iPad: utility quality of service. Their two performance cores are the frame's
+/// and the touches' (the main thread); chunk building at default QoS took them while a world
+/// loaded, and touches waited behind slow frames.
+#[cfg(target_os = "ios")]
+fn behind() -> bool {
+    // SAFETY: sets the calling thread's own QoS class; no pointers.
+    unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0) == 0 }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "ios")))]
 fn behind() -> bool {
     false
 }

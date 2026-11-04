@@ -1233,6 +1233,33 @@ impl HudBatch {
         r.v1 = cv;
         self.rect_uv(x, y, w, h, r, color);
     }
+    /// A rectangle whose colour runs from `left` to `right` (`fill_gradient` across).
+    pub fn fill_across(
+        &mut self,
+        atlas: &HudAtlas,
+        (x, y, w, h): (f32, f32, f32, f32),
+        left: u32,
+        right: u32,
+    ) {
+        let p = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+        self.fill_shaded(atlas, p, [left, right, right, left]);
+    }
+    /// Any four-cornered shape with a colour at each corner (in order round it), blended
+    /// between them.
+    pub fn fill_shaded(&mut self, atlas: &HudAtlas, p: [[f32; 2]; 4], c: [u32; 4]) {
+        let r = atlas.white;
+        let uv = [(r.u0 + r.u1) / 2.0, (r.v0 + r.v1) / 2.0];
+        for i in [0, 1, 2, 0, 2, 3] {
+            self.vertices.push(HudVertex {
+                pos: p[i],
+                uv,
+                color: c[i],
+                depth: 0.0,
+                glint_uv: [0.0, 0.0],
+                text: 0,
+            });
+        }
+    }
     /// Any four-cornered shape in one colour, corners in order round it.
     pub fn fill_quad(&mut self, atlas: &HudAtlas, corners: [[f32; 2]; 4], color: u32) {
         let w = atlas.white;

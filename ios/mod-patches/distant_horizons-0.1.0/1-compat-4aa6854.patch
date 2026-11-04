@@ -1,0 +1,18 @@
+diff -ruN a/bridge.rs b/bridge.rs
+--- a/bridge.rs	2026-11-02 04:22:54.570956209 +0000
++++ b/bridge.rs	2026-11-02 04:23:11.954284170 +0000
+@@ -646,10 +646,11 @@
+     if !game.native_on(dh::ID) {
+         return;
+     }
++    // Horizon 4aa6854 keeps the chat tree on the connection (Remote::chat_tree).
+     let Some(remote) = &mut game.remote else { return };
+-    let Some(tree) = remote.commands.as_ref().and_then(with_commands) else { return };
+-    remote.commands = Some(tree);
+-    game.merge_remote_tree();
++    if let Some(tree) = with_commands(&remote.chat_tree) {
++        remote.chat_tree = tree;
++    }
+ }
+ 
+ /// `tree` with `/dh` and its words (`distant_horizons::COMMANDS`), for the

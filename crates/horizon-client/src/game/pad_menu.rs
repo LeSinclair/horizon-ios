@@ -120,6 +120,10 @@ impl Game<'_> {
             || self.screen != Screen::Playing
             || self.sign_edit.is_some()
             || self.book.is_some()
+            // Screens over the world that keep the pointer (`capture`): a server's dialog and
+            // its resource pack prompt. Touches there are taps on their buttons, not play.
+            || self.dialog_open()
+            || self.server_packs.prompt.is_some()
     }
 
     pub(super) fn gui_scale(&self) -> Option<HudBatch> {

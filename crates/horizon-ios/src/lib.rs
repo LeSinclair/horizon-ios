@@ -57,16 +57,301 @@ pub fn read_pad() -> Option<(PadReading, String)> {
     imp::read_pad()
 }
 
+/// Open a link in the system browser (Safari). Call it on the main thread. Off iOS: false.
+pub fn open_url(url: &str) -> bool {
+    imp::open_url(url)
+}
+
+/// Put text on the system clipboard (UIPasteboard), to paste elsewhere. Off iOS: false.
+pub fn copy_text(text: &str) -> bool {
+    imp::copy_text(text)
+}
+
+/// Let the game's sound play alongside other apps' audio (a Discord or FaceTime call, music)
+/// instead of cutting it off: AVAudioSession's Ambient category. Without it the app gets iOS's
+/// default SoloAmbient, which interrupts other apps as soon as the game's audio starts. Like
+/// most games, Ambient goes quiet with the silent switch. Call it before any audio starts.
+/// Off iOS: false.
+pub fn mix_audio_with_others() -> bool {
+    imp::mix_audio_with_others()
+}
+
+/// Once the game's window exists (on the main thread): the display runs at its highest refresh
+/// rate (120 Hz with ProMotion) instead of 60, and the on-screen keyboard types exactly what is
+/// pressed (no autocorrection, capitals or smart quotes: server addresses, commands and seeds).
+/// Off iOS: nothing.
+pub fn window_ready() {
+    imp::request_high_frame_rate();
+    imp::plain_keyboard();
+}
+
+/// The system resolver's reply to an SRV question for `name` (a Minecraft server's
+/// `_minecraft._tcp` redirect), as the DNS message it received. An app on an iPhone can't read
+/// the name servers from `/etc/resolv.conf`, so the protocol asks through this. Off iOS: None.
+pub fn dns_query_srv(name: &str) -> Option<Vec<u8>> {
+    imp::dns_query_srv(name)
+}
+
 #[cfg(not(target_os = "ios"))]
 mod imp {
+    pub fn request_high_frame_rate() {}
+    pub fn plain_keyboard() {}
+    pub fn dns_query_srv(_name: &str) -> Option<Vec<u8>> {
+        None
+    }
+    pub fn mix_audio_with_others() -> bool {
+        false
+    }
     pub fn read_pad() -> Option<(super::PadReading, String)> {
         None
+    }
+    pub fn open_url(_url: &str) -> bool {
+        false
+    }
+    pub fn copy_text(_text: &str) -> bool {
+        false
     }
 }
 
 #[cfg(target_os = "ios")]
 mod imp {
     use super::{PadKind, PadReading};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    // CADisplayLink; wgpu links QuartzCore too.
+    #[link(name = "QuartzCore", kind = "framework")]
+    unsafe extern "C" {}
+
+    #[link(name = "resolv")]
+    unsafe extern "C" {
+        /// `res_query` (resolv.h renames it): one question to the system's name servers, the
+        /// reply's length or -1.
+        fn res_9_query(
+            dname: *const std::ffi::c_char,
+            class: std::ffi::c_int,
+            kind: std::ffi::c_int,
+            answer: *mut u8,
+            anslen: std::ffi::c_int,
+        ) -> std::ffi::c_int;
+    }
+
+    /// `res_query` keeps its state in one global: one question at a time (pings run in threads).
+    static RESOLVER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    pub fn dns_query_srv(name: &str) -> Option<Vec<u8>> {
+        let name = std::ffi::CString::new(name).ok()?;
+        let mut answer = vec![0u8; 4096];
+        let _one = RESOLVER.lock().unwrap_or_else(|e| e.into_inner());
+        // Safety: a NUL-terminated name and a buffer of the length given; class IN (1), type
+        // SRV (33).
+        let len = unsafe {
+            res_9_query(name.as_ptr(), 1, 33, answer.as_mut_ptr(), answer.len() as _)
+        };
+        if len <= 0 {
+            return None;
+        }
+        answer.truncate((len as usize).min(answer.len()));
+        Some(answer)
+    }
+
+    /// `CAFrameRateRange`.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct FrameRateRange {
+        minimum: f32,
+        maximum: f32,
+        preferred: f32,
+    }
+    // Safety: three floats, as QuartzCore declares the struct.
+    unsafe impl objc2::Encode for FrameRateRange {
+        const ENCODING: objc2::Encoding = objc2::Encoding::Struct(
+            "CAFrameRateRange",
+            &[
+                <f32 as objc2::Encode>::ENCODING,
+                <f32 as objc2::Encode>::ENCODING,
+                <f32 as objc2::Encode>::ENCODING,
+            ],
+        );
+    }
+
+    /// A display link asking for 120 frames a second, kept for the app's life. iOS runs a
+    /// ProMotion display at 60 Hz for an app unless something asks for more (Info.plist's
+    /// CADisableMinimumFrameDurationOnPhone allows it); the game's Metal frames, drawn from its own
+    /// loop, then come as fast as the display.
+    pub fn request_high_frame_rate() {
+        use objc2::rc::Retained;
+        use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, NSObject, Sel};
+        use objc2::{ClassType, class, msg_send, sel};
+        use objc2_foundation::NSString;
+        static DONE: AtomicBool = AtomicBool::new(false);
+        if DONE.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        extern "C-unwind" fn tick(_this: &AnyObject, _cmd: Sel, _link: *mut AnyObject) {}
+        let class = match AnyClass::get(c"HorizonFrameRateTarget") {
+            Some(class) => class,
+            None => {
+                let Some(mut builder) = ClassBuilder::new(c"HorizonFrameRateTarget", NSObject::class())
+                else {
+                    return;
+                };
+                // Safety: the method's signature matches the selector (`tick:` takes the link).
+                unsafe {
+                    builder.add_method(
+                        sel!(tick:),
+                        tick as extern "C-unwind" fn(_, _, _),
+                    );
+                }
+                builder.register()
+            }
+        };
+        // Safety: QuartzCore's and Foundation's documented methods; the target and the link live
+        // as long as the app (the run loop keeps the link, the link its target).
+        unsafe {
+            let target: Option<Retained<AnyObject>> = msg_send![class, new];
+            let Some(target) = target else {
+                return;
+            };
+            let link: *mut AnyObject = msg_send![
+                class!(CADisplayLink),
+                displayLinkWithTarget: &*target,
+                selector: sel!(tick:)
+            ];
+            if link.is_null() {
+                return;
+            }
+            let ranged: Bool =
+                msg_send![link, respondsToSelector: sel!(setPreferredFrameRateRange:)];
+            if ranged.as_bool() {
+                let range = FrameRateRange {
+                    minimum: 60.0,
+                    maximum: 120.0,
+                    preferred: 120.0,
+                };
+                let _: () = msg_send![link, setPreferredFrameRateRange: range];
+            } else {
+                let _: () = msg_send![link, setPreferredFramesPerSecond: 120isize];
+            }
+            let run_loop: *mut AnyObject = msg_send![class!(NSRunLoop), mainRunLoop];
+            let mode = NSString::from_str("kCFRunLoopCommonModes");
+            let _: () = msg_send![link, addToRunLoop: run_loop, forMode: &*mode];
+            std::mem::forget(target);
+        }
+    }
+
+    /// The text-input traits of winit's view (`WinitUIView`, which declares none), so the
+    /// keyboard doesn't change what is typed: no autocorrection, spell checking, capitals, smart
+    /// quotes, dashes or spaces.
+    pub fn plain_keyboard() {
+        use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+        static DONE: AtomicBool = AtomicBool::new(false);
+        let Some(class) = AnyClass::get(c"WinitUIView") else {
+            return;
+        };
+        if DONE.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        // UITextAutocorrectionTypeNo, UITextSpellCheckingTypeNo, UITextSmartQuotesTypeNo, ... = 1.
+        extern "C-unwind" fn no(_this: &AnyObject, _cmd: Sel) -> isize {
+            1
+        }
+        // UITextAutocapitalizationTypeNone = 0.
+        extern "C-unwind" fn none(_this: &AnyObject, _cmd: Sel) -> isize {
+            0
+        }
+        let class = class as *const AnyClass as *mut AnyClass;
+        let methods: [(&std::ffi::CStr, extern "C-unwind" fn(&AnyObject, Sel) -> isize); 6] = [
+            (c"autocorrectionType", no),
+            (c"spellCheckingType", no),
+            (c"smartQuotesType", no),
+            (c"smartDashesType", no),
+            (c"smartInsertDeleteType", no),
+            (c"autocapitalizationType", none),
+        ];
+        for (name, imp) in methods {
+            // Safety: NSInteger getters with no arguments ("q@:"), as UITextInputTraits declares
+            // these properties; adding them to winit's view class before its keyboard shows.
+            unsafe {
+                let imp: Imp = std::mem::transmute::<
+                    extern "C-unwind" fn(&AnyObject, Sel) -> isize,
+                    Imp,
+                >(imp);
+                objc2::ffi::class_replaceMethod(class, Sel::register(name), imp, c"q@:".as_ptr());
+            }
+        }
+    }
+
+    // AVAudioSession lives in AVFAudio, which nothing else links.
+    #[link(name = "AVFAudio", kind = "framework")]
+    unsafe extern "C" {}
+
+    /// `[[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryAmbient error:nil]`,
+    /// then `setActive:YES`.
+    pub fn mix_audio_with_others() -> bool {
+        use objc2::msg_send;
+        use objc2::runtime::{AnyClass, AnyObject, Bool};
+        use objc2_foundation::NSString;
+        let Some(class) = AnyClass::get(c"AVAudioSession") else {
+            return false;
+        };
+        // Safety: AVFAudio's documented class method and instance methods; the category string
+        // is the value of the AVAudioSessionCategoryAmbient constant; errors aren't asked for.
+        unsafe {
+            let session: *mut AnyObject = msg_send![class, sharedInstance];
+            if session.is_null() {
+                return false;
+            }
+            let category = NSString::from_str("AVAudioSessionCategoryAmbient");
+            let no_error: *mut *mut AnyObject = std::ptr::null_mut();
+            let set: Bool = msg_send![session, setCategory: &*category, error: no_error];
+            let _: Bool = msg_send![session, setActive: Bool::YES, error: no_error];
+            set.as_bool()
+        }
+    }
+
+    /// `[UIPasteboard generalPasteboard].string = text`.
+    pub fn copy_text(text: &str) -> bool {
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        use objc2_foundation::NSString;
+        // Safety: UIKit's documented class method and property setter, with a valid NSString.
+        unsafe {
+            let board: *mut AnyObject = msg_send![class!(UIPasteboard), generalPasteboard];
+            if board.is_null() {
+                return false;
+            }
+            let string = NSString::from_str(text);
+            let _: () = msg_send![board, setString: &*string];
+        }
+        true
+    }
+
+    /// `[[UIApplication sharedApplication] openURL:options:completionHandler:]`.
+    pub fn open_url(url: &str) -> bool {
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        use objc2_foundation::{NSDictionary, NSString, NSURL};
+        // Safety: UIKit's documented class method and instance method, on the main thread (the
+        // caller's promise), with a valid NSURL, an empty options dictionary and no handler.
+        unsafe {
+            let Some(link) = NSURL::URLWithString(&NSString::from_str(url)) else {
+                return false;
+            };
+            let app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
+            if app.is_null() {
+                return false;
+            }
+            let options = NSDictionary::<NSString, AnyObject>::new();
+            let none: *const AnyObject = std::ptr::null();
+            let _: () = msg_send![
+                app,
+                openURL: &*link,
+                options: &*options,
+                completionHandler: none
+            ];
+        }
+        true
+    }
     use objc2_game_controller::{
         GCController, GCControllerButtonInput, GCControllerDirectionPad, GCDevice,
     };

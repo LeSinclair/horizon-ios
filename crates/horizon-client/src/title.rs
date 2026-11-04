@@ -1579,14 +1579,20 @@ impl Title {
                         self.allows_multiplayer,
                         4,
                     ),
-                    b(
-                        cx - 100.0,
-                        y + 48.0,
-                        200.0,
-                        &lang::get_or("menu.online", "Minecraft Realms"),
-                        false,
-                        0,
-                    ),
+                    // iPhone and iPad have no launcher to sign in: the Microsoft account's
+                    // button takes Realms' place (which Horizon doesn't offer).
+                    if cfg!(target_os = "ios") {
+                        b(cx - 100.0, y + 48.0, 200.0, &sign_in_label(), true, 140)
+                    } else {
+                        b(
+                            cx - 100.0,
+                            y + 48.0,
+                            200.0,
+                            &lang::get_or("menu.online", "Minecraft Realms"),
+                            false,
+                            0,
+                        )
+                    },
                     b(
                         cx - 100.0,
                         y + 96.0,
@@ -3172,6 +3178,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 Action::None
             }
             (Mode::Main, Some(2)) => Action::Quit,
+            (Mode::Main, Some(140)) => sign_in_click(),
             (Mode::BanNotice(_), Some(id @ 120..=122)) => {
                 // BanNoticeScreens' callback: Open in Browser opens the link, Copy copies it
                 // and answers no; all of them run `next`.
@@ -4531,5 +4538,45 @@ mod classic_tests {
                     .any(|v| v.color == rgba(255, 255, 0, 255))
             );
         }
+    }
+}
+
+/// The title screen's account button on iPhone and iPad (`msa`): what it says now.
+fn sign_in_label() -> String {
+    use crate::msa::State;
+    match crate::msa::state() {
+        State::Idle => match crate::auth::current() {
+            Some(session) => format!("Signed in: {} (tap to sign out)", session.name),
+            None => "Sign In with Microsoft".into(),
+        },
+        State::Starting => "Getting a sign-in code...".into(),
+        State::Code(code) => format!("Code {}: tap, then paste it", code.user_code),
+        State::Finishing => "Signing in...".into(),
+        State::Done(name) => format!("Signed in as {name}: reopen Horizon"),
+        State::SignedOut => "Signed out: reopen Horizon".into(),
+        State::Failed(why) => format!("Failed: {why}"),
+    }
+}
+
+/// A tap on that button: start the sign-in, open the code's page (with the code on the
+/// clipboard), or sign out.
+fn sign_in_click() -> Action {
+    use crate::msa::State;
+    match crate::msa::state() {
+        State::Idle if crate::auth::current().is_some() => {
+            crate::msa::sign_out();
+            Action::None
+        }
+        State::Idle | State::Failed(_) | State::SignedOut => {
+            crate::msa::start_sign_in();
+            Action::None
+        }
+        State::Code(code) => {
+            // The code goes on the clipboard, to paste on the page that opens.
+            #[cfg(target_os = "ios")]
+            horizon_ios::copy_text(&code.user_code);
+            Action::OpenUri(code.link())
+        }
+        State::Starting | State::Finishing | State::Done(_) => Action::None,
     }
 }

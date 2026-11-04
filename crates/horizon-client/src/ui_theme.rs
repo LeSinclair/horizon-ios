@@ -24,7 +24,7 @@ pub fn preference(dir: &Path, key: &str) -> Option<String> {
     })
 }
 /// Set (or with None remove) one preference, keeping the others.
-pub(crate) fn set_preference(dir: &Path, key: &str, value: Option<&str>) {
+pub fn set_preference(dir: &Path, key: &str, value: Option<&str>) {
     let text = std::fs::read_to_string(dir.join("horizon.txt")).unwrap_or_default();
     let mut lines: Vec<String> = text
         .lines()
@@ -318,6 +318,18 @@ impl<'a> Ui<'a> {
             scale,
             batch,
         }
+    }
+    /// Clip what was drawn since vertex `start` to a rectangle in dp.
+    pub(crate) fn clip_since(&mut self, start: usize, x: f32, y: f32, w: f32, h: f32) {
+        let k = self.density / self.scale;
+        self.batch
+            .clip_since(start, x * k, y * k, (x + w) * k, (y + h) * k);
+    }
+    /// A rectangle whose colour runs from `top` to `bottom`, in dp.
+    pub(crate) fn gradient(&mut self, x: f32, y: f32, w: f32, h: f32, top: u32, bottom: u32) {
+        let k = self.density / self.scale;
+        self.batch
+            .fill_gradient(self.atlas, (x * k, y * k, w * k, h * k), top, bottom);
     }
     /// Move rasterized glyphs into the batch's atlas uploads (real frames only).
     pub fn finish(self) {

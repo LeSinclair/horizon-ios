@@ -4,7 +4,9 @@
 pub mod assets;
 pub mod atlas_sources;
 pub mod audio;
+pub mod ui_sounds;
 pub mod auth;
+pub mod msa;
 pub mod ban_notice;
 pub mod bidi;
 pub mod biome;

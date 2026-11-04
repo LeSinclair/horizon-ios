@@ -140,6 +140,16 @@ fn encode_query(id: u16, name: &str) -> Option<Vec<u8>> {
     Some(msg)
 }
 
+/// The first SRV record of a reply the system's resolver received (`set_system_srv_query`),
+/// whatever its id.
+pub(super) fn answer_of(msg: &[u8]) -> Option<(String, u16)> {
+    let id = u16::from_be_bytes([*msg.first()?, *msg.get(1)?]);
+    match parse_reply(id, msg) {
+        Reply::Answer(srv) => srv,
+        _ => None,
+    }
+}
+
 fn parse_reply(id: u16, msg: &[u8]) -> Reply {
     parse_answer(id, msg).unwrap_or(Reply::Unusable)
 }
@@ -259,6 +269,15 @@ mod tests {
         assert_eq!(query, expected);
         assert!(encode_query(1, "a..b.").is_none());
         assert!(encode_query(1, &format!("{}.org.", "a".repeat(64))).is_none());
+    }
+
+    #[test]
+    fn a_system_resolvers_reply_gives_its_first_record_whatever_its_id() {
+        let query = encode_query(0x4242, "_minecraft._tcp.hypixel.net.").unwrap();
+        let msg = reply(&query, 0, &[(25565, "mc.hypixel.net")]);
+        assert_eq!(answer_of(&msg), Some(("mc.hypixel.net.".into(), 25565)));
+        assert_eq!(answer_of(&reply(&query, 3, &[])), None);
+        assert_eq!(answer_of(&[]), None);
     }
 
     #[test]

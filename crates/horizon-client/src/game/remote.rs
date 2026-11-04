@@ -1047,8 +1047,44 @@ impl Game<'_> {
         Ok(())
     }
 
+    /// Once a loop iteration: a leave waiting for the closing animation goes ahead once the
+    /// screen is covered.
+    pub(super) fn finish_leaving(&mut self) {
+        if !self.leave_pending || !horizon_client::loading_screen::leave_closed() {
+            return;
+        }
+        self.leaving_now = true;
+        let result = self.leave_server(None);
+        self.leaving_now = false;
+        if let Err(e) = result {
+            log::warn!("Horizon: leaving the server: {e}");
+        }
+    }
+
     /// Disconnect and return to the multiplayer screen (DisconnectedScreen).
     pub(super) fn leave_server(&mut self, reason: Option<String>) -> Result<()> {
+        // Leaving a server on purpose (Screen Transitions): the screen closes over the world
+        // along the horizon first; the frame loop leaves once it has (`finish_leaving`).
+        if reason.is_none()
+            && !self.leaving_now
+            && self.external_server()
+            && self.player.is_some()
+            && !self.options.split_guest
+            && self.window.is_some()
+            && horizon_client::loading_screen::enabled()
+            && horizon_client::loading_screen::transitions()
+        {
+            horizon_client::loading_screen::start_leaving(&horizon_client::lang::get_or(
+                "horizon.leaving_server",
+                "Leaving server",
+            ));
+            self.leave_pending = true;
+            return Ok(());
+        }
+        self.leave_pending = false;
+        if horizon_client::loading_screen::leaving() {
+            horizon_client::loading_screen::left();
+        }
         self.drop_shader_pack_for_next_world();
         if reason.is_none() && self.integrated.as_ref().is_some_and(|s| !s.stopped()) {
             return self.begin_closing_save(false);
@@ -8828,6 +8864,20 @@ impl Game<'_> {
             horizon_client::widgets::begin_screen(|| {
                 super::screen_info::level_loading(progress, &super::screen_info::tr)
             });
+            if horizon_client::loading_screen::enabled() {
+                let progress = self
+                    .integrated
+                    .as_ref()
+                    .is_some_and(|i| i.load_view().has_progress())
+                    .then_some(self.loading_progress);
+                horizon_client::loading_screen::draw(
+                    &self.gui.atlas,
+                    batch,
+                    &horizon_client::loading_screen::terrain_line(),
+                    progress,
+                );
+                return true;
+            }
             self.draw_level_loading_background(batch, r.level_load.reason);
             let atlas = &self.gui.atlas;
             match self.integrated.as_ref().map(|i| i.load_view()) {
@@ -8867,6 +8917,19 @@ impl Game<'_> {
         });
         let atlas = &self.gui.atlas;
         let status = horizon_client::text::Text::literal(r.status.as_str());
+        if horizon_client::loading_screen::enabled() {
+            // Horizon's loading screen, ConnectScreen's Cancel over it.
+            horizon_client::loading_screen::draw(atlas, batch, r.status.as_str(), None);
+            if cancel {
+                let Some((x, y)) = self.connect_cancel((w, h)) else {
+                    return true;
+                };
+                let hover = horizon_client::ui::hovered(self.cursor, x, y, 200.0, 20.0);
+                let label = horizon_client::text::Text::translate("gui.cancel", &[]);
+                horizon_client::ui::button(batch, atlas, x, y, 200.0, 20.0, &label, true, hover);
+            }
+            return true;
+        }
         horizon_client::level_loading::draw_connecting(batch, atlas, &status, self.cursor, cancel);
         true
     }
@@ -8918,7 +8981,14 @@ impl Game<'_> {
     fn connect_cancel(&self, (w, h): (f32, f32)) -> Option<(f32, f32)> {
         let r = self.remote.as_ref()?;
         (self.player.is_none() && !r.joined && self.integrated.is_none())
-            .then(|| horizon_client::level_loading::connect_cancel(w, h))
+            .then(|| {
+                // Under Horizon's loading screen's words, low on the screen.
+                if horizon_client::loading_screen::enabled() {
+                    ((w / 2.0).trunc() - 100.0, (h * 0.8).trunc())
+                } else {
+                    horizon_client::level_loading::connect_cancel(w, h)
+                }
+            })
     }
     /// A click on `ConnectScreen`: Cancel aborts the connection
     /// (`connect.aborted`) and goes back. Escape does nothing there

@@ -656,6 +656,26 @@ impl Chat {
         out.push(GuiDraw::Pop);
         out
     }
+    /// Where the unfocused chat shows lines at `ticks` (GUI px: x, y, width, height), the
+    /// rows still faded in; None when none shows. A tap there opens the chat (touch controls).
+    pub fn shown_area(&self, height: i32, ticks: u64) -> Option<[f32; 4]> {
+        let o = &self.options;
+        let scale = o.scale as f32;
+        let entry_height = o.line_height();
+        let chat_bottom = hud_layout::floor((height - 40) as f32 / scale);
+        let visible = self
+            .lines
+            .len()
+            .saturating_sub(self.scroll)
+            .min(self.lines_per_page(false));
+        let top_row = (0..visible)
+            .filter(|&i| time_alpha(ticks, self.lines[i + self.scroll].added) > 0.05)
+            .max()?;
+        let top = (chat_bottom - (top_row as i32 + 1) * entry_height) as f32 * scale;
+        let bottom = chat_bottom as f32 * scale;
+        let width = (hud_layout::ceil(o.width_px() as f32 / scale) + 8) as f32 * scale;
+        Some([0.0, top, width, bottom - top])
+    }
     /// Draws [`Chat::layout`] into the HUD batch, and with the chat screen
     /// open the restricted prompt above the lines.
     pub fn draw(&self, batch: &mut HudBatch, atlas: &HudAtlas, ticks: u64, focused: bool) {
@@ -1591,6 +1611,15 @@ impl ChatScreen {
         } else {
             false
         }
+    }
+    /// The touch controls' history arrows: an older (`dir` -1) or newer (1) sent message
+    /// into the box, as the Up and Down keys do with no suggestions open.
+    pub fn history_step(&mut self, m: &Measure, c: &Commands, history: &[String], dir: isize) {
+        self.move_in_history(m, c, history, dir);
+    }
+    /// Whether the box shows an older message (Down leads back to the draft).
+    pub fn in_history(&self, history: &[String]) -> bool {
+        self.history_pos < history.len()
     }
     /// `ChatScreen.moveInHistory`.
     fn move_in_history(&mut self, m: &Measure, c: &Commands, history: &[String], dir: isize) {

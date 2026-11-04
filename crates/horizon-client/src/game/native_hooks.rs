@@ -3426,9 +3426,14 @@ impl Game<'_> {
     pub(super) fn native_mapping(&mut self, name: &str) -> Option<(bool, String)> {
         let &(_, key) = MAPPINGS.iter().find(|m| m.0 == name)?;
         let label = keybinds::display_name(self.settings.keys.get(name)).plain();
+        // The touch controls and a controller count: the stick's directions, the buttons'
+        // jump and sneak, attack and use held.
         let down = match key {
-            Some(k) => self.keys.contains(&k),
-            None => self.mouse_reading().1[usize::from(name == "key.use")],
+            Some(k) => self.keys.contains(&k) || self.stick_holds(name),
+            None => {
+                let held = if name == "key.use" { self.right } else { self.left };
+                self.mouse_reading().1[usize::from(name == "key.use")] || held
+            }
         };
         Some((down, label))
     }
@@ -4297,6 +4302,15 @@ impl Game<'_> {
     /// Options > Mods' rows for the native mods, after the others.
     pub(super) fn list_native_mods(&mut self) {
         let mut mods = Vec::new();
+        // Horizon's own built-in mods first: on unless switched off here.
+        for (id, title, _, description) in horizon_client::loading_screen::BUILT_IN {
+            mods.push(NativeMod {
+                id: id.into(),
+                title: title.into(),
+                description: description.into(),
+                keys: Vec::new(),
+            });
+        }
         self.native_mods(&mut mods);
         // A WebAssembly mod of the same id: the native row stands for it,
         // and alone toggles its `mod.<id>` line.

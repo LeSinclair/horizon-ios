@@ -392,6 +392,7 @@ impl Game<'_> {
                 Event::NativeSettings(i) => self.native_settings_refresh(i),
                 Event::NativeButton(i, b) => self.native_settings_event(i, b),
                 Event::Credits => self.open_win_screen(false, super::win::Finish::Options),
+                Event::TouchLayout => self.touch_open_editor(),
                 Event::Narrator => self.narrator_status_changed(),
             }
         }
@@ -422,7 +423,11 @@ impl Game<'_> {
                 self.settings.video_modes = modes;
             }
             let in_video_screen = self.screen == Screen::Options
-                && self.ui.options.page() == horizon_client::options_ui::Page::Video;
+                && matches!(
+                    self.ui.options.page(),
+                    horizon_client::options_ui::Page::Video
+                        | horizon_client::options_ui::Page::VideoPages
+                );
             let wanted = self.settings.fullscreen;
             let exclusive = self.settings.file.bool("exclusiveFullscreen");
             let preferred = self
@@ -598,6 +603,13 @@ impl Game<'_> {
             return;
         }
         let limit = self.framerate_limit();
+        // iPhone and iPad: the loop is UIKit's main thread, which also delivers the touches;
+        // sleeping in it held them back (seconds of lag at a capped frame rate). The loop waits
+        // for the next frame's time instead, taking touches meanwhile (`about_to_wait`).
+        if cfg!(target_os = "ios") && !self.options.offscreen {
+            super::schedule_next_frame(limit);
+            return;
+        }
         match self.settings.horizon.pacing {
             horizon_client::graphics::Pacing::Precise => {
                 horizon_client::window::end_frame(&mut self.limiter, limit, &mut self.frame_clock)

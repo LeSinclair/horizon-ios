@@ -452,6 +452,8 @@ pub struct PadSettings {
     /// tablets by default.
     pub touch: crate::touch::TouchMode,
     pub touch_scheme: crate::touch::Scheme,
+    /// When the crosshair comes on whatever the scheme (on servers by default).
+    pub touch_crosshair: crate::touch::CrosshairMode,
     /// 0..1; how far the view turns per swipe, 0.5 the default.
     pub touch_sensitivity: f32,
     pub touch_invert_y: bool,
@@ -459,6 +461,8 @@ pub struct PadSettings {
     pub touch_floating_stick: bool,
     /// 0..1: the buttons' size (0.5 = 100 %) and how opaque they are.
     pub touch_size: f32,
+    /// Where the player moved the buttons (`touchLayout`).
+    pub touch_layouts: crate::touch::Layouts,
     pub touch_opacity: f32,
     /// Action name -> button, `None` for unbound; missing means the default.
     bindings: BTreeMap<&'static str, Option<Button>>,
@@ -483,11 +487,13 @@ impl Default for PadSettings {
             hints: ButtonHints::default(),
             touch: crate::touch::TouchMode::Auto,
             touch_scheme: crate::touch::Scheme::Joystick,
+            touch_crosshair: crate::touch::CrosshairMode::Servers,
             touch_sensitivity: 0.5,
             touch_invert_y: false,
             touch_swap_jump_sneak: false,
             touch_floating_stick: false,
             touch_size: 0.5,
+            touch_layouts: crate::touch::Layouts::default(),
             touch_opacity: 0.5,
             bindings: BTreeMap::new(),
         }
@@ -549,11 +555,15 @@ impl PadSettings {
                 "buttonHints" => s.hints = ButtonHints::parse(value),
                 "touchControls" => s.touch = crate::touch::TouchMode::parse(value),
                 "touchScheme" => s.touch_scheme = crate::touch::Scheme::parse(value),
+                "touchCrosshair" => s.touch_crosshair = crate::touch::CrosshairMode::parse(value),
                 "touchSensitivity" => s.touch_sensitivity = unit(s.touch_sensitivity),
                 "touchInvertY" => s.touch_invert_y = flag(s.touch_invert_y),
                 "touchSwapJumpSneak" => s.touch_swap_jump_sneak = flag(s.touch_swap_jump_sneak),
                 "touchFloatingStick" => s.touch_floating_stick = flag(s.touch_floating_stick),
                 "touchSize" => s.touch_size = unit(s.touch_size),
+                k if let Some(situation) = crate::touch::Situation::ALL.iter().find(|s| s.key() == k) => {
+                    *s.touch_layouts.get_mut(*situation) = crate::touch::Positions::parse(value);
+                }
                 "touchOpacity" => s.touch_opacity = unit(s.touch_opacity),
                 other => {
                     if let Some(action) = other.strip_prefix("bind_") {
@@ -598,8 +608,13 @@ impl PadSettings {
         }
         // The touch settings too, only once changed.
         let d = Self::default();
-        let touch: [(&str, String, bool); 7] = [
+        let touch: [(&str, String, bool); 8] = [
             ("touchScheme", self.touch_scheme.name().into(), self.touch_scheme != d.touch_scheme),
+            (
+                "touchCrosshair",
+                self.touch_crosshair.name().into(),
+                self.touch_crosshair != d.touch_crosshair,
+            ),
             (
                 "touchSensitivity",
                 self.touch_sensitivity.to_string(),
@@ -623,6 +638,12 @@ impl PadSettings {
             ("touchSize", self.touch_size.to_string(), self.touch_size != d.touch_size),
             ("touchOpacity", self.touch_opacity.to_string(), self.touch_opacity != d.touch_opacity),
         ];
+        for situation in crate::touch::Situation::ALL {
+            let layout = self.touch_layouts.get(situation);
+            if !layout.is_empty() {
+                text.push_str(&format!("{}:{}\n", situation.key(), layout.text()));
+            }
+        }
         for (key, value, changed) in touch {
             if changed {
                 text.push_str(&format!("{key}:{value}\n"));
@@ -643,6 +664,7 @@ impl PadSettings {
             floating_stick: self.touch_floating_stick,
             swap_jump_sneak: self.touch_swap_jump_sneak,
             size: self.touch_size,
+            layouts: self.touch_layouts,
         }
     }
     pub fn default_of(action: &str) -> Option<Button> {
@@ -1735,6 +1757,12 @@ mod tests {
             touch_floating_stick: true,
             touch_size: 0.25,
             touch_opacity: 0.9,
+            touch_layouts: {
+                let mut l = crate::touch::Layouts::default();
+                *l.get_mut(crate::touch::Situation::Swimming) =
+                    crate::touch::Positions::parse("jump=0.5,0.5,1.4;view=-,-,0.7");
+                l
+            },
             ..PadSettings::default()
         };
         assert_eq!(PadSettings::parse(&s.serialize()), s);

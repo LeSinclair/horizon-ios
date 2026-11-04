@@ -32,9 +32,12 @@ pub(super) fn register_components(root: &std::path::Path) -> horizon_client::Res
         .get("minecraft:data_component_type")
         .ok_or("missing data component registry")?;
     let first = i32::try_from(types.names.len())?;
-    horizon_protocol::item::custom::install(first, names)
-        .map_err(|error| format!("invalid native component registration: {error}"))?;
-    Ok(())
+    match horizon_protocol::item::custom::install(first, names) {
+        // The launcher's second Play in this run: the same built-in mods registered them already.
+        Err(horizon_protocol::item::custom::InstallError::AlreadyInstalled) => Ok(()),
+        other => other
+            .map_err(|error| format!("invalid native component registration: {error}").into()),
+    }
 }
 
 /// `root` with the content mods that are on layered over it

@@ -1,0 +1,11 @@
+diff -ruN a/filter.rs b/filter.rs
+--- a/filter.rs	2026-11-02 04:22:54.557276659 +0000
++++ b/filter.rs	2026-11-02 04:23:07.581848477 +0000
+@@ -34,6 +34,7 @@
+         water_overlay: from.water_overlay,
+         lava_still: from.lava_still,
+         lava_flow: from.lava_flow,
++        animated_layers: from.animated_layers.clone(),
+     }));
+     *FILTERED.write().unwrap() = Some((source, tables));
+     mesher.tables = tables;

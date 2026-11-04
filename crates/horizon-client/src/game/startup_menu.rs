@@ -585,7 +585,8 @@ impl Loading {
                 Event::NativeSettings(_) | Event::NativeButton(..) => {}
                 // The startup menu runs before the game opens a control socket,
                 // and before its sound engine (no clicks, no volume previews).
-                Event::ButtonClick | Event::CopyAgentDetails | Event::Volume(..) => {}
+                // The touch layout editor is the game's: it opens once a world or the title is up.
+                Event::ButtonClick | Event::CopyAgentDetails | Event::Volume(..) | Event::TouchLayout => {}
             }
         }
     }
@@ -650,6 +651,12 @@ impl Loading {
 
     fn menu_action(&mut self, event_loop: &dyn EventLoopCtl, action: Action) {
         match action {
+            // From the launcher: back to it (nothing is open yet to save).
+            Action::Quit if super::launcher_app::quits_to_launcher() => {
+                super::launcher_app::back_to_launcher()
+            }
+            // iOS ignores winit's exit; nothing is open yet to save.
+            Action::Quit if cfg!(target_os = "ios") => std::process::exit(0),
             Action::Quit => event_loop.exit(),
             Action::Options => self.open_menu_options(Page::Main),
             Action::Accessibility => self.open_menu_options(Page::Accessibility),
@@ -1099,12 +1106,25 @@ impl Loading {
         let logs = horizon_client::logging::recent_lines();
         let Some(gui) = &self.gui else {
             // The pack's screens do not exist yet: the boot screen holds the
-            // window, the wordmark and the console's lines while they load.
-            horizon_client::ui_theme::draw_boot(&self.boot, batch, &logs);
+            // window, the wordmark and the console's lines while they load
+            // (or the startup intro, which shows them itself when loading is slow).
+            if !horizon_client::intro::draw(&self.boot, batch, false, &logs) {
+                if horizon_client::loading_screen::enabled() {
+                    // Horizon's loading screen (the launcher's Play animation ends in it).
+                    horizon_client::loading_screen::draw(
+                        &self.boot,
+                        batch,
+                        self.progress.line(),
+                        Some(self.progress.fraction()),
+                    );
+                } else {
+                    horizon_client::ui_theme::draw_boot(&self.boot, batch, &logs);
+                }
+            }
             return;
         };
         if self.menu.pending.is_some() {
-            horizon_client::level_loading::draw_loading_overlay(
+            super::horizon_loading_overlay(
                 batch,
                 &gui.atlas,
                 self.progress.line(),
@@ -1167,6 +1187,10 @@ impl Loading {
             batch,
             false,
         );
+        // A loading screen that just ended splits open over the first screen (Screen Transitions).
+        horizon_client::loading_screen::after_frame(&gui.atlas, batch);
+        // Over everything: the startup intro fades into the first screen.
+        horizon_client::intro::draw(&gui.atlas, batch, true, &logs);
     }
 
     pub(super) fn restart_menu_resources(&mut self) -> Result<()> {

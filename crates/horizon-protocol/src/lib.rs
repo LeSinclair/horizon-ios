@@ -16,7 +16,7 @@ pub mod packets;
 pub mod quiet;
 pub mod registry;
 mod resolver;
-pub use resolver::server_redirect;
+pub use resolver::{server_redirect, set_system_srv_query};
 pub mod rsa;
 pub mod secure_chat;
 pub mod servers;

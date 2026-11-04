@@ -832,6 +832,17 @@ impl Game<'_> {
             }
         }
     }
+    /// The touch controls' history arrows: the previous (-1) or next (1) sent message.
+    pub(super) fn chat_history_step(&mut self, dir: isize) {
+        let m = Measure(&self.gui.atlas.font);
+        let c = Commands {
+            dispatcher: chat_tree(&self.remote),
+            registries: &self.ui.registries,
+        };
+        if let Some(screen) = self.ui.chat_screen.as_mut() {
+            screen.history_step(&m, &c, &self.ui.chat.recent, dir);
+        }
+    }
     /// The server's completions for an `ask_server` request
     /// (ClientPacketListener.handleCommandSuggestions).
     pub(super) fn chat_server_suggestions(

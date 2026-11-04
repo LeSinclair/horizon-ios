@@ -1,0 +1,35 @@
+diff -ruN a/horizon-mixin.toml b/horizon-mixin.toml
+--- a/horizon-mixin.toml	2026-11-02 04:22:54.576227436 +0000
++++ b/horizon-mixin.toml	2026-11-02 04:23:07.582239804 +0000
+@@ -44,7 +44,7 @@
+ target = "horizon_client::game::hand::Game<'_>::destroy_progress"
+ helper = "speed.rs"
+ bindings = [
+-  { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
++  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+   { name = "pos", ty = "[i32;3]", value = "pos" },
+ ]
+ 
+diff -ruN a/native.rs b/native.rs
+--- a/native.rs	2026-11-02 04:22:54.576356288 +0000
++++ b/native.rs	2026-11-02 04:23:07.582291225 +0000
+@@ -342,7 +342,7 @@
+     /// log's progress per tick divided by the tree's slowdown; None leaves the
+     /// game's own value. Asked by the game that owns the world and, in single
+     /// player, by the window as it mines too, so both cut as slowly.
+-    pub(super) fn treefall_destroy_progress(&self, pos: Position) -> Option<f32> {
++    pub(super) fn treefall_destroy_progress(&mut self, pos: Position) -> Option<f32> {
+         if MEASURING.get() || !on(self) {
+             return None;
+         }
+diff -ruN a/speed.rs b/speed.rs
+--- a/speed.rs	2026-11-02 04:22:54.576587062 +0000
++++ b/speed.rs	2026-11-02 04:23:07.582256239 +0000
+@@ -1,6 +1,6 @@
+ // hand::Game::destroy_progress HEAD (`breakSpeed: "scaled"`): a log that will
+ // fell a tree takes longer to cut; anything else keeps the game's own speed.
+-fn treefall_speed(game: &crate::game::Game<'_>, pos: [i32; 3]) -> core::ops::ControlFlow<f32> {
++fn treefall_speed(game: &mut crate::game::Game<'_>, pos: [i32; 3]) -> core::ops::ControlFlow<f32> {
+     match game.treefall_destroy_progress(pos) {
+         Some(progress) => core::ops::ControlFlow::Break(progress),
+         None => core::ops::ControlFlow::Continue(()),

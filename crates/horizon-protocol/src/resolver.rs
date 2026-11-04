@@ -61,7 +61,22 @@ pub fn server_redirect(host: &str, port: u16) -> (String, u16) {
         .map_or_else(|_| (host.to_owned(), port), |r| (r.host, r.port))
 }
 
+/// Asks the system's own resolver for an SRV record: the DNS reply it got. For systems whose
+/// name servers can't be read from a file (an iPhone app has no `/etc/resolv.conf`).
+static SYSTEM_QUERY: std::sync::OnceLock<fn(&str) -> Option<Vec<u8>>> = std::sync::OnceLock::new();
+
+/// Have SRV redirects asked through `query` (it returns the reply's DNS message) before the
+/// name servers of `/etc/resolv.conf`.
+pub fn set_system_srv_query(query: fn(&str) -> Option<Vec<u8>>) {
+    let _ = SYSTEM_QUERY.set(query);
+}
+
 fn srv_redirect(name: &str) -> Option<(String, u16)> {
+    if let Some(query) = SYSTEM_QUERY.get()
+        && let Some(reply) = query(name)
+    {
+        return dns::answer_of(&reply);
+    }
     dns::query_srv(name, &dns::system_name_servers(), dns::SERVER_TIMEOUT)
 }
 

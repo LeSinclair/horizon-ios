@@ -51,6 +51,12 @@
 	<true/>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<!-- ProMotion: frames faster than 60 a second (an iPhone otherwise caps apps at 60 Hz). -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<!-- LAN worlds and friends' games on the local network. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Horizon finds and joins games on your local network.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<!-- The app's Documents folder shows in the Files app (On My iPhone > Horizon): copy the

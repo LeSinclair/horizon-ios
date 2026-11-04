@@ -81,8 +81,31 @@ fn ios_folders() {
     };
     let documents = std::path::PathBuf::from(home).join("Documents");
     let _ = std::fs::create_dir_all(&documents);
+    // The folders players drop things into with the Files app (On My iPhone › Horizon), made up
+    // front so they are there to find: resource packs, shader packs, worlds; and screenshots.
+    for folder in ["resourcepacks", "shaderpacks", "saves", "screenshots"] {
+        let _ = std::fs::create_dir_all(documents.join(folder));
+    }
     logging::set_game_home(documents.clone());
     let _ = std::env::set_current_dir(&documents);
+    // The credits and licenses the app carries (`Credits/` in the app), where the Files app
+    // shows them: On My iPhone › Horizon › Credits.
+    if let Some(bundled) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join("Credits")))
+        && let Ok(files) = std::fs::read_dir(&bundled)
+    {
+        let shown = documents.join("Credits");
+        let _ = std::fs::create_dir_all(&shown);
+        for file in files.flatten() {
+            let _ = std::fs::copy(file.path(), shown.join(file.file_name()));
+        }
+    }
+    // The game's sound mixes with a call or music in another app instead of stopping it.
+    horizon_ios::mix_audio_with_others();
+    // Minecraft's SRV redirects (hypixel.net leads to mc.hypixel.net) through the system's
+    // resolver: an app can't read the name servers from /etc/resolv.conf here.
+    horizon_protocol::set_system_srv_query(horizon_ios::dns_query_srv);
 }
 
 /// The JVM raises its open-file limit to the hard limit as it starts

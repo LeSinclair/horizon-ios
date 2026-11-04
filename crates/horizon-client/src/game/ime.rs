@@ -43,6 +43,7 @@ impl Game<'_> {
         {
             window.set_ime_allowed(want);
             self.ime_allowed = want;
+            self.touch.keyboard_hidden = false;
             // The field lost the focus (or a new one took it): the composition
             // and the candidate window's place belong to the old one.
             self.ime_area = None;

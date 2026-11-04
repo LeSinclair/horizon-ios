@@ -311,6 +311,8 @@ impl Game<'_> {
                 // A stick click flips sneaking instead of holding it, as
                 // vanilla's toggle crouch does: a screen opening releases it
                 // and closing restores it (ToggleKeyMapping).
+                // Mods hear the key held as long as the button is (a freecam sinks with it).
+                self.native_key_event(KeyCode::ShiftLeft, down, false);
                 if !down {
                     return Ok(());
                 }
@@ -323,10 +325,15 @@ impl Game<'_> {
                 let default = KeyBinds::default_of(action);
                 if let Some(button) = mouse_button(default) {
                     if self.title.is_none() && self.screen == Screen::Playing {
+                        // As the mouse's own buttons: clicks per second and held for mods
+                        // (Keystrokes), and `native_key` for the ones that take clicks.
+                        self.extras_mouse(button, down);
                         self.play_mouse(button, down)?;
                     }
                     Ok(())
                 } else if let Some(key) = key_code(default) {
+                    // Mods hear the key as the keyboard sends it (a freecam's up and down).
+                    self.native_key_event(key, down, false);
                     self.mapped_key(key, down, false)
                 } else {
                     Ok(())
@@ -360,6 +367,15 @@ impl Game<'_> {
 
     /// The touch stick or the left stick as the move vector, while playing.
     pub(super) fn pad_move(&self) -> Option<[f32; 2]> {
+        // A native mod took the stick's keys (a freecam flying with them): the player stays.
+        if self.stick_keys.taken {
+            return None;
+        }
+        self.pad_move_raw()
+    }
+
+    /// The stick as it leans, whether or not a mod takes it.
+    pub(super) fn pad_move_raw(&self) -> Option<[f32; 2]> {
         // The touch stick, while a finger holds it.
         if let Some(stick) = self.touch_move() {
             return Some(stick);

@@ -14,6 +14,12 @@ fn main() {
         };
         println!("cargo:rustc-link-arg-bin=horizon-client={arg}");
     }
+    // iOS gives the main thread 1 MB too: building the renderer (Renderer::new under
+    // pollster::block_on) overflowed it on an iPhone 13 Pro Max (EXC_BAD_ACCESS in the stack
+    // guard). 8 MB as on the desktops.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        println!("cargo:rustc-link-arg-bin=horizon-client=-Wl,-stack_size,0x800000");
+    }
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut resource = winresource::WindowsResource::new();

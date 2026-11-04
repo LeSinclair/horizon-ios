@@ -669,6 +669,47 @@ impl Scroll {
     }
 }
 
+/// The scroll bars painted lately (GUI pixels: x, top, bottom) and when, so a finger on a phone
+/// can take hold of one as the mouse would: touch scrolls with a swipe everywhere else.
+/// The wheel being handled comes from a finger dragging a list (touch scrolling): it scrolls
+/// the list, and never steps the slider or cycle button that happens to be under the finger.
+pub static TOUCH_SCROLL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the wheel being handled is a finger's scroll ([`TOUCH_SCROLL`]).
+pub fn touch_scroll() -> bool {
+    TOUCH_SCROLL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static PAINTED_SCROLLBARS: std::sync::Mutex<Vec<(std::time::Instant, [f32; 3])>> =
+    std::sync::Mutex::new(Vec::new());
+/// How long a painted bar counts as on screen.
+const SCROLLBAR_SHOWN: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// The scroll bar a finger at `at` would grab (GUI pixels, `reach` either side of the 6 px
+/// column, for a fingertip): its column's middle x.
+pub fn scrollbar_near(at: (f32, f32), reach: f32) -> Option<f32> {
+    let now = std::time::Instant::now();
+    let bars = PAINTED_SCROLLBARS.lock().ok()?;
+    bars.iter()
+        .filter(|(when, _)| now.duration_since(*when) < SCROLLBAR_SHOWN)
+        .map(|(_, [x, top, bottom])| (*x + 3.0, *top, *bottom))
+        .filter(|&(mid, top, bottom)| {
+            (at.0 - mid).abs() <= 3.0 + reach && at.1 >= top && at.1 < bottom
+        })
+        .min_by(|a, b| (a.0 - at.0).abs().total_cmp(&(b.0 - at.0).abs()))
+        .map(|(mid, _, _)| mid)
+}
+
+fn note_scrollbar(x: f32, top: f32, bottom: f32) {
+    let now = std::time::Instant::now();
+    if let Ok(mut bars) = PAINTED_SCROLLBARS.lock() {
+        bars.retain(|(when, b)| {
+            now.duration_since(*when) < SCROLLBAR_SHOWN && *b != [x, top, bottom]
+        });
+        bars.push((now, [x, top, bottom]));
+    }
+}
+
 /// Vertical scroll bar (AbstractScrollArea): background and scroller sprites.
 pub fn scrollbar(
     batch: &mut HudBatch,
@@ -682,6 +723,7 @@ pub fn scrollbar(
     let Some((y, bar)) = scrollbar_thumb(top, bottom, content, scroll) else {
         return;
     };
+    note_scrollbar(x, top, bottom);
     let height = bottom - top;
     nine_slice(
         batch,

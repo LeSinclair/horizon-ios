@@ -585,6 +585,20 @@ pub fn safe_area_insets(window: &winit::window::Window) -> [u32; 4] {
     ]
 }
 
+/// The window's starting size (options.txt / `--width`, logical px). Not on iPhone and iPad:
+/// winit makes a requested size the window's frame there, so 1280x720 at 3x became a 16:9
+/// 3840x2160 window, not the screen; without one the window fills the screen.
+pub fn with_start_size(
+    attributes: winit::window::WindowAttributes,
+    size: [f64; 2],
+) -> winit::window::WindowAttributes {
+    if cfg!(target_os = "ios") {
+        attributes
+    } else {
+        attributes.with_inner_size(winit::dpi::LogicalSize::new(size[0], size[1]))
+    }
+}
+
 /// iPhone and iPad: no status bar, the home indicator fades out while playing, and swipes from
 /// the edges need a second swipe (so a stray one doesn't leave the game).
 #[cfg(target_os = "ios")]
