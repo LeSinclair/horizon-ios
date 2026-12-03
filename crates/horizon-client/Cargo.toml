@@ -93,6 +93,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 [target.'cfg(target_os = "ios")'.dependencies]
 # Controllers through Apple's GameController framework (gilrs has no iOS backend): pad.rs.
 horizon-ios = { path = "../horizon-ios" }
+# The handlers run on a bigger stack than iOS's 1 MiB main thread: game.rs `big_stack`.
+stacker = "0.1"
 
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
 # OpenGL (WGL on Windows, EGL on Linux), the last fallback, for GPUs with no Vulkan or

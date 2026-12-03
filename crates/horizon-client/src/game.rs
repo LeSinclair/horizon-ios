@@ -19708,15 +19708,15 @@ enum App {
     Loading(Box<Loading>),
     Ready(Box<split::Split<'static>>),
 }
-impl ApplicationHandler for App {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+impl App {
+    fn on_resumed(&mut self, event_loop: &ActiveEventLoop) {
         match self {
             App::Launcher(launcher) => launcher.resumed(event_loop),
             App::Loading(loading) => loading.resumed(event_loop),
             App::Ready(game) => game.resumed(event_loop),
         }
     }
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+    fn on_window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         match self {
             // A tap, click or key skips the startup intro instead of reaching what is under it.
             _ if horizon_client::intro::take_event(&event) => {}
@@ -19725,12 +19725,12 @@ impl ApplicationHandler for App {
             App::Ready(game) => game.window_event(event_loop, id, event),
         }
     }
-    fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
+    fn on_device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
         if let App::Ready(game) = self {
             game.device_event(event_loop, id, event);
         }
     }
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+    fn on_about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         enum Step {
             Waiting,
             Ready(Box<split::Split<'static>>),
@@ -19807,10 +19807,43 @@ impl ApplicationHandler for App {
             }
         }
     }
-    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
+    fn on_exiting(&mut self, event_loop: &ActiveEventLoop) {
         if let App::Ready(game) = self {
             game.exiting(event_loop);
         }
+    }
+}
+
+/// iPhone and iPad give the main thread only 1 MiB of stack (LiveContainer too), and the
+/// handlers' frames are big: Play → loading → building the renderer → naga parsing a shader
+/// took more than that and crashed (EXC_BAD_ACCESS in the stack guard). Each handler runs on
+/// a roomier stack on the same thread, so UIKit and Metal still see the main thread.
+fn big_stack<R>(f: impl FnOnce() -> R) -> R {
+    #[cfg(target_os = "ios")]
+    {
+        stacker::maybe_grow(4 << 20, 32 << 20, f)
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        f()
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        big_stack(|| self.on_resumed(event_loop))
+    }
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        big_stack(|| self.on_window_event(event_loop, id, event))
+    }
+    fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
+        big_stack(|| self.on_device_event(event_loop, id, event))
+    }
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        big_stack(|| self.on_about_to_wait(event_loop))
+    }
+    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
+        big_stack(|| self.on_exiting(event_loop))
     }
 }
 
