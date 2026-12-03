@@ -1,0 +1,338 @@
+[
+ {
+  "id": "appleskin",
+  "name": "AppleSkin",
+  "version": "0.1.1",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/appleskin-0.1.1/appleskin-0.1.1.hnmod",
+  "sha256": "182117d2a9767bc22a7c6652efd24551990cea015193784f20aeb8a7ba35b4ac",
+  "size": 9721
+ },
+ {
+  "id": "appleskin_horizon",
+  "name": "AppleSkin",
+  "version": "1.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/appleskin_horizon-1.0.0/appleskin_horizon-1.0.0.hnmod",
+  "sha256": "38a729f1aad00f6148f29578a2725cb5e7f9aea79a870fcf3cee76f39838c5ff",
+  "size": 6124
+ },
+ {
+  "id": "armor_status",
+  "name": "Armor Status",
+  "version": "1.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/armor_status-1.0.0/armor_status-1.0.0.hnmod",
+  "sha256": "82c8672fa2c43d7946a26a560fd56fdd8f34beecf4bcb459c2d508b3d09eeee6",
+  "size": 7207
+ },
+ {
+  "id": "astral_cruiser",
+  "name": "Astral Cruiser",
+  "version": "0.1.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/astral_cruiser-0.1.0/astral_cruiser-0.1.0.hnmod",
+  "sha256": "69100219f92307f9190712da2854bfd43f15cf81773d89d89d6dd22411caa2f2",
+  "size": 115542
+ },
+ {
+  "id": "basic_hud",
+  "name": "The Basic HUD",
+  "version": "0.1.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/basic_hud-0.1.0/basic_hud-0.1.0.hnmod",
+  "sha256": "fe2c5d9da681b4f575bff867df70d6e2f61614b0215a206fb7a0c3b0027db994",
+  "size": 11323
+ },
+ {
+  "id": "biomecompass",
+  "name": "BiomeCompass",
+  "version": "0.2.2",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/biomecompass-0.2.2/biomecompass-0.2.2.hnmod",
+  "sha256": "d9a4aedcf22318774e1ac6bed6f1e00aca13a38c8dc3426d5a7800e4d8c61bf5",
+  "size": 43611
+ },
+ {
+  "id": "blockscope",
+  "name": "Blockscope",
+  "version": "0.3.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/blockscope-0.3.0/blockscope-0.3.0.hnmod",
+  "sha256": "ba4a1c887ab26a2a9189c671cbdbea3ce2ed212a6e3d32f1fffaa60386198358",
+  "size": 13690
+ },
+ {
+  "id": "carryblock",
+  "name": "Carry Block",
+  "version": "0.1.2",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/carryblock-0.1.2/carryblock-0.1.2.hnmod",
+  "sha256": "9a6ebd26f640a477815862eb36846fe3289046d0f4c06ef3a815f463ca9a3701",
+  "size": 39603
+ },
+ {
+  "id": "chatheads",
+  "name": "ChatHeads",
+  "version": "0.1.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/chatheads-0.1.0/chatheads-0.1.0.hnmod",
+  "sha256": "c20605c24e29a762b9aea85cba1b0cc7955955a40a031efae70a5b01e4e79df4",
+  "size": 8366
+ },
+ {
+  "id": "classic_zoom",
+  "name": "Classic Zoom",
+  "version": "2.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/classic_zoom-2.0.0/classic_zoom-2.0.0.hnmod",
+  "sha256": "a8bdeba615ed31b9bd10280fcf8ba04a31935bc65fff429fc0e83d1c8090dac9",
+  "size": 3992
+ },
+ {
+  "id": "coords_hud",
+  "name": "Coordinates HUD",
+  "version": "2.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/coords_hud-2.0.0/coords_hud-2.0.0.hnmod",
+  "sha256": "432376fad3062b3517e274d3b8c0d0b52fc5d6de2aee20a0b340c8cab5a8cf08",
+  "size": 4932
+ },
+ {
+  "id": "crosshair_indicator",
+  "name": "Crosshair Indicator",
+  "version": "1.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/crosshair_indicator-1.0.0/crosshair_indicator-1.0.0.hnmod",
+  "sha256": "96beba1f7c94fca492b552fb12af0d20047dc1799f0801607841d56b12786226",
+  "size": 5898
+ },
+ {
+  "id": "distant_horizons",
+  "name": "Distant Horizons for Horizon Client",
+  "version": "0.1.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/distant_horizons-0.1.0/distant_horizons-0.1.0.hnmod",
+  "sha256": "c53a2501f14efb624839329aac6999ddf8c64a399d41bec42a0c878902feea81",
+  "size": 44199
+ },
+ {
+  "id": "eatinganimation",
+  "name": "Eating Animation",
+  "version": "0.1.1",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/eatinganimation-0.1.1/eatinganimation-0.1.1.hnmod",
+  "sha256": "3b4d7ce3c9791facc862da7727c2c7c71025cd9bb3ee4cbeaf40f48c72bf5cb0",
+  "size": 3491
+ },
+ {
+  "id": "enchantmenthints",
+  "name": "Enchantment Hints",
+  "version": "0.1.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/enchantmenthints-0.1.0/enchantmenthints-0.1.0.hnmod",
+  "sha256": "6f1b80a7c22e02b086d5eea2ed6f7c5481b3e40d6a974bf9e382a3df4a2de9df",
+  "size": 18659
+ },
+ {
+  "id": "fair_freecam",
+  "name": "Fair Freecam",
+  "version": "1.2.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/fair_freecam-1.2.0/fair_freecam-1.2.0.hnmod",
+  "sha256": "4fdd0b3067a00d23fe30ee4d594293ef0705325bb5e6e5b292f90c1e8b8a5f8a",
+  "size": 12794
+ },
+ {
+  "id": "fps_overlay",
+  "name": "FPS Counter",
+  "version": "2.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/fps_overlay-2.0.0/fps_overlay-2.0.0.hnmod",
+  "sha256": "bedb670e2490ce8239906c86eabd3a0c131ef5037b2937607231bdbdba38c171",
+  "size": 4647
+ },
+ {
+  "id": "freecam",
+  "name": "Freecam",
+  "version": "0.1.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/freecam-0.1.0/freecam-0.1.0.hnmod",
+  "sha256": "6314ed87d3b58ed0244bed388201c64bffb8deab4f5ff7beed2a3791b391a6da",
+  "size": 21443
+ },
+ {
+  "id": "freecam_plus",
+  "name": "Freecam+",
+  "version": "1.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/freecam_plus-1.0.0/freecam_plus-1.0.0.hnmod",
+  "sha256": "264218191c32e7107982eab297b30a43076c5f1467d4e292cb844213258b5eb1",
+  "size": 8025
+ },
+ {
+  "id": "freelook",
+  "name": "Freelook",
+  "version": "0.3.1",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/freelook-0.3.1/freelook-0.3.1.hnmod",
+  "sha256": "9c0c92ce9f0fc8e7bc1bd34349e26d42b32b8abd2c7a09ec710936f9b6ce9aaf",
+  "size": 5700
+ },
+ {
+  "id": "fullbright",
+  "name": "MoreGamma",
+  "version": "1.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/fullbright-1.0.0/fullbright-1.0.0.hnmod",
+  "sha256": "573c5e04188e0b1a26eb42a8aeaeeefeb6fb334a096afaa834e71b8efa353ad7",
+  "size": 6899
+ },
+ {
+  "id": "fullbright_horizon",
+  "name": "Fullbright",
+  "version": "1.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/fullbright_horizon-1.0.0/fullbright_horizon-1.0.0.hnmod",
+  "sha256": "db6175eec1711dbc5ab2a2edc40eee9cbc4080ec1d706a3cef688e54ba9cb017",
+  "size": 7690
+ },
+ {
+  "id": "inventory_profiles",
+  "name": "Inventory Profiles",
+  "version": "1.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/inventory_profiles-1.0.0/inventory_profiles-1.0.0.hnmod",
+  "sha256": "1e5d1c75d05230172820b5bc016d7d3ac792adf473de7dbfb84394d8b795a633",
+  "size": 9886
+ },
+ {
+  "id": "itemnew",
+  "name": "Item New",
+  "version": "0.1.1",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/itemnew-0.1.1/itemnew-0.1.1.hnmod",
+  "sha256": "cdc68c9911736703ebc4b8b81895a719edd74ba9d08fe01ddb34fe09b8d490e9",
+  "size": 19794
+ },
+ {
+  "id": "jei",
+  "name": "JEI for Horizon",
+  "version": "0.1.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/jei-0.1.0/jei-0.1.0.hnmod",
+  "sha256": "c5590e0d4618d435fc0c56abcc9cdabf253be694710068a3dd4643ac25466b5b",
+  "size": 15835
+ },
+ {
+  "id": "keystrokes",
+  "name": "Keystrokes",
+  "version": "2.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/keystrokes-2.0.0/keystrokes-2.0.0.hnmod",
+  "sha256": "bed34d2f8049e92c52cd7c91c0c4c8c9d165faaf0183500cf4021d9e04783a7d",
+  "size": 5999
+ },
+ {
+  "id": "light_overlay",
+  "name": "Light Overlay",
+  "version": "1.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/light_overlay-1.0.0/light_overlay-1.0.0.hnmod",
+  "sha256": "b4aeb56b13d9c73df267a1dc7b1f588f4db39bfd55f7beaef97a014fffb5b076",
+  "size": 8691
+ },
+ {
+  "id": "lookat",
+  "name": "LookAt",
+  "version": "0.2.1",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/lookat-0.2.1/lookat-0.2.1.hnmod",
+  "sha256": "6c15726116825b5955984223d0e1bccd5d18375005af243a061b2ba2b9139f33",
+  "size": 20421
+ },
+ {
+  "id": "minimap",
+  "name": "Minimap",
+  "version": "2.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/minimap-2.0.0/minimap-2.0.0.hnmod",
+  "sha256": "6f5dbca0699562b088a04b3f5abdc1b7faf8da51257a96da0a4ed639c6644ed9",
+  "size": 4859
+ },
+ {
+  "id": "mousetricks",
+  "name": "Mouse Tricks",
+  "version": "0.2.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/mousetricks-0.2.0/mousetricks-0.2.0.hnmod",
+  "sha256": "48c60955371963f8e320a9efbe8285bb276d255c29178a8a021e7e2b47535cbe",
+  "size": 30509
+ },
+ {
+  "id": "recipes",
+  "name": "Recipes",
+  "version": "2.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/recipes-2.0.0/recipes-2.0.0.hnmod",
+  "sha256": "51fddf300709404170061355afdf0b407f28eb928bcc0a9133c241cd63f4a0ed",
+  "size": 10772
+ },
+ {
+  "id": "rightharvest",
+  "name": "RightClickHarvest",
+  "version": "0.1.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/rightharvest-0.1.0/rightharvest-0.1.0.hnmod",
+  "sha256": "a43870a89827c1d0fa861a663aa1781819b236f994191abf971c98125a3a4653",
+  "size": 3834
+ },
+ {
+  "id": "serverify",
+  "name": "Serverify",
+  "version": "0.1.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/serverify-0.1.0/serverify-0.1.0.hnmod",
+  "sha256": "f9ad0777f8fc7ea532f799da8a9eb72df2348c8d6bb5dc104f81b6ab47209501",
+  "size": 22867
+ },
+ {
+  "id": "shulker_peek",
+  "name": "ShulkerPeek",
+  "version": "0.1.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/shulker_peek-0.1.0/shulker_peek-0.1.0.hnmod",
+  "sha256": "e4e33cb698d91042b2ed2f93a1c935f279d16d83988115d53c0f33530cabeab5",
+  "size": 13670
+ },
+ {
+  "id": "smartf3",
+  "name": "SmartF3",
+  "version": "0.1.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/smartf3-0.1.0/smartf3-0.1.0.hnmod",
+  "sha256": "666fc77a12411c8b525dca3d3d478595e760b73c48b62b936fb6026419547929",
+  "size": 24220
+ },
+ {
+  "id": "status_effect_hud",
+  "name": "Status Effect HUD",
+  "version": "1.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/status_effect_hud-1.0.0/status_effect_hud-1.0.0.hnmod",
+  "sha256": "afa30125bb8b402892f1719e550b66d4eb4d7264895f71bb9c98a4caf5c7b432",
+  "size": 6667
+ },
+ {
+  "id": "toggle_sprint",
+  "name": "Toggle Sprint",
+  "version": "1.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/toggle_sprint-1.0.0/toggle_sprint-1.0.0.hnmod",
+  "sha256": "b2a4190f9c19adbceae4a639342b7630bfc3047339eabf57673b7807db5edc6a",
+  "size": 7377
+ },
+ {
+  "id": "treefall",
+  "name": "TreeFall",
+  "version": "0.3.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/treefall-0.3.0/treefall-0.3.0.hnmod",
+  "sha256": "6f7feea8d0f55291953476b272f00cfc4be42d64972e7efefeb3df47c9dae8ce",
+  "size": 31146
+ },
+ {
+  "id": "veinminer",
+  "name": "Veinminer",
+  "version": "0.3.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/veinminer-0.3.0/veinminer-0.3.0.hnmod",
+  "sha256": "ec308c02c65bad64043828a19ef6254d1eb9d422bb1123cd065cb9e6e7b126c8",
+  "size": 10305
+ },
+ {
+  "id": "worldedit",
+  "name": "WorldEdit",
+  "version": "1.2.1",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/worldedit-1.2.1/worldedit-1.2.1.hnmod",
+  "sha256": "b2bb3019ecd4d5392644c54c70a87d6c3277538a6e18d0c311f3a051f7d2f015",
+  "size": 57015
+ },
+ {
+  "id": "xtoxray",
+  "name": "X To Xray",
+  "version": "2026.29.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/xtoxray-2026.29.0/xtoxray-2026.29.0.hnmod",
+  "sha256": "3446a4a70a2b87ef6e9de00ce8a255aa83c2e44ccd5acc9f14887662ed55f27c",
+  "size": 4213
+ },
+ {
+  "id": "zoom",
+  "name": "Zoom",
+  "version": "2.0.0",
+  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/zoom-2.0.0/zoom-2.0.0.hnmod",
+  "sha256": "49fa2d7d635225c53304fbf1477606c0677eb23d94dac75b730f6c3ba065f127",
+  "size": 5886
+ }
+]

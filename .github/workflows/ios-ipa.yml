@@ -1,0 +1,59 @@
+# Unsigned Horizon .ipa for AltStore, SideStore, Sideloadly and LiveContainer, built on GitHub's
+# Mac runners (no Mac needed). Every push to `source` leaves the .ipa as a run artifact; a `v*`
+# tag also publishes a GitHub release with the .ipa, the complete source and the credits.
+name: iOS ipa
+
+on:
+  push:
+    branches: [source]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          brew install xcodegen
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            ~/horizon-native/source -> target
+          cache-on-failure: true
+      - name: Version
+        id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.${GITHUB_RUN_NUMBER}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Build the .ipa (native mods from ios/release-mods.json)
+        run: ios/make_ipa.sh --queue "$GITHUB_WORKSPACE/ios/release-mods.json" --version "${{ steps.v.outputs.version }}" --out "$RUNNER_TEMP/release"
+      - name: Pack the credits
+        run: cd "$RUNNER_TEMP/release" && zip -qr credits.zip credits
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Horizon-${{ steps.v.outputs.version }}
+          path: |
+            ${{ runner.temp }}/release/*.ipa
+            ${{ runner.temp }}/release/credits.zip
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Horizon for iPhone ${{ steps.v.outputs.version }}" \
+            --notes-file "$GITHUB_WORKSPACE/ios/release-notes.md" \
+            Horizon-*.ipa horizon-ios-source.tar.gz credits.zip
