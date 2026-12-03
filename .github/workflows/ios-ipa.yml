@@ -1,11 +1,13 @@
 # Unsigned Horizon .ipa for AltStore, SideStore, Sideloadly and LiveContainer, built on GitHub's
-# Mac runners (no Mac needed). Every push to `source` leaves the .ipa as a run artifact; a `v*`
+# Mac runners (no Mac needed). It builds the `staged` branch: the `source` branch with the native
+# mods already applied on Linux (horizon-mixins is no longer downloadable, so the runner can't
+# apply them), plus ios/mod-credits.json. Every push leaves the .ipa as a run artifact; a `v*`
 # tag also publishes a GitHub release with the .ipa, the complete source and the credits.
 name: iOS ipa
 
 on:
   push:
-    branches: [source]
+    branches: [staged]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -30,15 +32,17 @@ jobs:
         with:
           workspaces: |
             . -> target
-            ~/horizon-native/source -> target
           cache-on-failure: true
       - name: Version
         id: v
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.${GITHUB_RUN_NUMBER}"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
-      - name: Build the .ipa (native mods from ios/release-mods.json)
-        run: ios/make_ipa.sh --queue "$GITHUB_WORKSPACE/ios/release-mods.json" --version "${{ steps.v.outputs.version }}" --out "$RUNNER_TEMP/release"
+      - name: Build the .ipa (source with the native mods applied)
+        run: |
+          [ -f ios/mod-credits.json ] || { echo "Build the staged branch (ios/mod-credits.json missing)"; exit 1; }
+          ios/make_ipa.sh --stage "$GITHUB_WORKSPACE" --mods-credits "$GITHUB_WORKSPACE/ios/mod-credits.json" \
+            --version "${{ steps.v.outputs.version }}" --out "$RUNNER_TEMP/release"
       - name: Pack the credits
         run: cd "$RUNNER_TEMP/release" && zip -qr credits.zip credits
       - uses: actions/upload-artifact@v4
