@@ -58,6 +58,36 @@ const HOTBAR_HALF: f32 = 91.0;
 const SLOT: f32 = 20.0;
 const HOTBAR_H: f32 = 22.0;
 
+/// How the touch buttons look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ButtonStyle {
+    /// Square, a thin outline and a text label.
+    #[default]
+    Classic,
+    /// Rounded corners with icons (arrows, chevrons, bars) where a symbol says it better.
+    Rounded,
+    /// Minecraft's own button texture (the resource pack's), as the menus have.
+    Blocky,
+}
+
+impl ButtonStyle {
+    pub const ALL: [ButtonStyle; 3] = [ButtonStyle::Classic, ButtonStyle::Rounded, ButtonStyle::Blocky];
+    pub fn name(self) -> &'static str {
+        match self {
+            ButtonStyle::Classic => "classic",
+            ButtonStyle::Rounded => "rounded",
+            ButtonStyle::Blocky => "blocky",
+        }
+    }
+    pub fn parse(name: &str) -> Self {
+        match name {
+            "rounded" => ButtonStyle::Rounded,
+            "blocky" => ButtonStyle::Blocky,
+            _ => ButtonStyle::Classic,
+        }
+    }
+}
+
 /// When the touch controls are on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TouchMode {

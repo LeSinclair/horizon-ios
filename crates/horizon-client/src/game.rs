@@ -190,6 +190,7 @@ mod music;
 mod names;
 mod narrator;
 mod phone;
+mod feel;
 mod native_biome_colors;
 mod native_block_entity_draw;
 mod native_components;
@@ -2493,6 +2494,8 @@ struct Game<'a> {
     phone: horizon_client::phone::Governor,
     phone_toast: Option<horizon_client::toasts::SystemToast>,
     phone_status_age: f32,
+    /// Haptics and gyro aiming (`game/feel.rs`).
+    feel: feel::Feel,
     /// The open screen's narration (`Screen`'s narration state and timing).
     narration: horizon_client::screen_narrator::ScreenNarrator,
     /// Where the options screen returns: true = title, false = pause menu.
@@ -6589,6 +6592,7 @@ impl Game<'_> {
             let pos = m.pos;
             self.mining = None;
             self.break_block(pos)?;
+            self.haptic(horizon_client::phone::ios::Haptic::Medium);
             self.destroy_delay = 5;
         }
         Ok(())
@@ -7882,6 +7886,8 @@ impl Game<'_> {
         self.draw_narrator_toast(&mut batch);
         self.draw_phone_toast(&mut batch);
         self.draw_phone_indicator(&mut batch);
+        self.draw_margin_preview(&mut batch);
+        self.draw_idle_dim(&mut batch);
         // Gui.extractRenderState: the debug overlay comes after the screen
         // and the toasts, so it is over everything, menus included.
         self.draw_debug_overlay(&mut batch, size);
@@ -15963,7 +15969,10 @@ impl Game<'_> {
             return;
         }
         if let WindowEvent::Occluded(hidden) = event {
-            WINDOW_HIDDEN.store(hidden, std::sync::atomic::Ordering::Relaxed);
+            let was = WINDOW_HIDDEN.swap(hidden, std::sync::atomic::Ordering::Relaxed);
+            if hidden && !was {
+                self.went_to_background();
+            }
         }
         // A phone's or tablet's touches: the touch controls turn them into play input or the
         // mouse's events (`game/touch.rs`).
@@ -17164,6 +17173,7 @@ impl Game<'_> {
                     self.apply_mouse_look();
                     self.pad_look(elapsed.as_secs_f32());
                     self.touch_look();
+                    self.feel_frame(elapsed.as_secs_f32());
                     self.advance_flight();
                     self.tick_world_icon();
                     let ticked = Instant::now();
@@ -17733,6 +17743,7 @@ impl<'a> Game<'a> {
             phone: Default::default(),
             phone_toast: None,
             phone_status_age: 0.0,
+            feel: Default::default(),
             narration: Default::default(),
             options_from_title: false,
             dragging: false,

@@ -168,6 +168,69 @@ pub fn set_diagnostics(dir: Option<&std::path::Path>) -> bool {
     imp::set_diagnostics(dir)
 }
 
+/// A tap of the Taptic Engine (`UIImpactFeedbackGenerator`, `UISelectionFeedbackGenerator`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Haptic {
+    /// A touch button pressed, a block placed, a swing.
+    Light,
+    /// A block broken.
+    Medium,
+    /// Taking damage.
+    Heavy,
+    /// A hotbar slot picked.
+    Selection,
+}
+
+/// Play a haptic tap. Call it on the main thread. Off iOS: nothing.
+pub fn haptic(kind: Haptic) {
+    imp::haptic(kind)
+}
+
+/// Core Motion's device motion (gyroscope and accelerometer, fused) starts or stops, for gyro
+/// aiming. False where there is no gyroscope (and off iOS).
+pub fn set_gyro(on: bool) -> bool {
+    imp::set_gyro(on)
+}
+
+/// The device's motion now: how fast it turns and which way is down.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Motion {
+    /// Rotation rate around the device's x, y and z axes (x to the right and y up in portrait,
+    /// z out of the screen), radians a second, right-handed.
+    pub rate: [f64; 3],
+    /// Gravity in the device's axes, in g.
+    pub gravity: [f64; 3],
+}
+
+impl Motion {
+    /// Which landscape side is down: 1 with the portrait right edge (+x) up, -1 with it down;
+    /// `None` while the phone lies too flat to tell (keep the last).
+    pub fn side(&self) -> Option<f32> {
+        let x = self.gravity[0];
+        (x.abs() > 0.3).then_some(if x < 0.0 { 1.0 } else { -1.0 })
+    }
+    /// The view's turn the motion asks for, radians a second: [to the right, downwards]. Turning
+    /// the phone left or right about the world's vertical turns the view the same way; tilting
+    /// its top edge away from the player looks down (the phone is a window onto the world, as
+    /// a camera's view). `side` is [`Motion::side`]'s.
+    pub fn look(&self, side: f32) -> [f32; 2] {
+        let g = self.gravity;
+        let len = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+        if len < 0.1 {
+            return [0.0, 0.0];
+        }
+        let up = g.map(|v| -v / len);
+        let left = self.rate[0] * up[0] + self.rate[1] * up[1] + self.rate[2] * up[2];
+        let look_down = self.rate[1] * f64::from(side);
+        [-left as f32, look_down as f32]
+    }
+}
+
+/// The device's motion since `set_gyro(true)`, once Core Motion has a reading. Off iOS: None.
+pub fn motion() -> Option<Motion> {
+    imp::motion()
+}
+
 /// MetalFX's spatial upscaler: the world, rendered smaller, upscaled to the screen's size by
 /// Apple's own scaler (sharper than stretching it). Keeps its scaler between frames.
 pub struct MetalFx(imp::MetalFx);
@@ -204,6 +267,13 @@ impl MetalFx {
 
 #[cfg(not(target_os = "ios"))]
 mod imp {
+    pub fn haptic(_kind: super::Haptic) {}
+    pub fn set_gyro(_on: bool) -> bool {
+        false
+    }
+    pub fn motion() -> Option<super::Motion> {
+        None
+    }
     pub fn request_high_frame_rate() {}
     pub fn device_state() -> super::DeviceState {
         super::DeviceState::default()
@@ -256,6 +326,8 @@ mod imp {
 
     mod perf;
     pub use perf::{MetalFx, device_state, set_diagnostics, set_frame_rate, set_metal_hud};
+    mod feel;
+    pub use feel::{haptic, motion, set_gyro};
 
     /// The display link `request_high_frame_rate` made (null before), whose frame rate range
     /// `set_frame_rate` changes. Only touched on the main thread.
@@ -553,6 +625,26 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gyro_turns_with_the_phone_in_either_landscape_side() {
+        // Upright in landscape, the portrait right edge up (gravity along -x).
+        let upright = |rate| Motion { rate, gravity: [-1.0, 0.0, 0.0] };
+        let side = upright([0.0; 3]).side().unwrap();
+        assert_eq!(side, 1.0);
+        // Turning left about the vertical (+x here) turns the view left.
+        assert!(upright([1.0, 0.0, 0.0]).look(side)[0] < 0.0);
+        // The top edge (+x) tipping away (positive about y) looks down.
+        assert!(upright([0.0, 1.0, 0.0]).look(side)[1] > 0.0);
+        // The other way round: gravity along +x, both still the same way for the player.
+        let flipped = |rate| Motion { rate, gravity: [1.0, 0.0, 0.0] };
+        let side = flipped([0.0; 3]).side().unwrap();
+        assert!(flipped([-1.0, 0.0, 0.0]).look(side)[0] < 0.0);
+        assert!(flipped([0.0, -1.0, 0.0]).look(side)[1] > 0.0);
+        // Lying flat: turning about z (now vertical) still turns; the side can't be told.
+        let flat = Motion { rate: [0.0, 0.0, 1.0], gravity: [0.0, 0.0, -1.0] };
+        assert_eq!(flat.side(), None);
+        assert!(flat.look(1.0)[0] < 0.0);
+    }
     use super::*;
 
     #[test]

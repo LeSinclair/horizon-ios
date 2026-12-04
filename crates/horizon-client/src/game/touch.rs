@@ -8,13 +8,14 @@
 //! picks (`Game::aim`) run through the point under it instead of the middle of the screen, and
 //! the crosshair is hidden. On by default on iPhone and iPad while no controller plays
 //! (Options › Controls › Touch Controls, stored in horizon-controller.txt).
+use horizon_client::phone::ios::Haptic;
 use super::event_loop::EventLoopCtl;
 use super::{Game, Screen};
 use horizon_client::{
     hud::{HudAtlas, HudBatch, rgba},
     keybinds::{KeyBinds, key_code},
     keymapping::SNEAK,
-    touch::{Context, Control, Layout, Menu, Play, SPRINT_PUSH, Scheme, TouchControls},
+    touch::{ButtonStyle, Context, Control, Layout, Menu, Play, SPRINT_PUSH, Scheme, TouchControls},
 };
 use std::time::Instant;
 use winit::{
@@ -363,11 +364,15 @@ impl Game<'_> {
                 Play::Descend(down) => (DESCEND, down),
                 Play::Hotbar(slot) => {
                     if self.screen == Screen::Playing && self.title.is_none() {
+                        if self.selected != slot {
+                            self.haptic(Haptic::Selection);
+                        }
                         self.selected = slot;
                     }
                     continue;
                 }
                 Play::Back => {
+                    self.haptic(Haptic::Light);
                     if let Err(e) = self.pad_back() {
                         log::warn!("Horizon: touch pause: {e}");
                     }
@@ -391,6 +396,10 @@ impl Game<'_> {
                     continue;
                 }
             };
+            // A button pressed (holds on the world break or use: those swing instead).
+            if down && !matches!(action, "key.use" | "key.attack") {
+                self.haptic(Haptic::Light);
+            }
             if down {
                 // Pressed again before its held-back release went out.
                 if let Some(i) = self.touch.late_releases.iter().position(|a| *a == action) {
@@ -771,33 +780,167 @@ impl Game<'_> {
             let lit = controls.held(control)
                 || (control == Control::Sneak && self.toggles.is_down(SNEAK))
                 || (matches!(control, Control::Forward | Control::Sprint) && controls.sprinting());
+            let rect = (area.x, area.y, area.w, area.h);
+            draw_button(batch, atlas, self.settings.controller.touch_style, control, rect, lit, opacity);
+        }
+    }
+}
+
+/// One touch button in the chosen style. Its label (or icon) stays readable at any Interface
+/// Opacity: only the button itself fades.
+fn draw_button(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    style: ButtonStyle,
+    control: Control,
+    (x, y, w, h): (f32, f32, f32, f32),
+    lit: bool,
+    opacity: f32,
+) {
+    let alpha = |a: u8| (f32::from(a) * opacity).min(255.0) as u8;
+    let white = |a: u8| rgba(255, 255, 255, alpha(a));
+    let ink = rgba(255, 255, 255, alpha(230).max(190));
+    let centre = (x + w / 2.0, y + h / 2.0);
+    match style {
+        ButtonStyle::Classic => {
             let (edge, fill) = if lit {
                 (white(200), white(90))
             } else {
                 (white(90), rgba(0, 0, 0, alpha(80)))
             };
-            batch.fill(atlas, area.x, area.y, area.w, area.h, edge);
-            batch.fill(
-                atlas,
-                area.x + 1.0,
-                area.y + 1.0,
-                area.w - 2.0,
-                area.h - 2.0,
-                fill,
-            );
-            let label = control.label();
-            let w = HudBatch::text_width(atlas, label);
-            let (cx, cy) = area.center();
-            batch.text(
-                atlas,
-                label,
-                (cx - w / 2.0).round(),
-                (cy - 4.0).round(),
-                white(230),
-                true,
-            );
+            batch.fill(atlas, x, y, w, h, edge);
+            batch.fill(atlas, x + 1.0, y + 1.0, w - 2.0, h - 2.0, fill);
+            label(batch, atlas, control.label(), centre, ink);
+        }
+        ButtonStyle::Rounded => {
+            let r = (w.min(h) * 0.3).min(7.0);
+            let (edge, fill) = if lit {
+                (rgba(0xD9, 0x77, 0x57, alpha(220)), rgba(0xD9, 0x77, 0x57, alpha(110)))
+            } else {
+                (white(110), rgba(0x26, 0x26, 0x24, alpha(120)))
+            };
+            rounded(batch, atlas, (x, y, w, h), r, edge);
+            rounded(batch, atlas, (x + 1.0, y + 1.0, w - 2.0, h - 2.0), (r - 1.0).max(0.0), fill);
+            if !icon(batch, atlas, control, centre, w.min(h), ink) {
+                label(batch, atlas, control.label(), centre, ink);
+            }
+        }
+        ButtonStyle::Blocky => {
+            let sprite = if lit {
+                "gui/sprites/widget/button_highlighted"
+            } else {
+                "gui/sprites/widget/button"
+            };
+            let tint = rgba(255, 255, 255, alpha(200).max(60));
+            horizon_client::ui::nine_slice(batch, atlas, sprite, x, y, w, h, tint);
+            let text = if lit { rgba(255, 255, 160, 255) } else { rgba(255, 255, 255, 255) };
+            label(batch, atlas, control.label(), centre, text);
         }
     }
+}
+
+/// A label centred on `c`, with a shadow.
+fn label(batch: &mut HudBatch, atlas: &HudAtlas, text: &str, c: (f32, f32), colour: u32) {
+    let w = HudBatch::text_width(atlas, text);
+    batch.text(atlas, text, (c.0 - w / 2.0).round(), (c.1 - 4.0).round(), colour, true);
+}
+
+/// A rectangle with rounded corners of radius `r`: three bands and four quarter circles, none
+/// overlapping (a translucent colour stays even).
+fn rounded(batch: &mut HudBatch, atlas: &HudAtlas, (x, y, w, h): (f32, f32, f32, f32), r: f32, colour: u32) {
+    let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
+    batch.fill(atlas, x + r, y, w - 2.0 * r, h, colour);
+    if r <= 0.0 {
+        return;
+    }
+    batch.fill(atlas, x, y + r, r, h - 2.0 * r, colour);
+    batch.fill(atlas, x + w - r, y + r, r, h - 2.0 * r, colour);
+    let quarter = |batch: &mut HudBatch, c: (f32, f32), start: f32| {
+        const STEPS: usize = 6;
+        let point = |i: usize| {
+            let a = start + i as f32 / STEPS as f32 * std::f32::consts::FRAC_PI_2;
+            [c.0 + r * a.cos(), c.1 + r * a.sin()]
+        };
+        for i in 0..STEPS {
+            let (p, q) = (point(i), point(i + 1));
+            batch.fill_quad(atlas, [[c.0, c.1], p, q, q], colour);
+        }
+    };
+    use std::f32::consts::PI;
+    quarter(batch, (x + r, y + r), PI);
+    quarter(batch, (x + w - r, y + r), 1.5 * PI);
+    quarter(batch, (x + w - r, y + h - r), 0.0);
+    quarter(batch, (x + r, y + h - r), 0.5 * PI);
+}
+
+/// The Rounded style's symbol for a button, where one says it better than a word: chevrons
+/// for jump and sneak, arrows for the D-pad, bars for pause, dots for the inventory. False:
+/// the button keeps its text.
+fn icon(batch: &mut HudBatch, atlas: &HudAtlas, control: Control, c: (f32, f32), size: f32, colour: u32) -> bool {
+    let s = (size * 0.38).clamp(5.0, 12.0);
+    let t = (s * 0.28).max(1.5);
+    let up = (0.0, -1.0);
+    let down = (0.0, 1.0);
+    let d = std::f32::consts::FRAC_1_SQRT_2;
+    match control {
+        Control::Jump | Control::Up => chevron(batch, atlas, c, s, t, up, colour),
+        Control::Down => chevron(batch, atlas, c, s, t, down, colour),
+        Control::Sneak => {
+            // A chevron down onto a line: crouch.
+            chevron(batch, atlas, (c.0, c.1 - s * 0.2), s, t, down, colour);
+            batch.fill(atlas, c.0 - s / 2.0, c.1 + s * 0.3, s, t, colour);
+        }
+        Control::Forward => arrow(batch, atlas, c, s, up, colour),
+        Control::Back => arrow(batch, atlas, c, s, down, colour),
+        Control::Left => arrow(batch, atlas, c, s, (-1.0, 0.0), colour),
+        Control::Right => arrow(batch, atlas, c, s, (1.0, 0.0), colour),
+        Control::ForwardLeft => arrow(batch, atlas, c, s, (-d, -d), colour),
+        Control::ForwardRight => arrow(batch, atlas, c, s, (d, -d), colour),
+        Control::Pause => {
+            let bw = (s * 0.3).max(1.5);
+            batch.fill(atlas, c.0 - bw * 1.5, c.1 - s / 2.0, bw, s, colour);
+            batch.fill(atlas, c.0 + bw * 0.5, c.1 - s / 2.0, bw, s, colour);
+        }
+        Control::Inventory => {
+            let dot = t.max(2.0);
+            for i in -1..=1 {
+                let x = c.0 + i as f32 * dot * 2.0 - dot / 2.0;
+                batch.fill(atlas, x, c.1 - dot / 2.0, dot, dot, colour);
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// A chevron pointing along `dir` (a unit vector), `s` across and `t` thick.
+fn chevron(batch: &mut HudBatch, atlas: &HudAtlas, c: (f32, f32), s: f32, t: f32, dir: (f32, f32), colour: u32) {
+    let perp = (-dir.1, dir.0);
+    let at = |along: f32, side: f32| (c.0 + dir.0 * along + perp.0 * side, c.1 + dir.1 * along + perp.1 * side);
+    let tip = at(s * 0.25, 0.0);
+    for side in [-1.0, 1.0] {
+        stroke(batch, atlas, at(-s * 0.25, side * s / 2.0), tip, t, colour);
+    }
+}
+
+/// A line from `a` to `b`, `t` thick.
+fn stroke(batch: &mut HudBatch, atlas: &HudAtlas, a: (f32, f32), b: (f32, f32), t: f32, colour: u32) {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = dx.hypot(dy).max(0.001);
+    let (nx, ny) = (-dy / len * t / 2.0, dx / len * t / 2.0);
+    batch.fill_quad(
+        atlas,
+        [[a.0 + nx, a.1 + ny], [b.0 + nx, b.1 + ny], [b.0 - nx, b.1 - ny], [a.0 - nx, a.1 - ny]],
+        colour,
+    );
+}
+
+/// A solid triangle pointing along `dir`, `s` across.
+fn arrow(batch: &mut HudBatch, atlas: &HudAtlas, c: (f32, f32), s: f32, dir: (f32, f32), colour: u32) {
+    let perp = (-dir.1, dir.0);
+    let at = |along: f32, side: f32| [c.0 + dir.0 * along + perp.0 * side, c.1 + dir.1 * along + perp.1 * side];
+    let (tip, l, r) = (at(s * 0.45, 0.0), at(-s * 0.35, -s / 2.0), at(-s * 0.35, s / 2.0));
+    batch.fill_quad(atlas, [tip, l, r, r], colour);
 }
 
 /// The middle row (GUI px) of the slider under `at`, if any, with a little room above and below.

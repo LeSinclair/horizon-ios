@@ -194,6 +194,10 @@ impl Game<'_> {
         let duration = swing_duration(animation, dig_speed, fatigue);
         if self.swing.start_if_able(hand, animation, duration) {
             self.swings_started += 1;
+            // Not every swing of a block being broken: the break itself taps.
+            if self.mining.is_none() {
+                self.haptic(horizon_client::phone::ios::Haptic::Light);
+            }
         }
     }
     /// `swing(hand)` for the hand that acts, with the default animation.
@@ -744,6 +748,9 @@ impl HandWorld for GameHands<'_, '_> {
         let state = self.game.world.block(pos[0], pos[1], pos[2]);
         self.game.tutorial_destroy(state, 1.0);
         let r = self.game.break_block(pos);
+        if r.is_ok() {
+            self.game.haptic(horizon_client::phone::ios::Haptic::Medium);
+        }
         self.keep(r);
         true
     }

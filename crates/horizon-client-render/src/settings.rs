@@ -838,6 +838,10 @@ pub enum Opt {
     TouchInvertY,
     TouchSize,
     TouchOpacity,
+    /// How the touch buttons look (`touch::ButtonStyle`).
+    TouchStyle,
+    TouchHaptics,
+    TouchGyro,
     /// `options.modelPart.*`: one skin layer (index into `options_file::MODEL_PARTS`).
     ModelPart(usize),
     MainHand,

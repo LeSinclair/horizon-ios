@@ -668,6 +668,12 @@ pub struct PadSettings {
     /// Where the player moved the buttons (`touchLayout`).
     pub touch_layouts: crate::touch::Layouts,
     pub touch_opacity: f32,
+    /// How the touch buttons look.
+    pub touch_style: crate::touch::ButtonStyle,
+    /// A haptic tap for touch presses, swings, broken blocks, hotbar picks and damage (iPhone).
+    pub touch_haptics: bool,
+    /// Gyro aiming, 0..1: 0 off, 0.5 the phone's turn 1:1, 1 twice that.
+    pub touch_gyro: f32,
     /// Action name -> button, `None` for unbound; missing means the default.
     bindings: BTreeMap<&'static str, Option<Button>>,
 }
@@ -699,6 +705,9 @@ impl Default for PadSettings {
             touch_size: 0.5,
             touch_layouts: crate::touch::Layouts::default(),
             touch_opacity: 0.5,
+            touch_style: crate::touch::ButtonStyle::Classic,
+            touch_haptics: true,
+            touch_gyro: 0.0,
             bindings: BTreeMap::new(),
         }
     }
@@ -769,6 +778,9 @@ impl PadSettings {
                     *s.touch_layouts.get_mut(*situation) = crate::touch::Positions::parse(value);
                 }
                 "touchOpacity" => s.touch_opacity = unit(s.touch_opacity),
+                "touchStyle" => s.touch_style = crate::touch::ButtonStyle::parse(value),
+                "touchHaptics" => s.touch_haptics = flag(s.touch_haptics),
+                "touchGyro" => s.touch_gyro = unit(s.touch_gyro),
                 other => {
                     if let Some(action) = other.strip_prefix("bind_") {
                         let button = if value == "none" {
@@ -812,7 +824,7 @@ impl PadSettings {
         }
         // The touch settings too, only once changed.
         let d = Self::default();
-        let touch: [(&str, String, bool); 8] = [
+        let touch: [(&str, String, bool); 11] = [
             ("touchScheme", self.touch_scheme.name().into(), self.touch_scheme != d.touch_scheme),
             (
                 "touchCrosshair",
@@ -841,6 +853,13 @@ impl PadSettings {
             ),
             ("touchSize", self.touch_size.to_string(), self.touch_size != d.touch_size),
             ("touchOpacity", self.touch_opacity.to_string(), self.touch_opacity != d.touch_opacity),
+            ("touchStyle", self.touch_style.name().into(), self.touch_style != d.touch_style),
+            (
+                "touchHaptics",
+                bool_text(self.touch_haptics).into(),
+                self.touch_haptics != d.touch_haptics,
+            ),
+            ("touchGyro", self.touch_gyro.to_string(), self.touch_gyro != d.touch_gyro),
         ];
         for situation in crate::touch::Situation::ALL {
             let layout = self.touch_layouts.get(situation);
@@ -2036,6 +2055,9 @@ mod tests {
             touch_floating_stick: true,
             touch_size: 0.25,
             touch_opacity: 0.9,
+            touch_style: crate::touch::ButtonStyle::Rounded,
+            touch_haptics: false,
+            touch_gyro: 0.75,
             touch_layouts: {
                 let mut l = crate::touch::Layouts::default();
                 *l.get_mut(crate::touch::Situation::Swimming) =

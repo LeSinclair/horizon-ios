@@ -8,7 +8,7 @@ pub use crate::settings::Opt;
 
 use crate::{
     gamepad::{self, GlyphStyle},
-    touch::{CrosshairMode, Scheme, TouchMode},
+    touch::{ButtonStyle, CrosshairMode, Scheme, TouchMode},
     hud::{HudAtlas, HudBatch, rgba},
     keybinds::{self, CATEGORIES, KeyBinds, MAPPINGS},
     lang::{self, LanguageInfo},
@@ -296,6 +296,9 @@ impl Opt {
             Opt::TouchInvertY => "horizon.options.touch_invert_y",
             Opt::TouchSize => "horizon.options.touch_size",
             Opt::TouchOpacity => "horizon.options.touch_opacity",
+            Opt::TouchStyle => "horizon.options.touch_style",
+            Opt::TouchHaptics => "horizon.options.touch_haptics",
+            Opt::TouchGyro => "horizon.options.touch_gyro",
             Opt::ModelPart(i) => [
                 "options.modelPart.cape",
                 "options.modelPart.jacket",
@@ -370,6 +373,7 @@ impl Opt {
             Opt::TouchSensitivity => Kind::Slider(s.controller.touch_sensitivity),
             Opt::TouchSize => Kind::Slider(s.controller.touch_size),
             Opt::TouchOpacity => Kind::Slider(s.controller.touch_opacity),
+            Opt::TouchGyro => Kind::Slider(s.controller.touch_gyro),
             Opt::PadMoveDeadzone => unit(s.controller.move_deadzone, 0.0, 0.5),
             Opt::PadLookDeadzone => unit(s.controller.look_deadzone, 0.0, 0.5),
             Opt::SprintWindow => unit(s.sprint_window as f32, 0.0, 10.0),
@@ -631,6 +635,13 @@ impl Opt {
             Opt::TouchSensitivity => percent(c, 2.0 * s.controller.touch_sensitivity),
             Opt::TouchSize => percent(c, 0.5 + s.controller.touch_size),
             Opt::TouchOpacity => percent(c, s.controller.touch_opacity),
+            Opt::TouchGyro => {
+                if s.controller.touch_gyro == 0.0 {
+                    generic(c, tr("options.off"))
+                } else {
+                    percent(c, 2.0 * s.controller.touch_gyro)
+                }
+            }
             Opt::PadMoveDeadzone | Opt::PadLookDeadzone => {
                 let v = if self == Opt::PadMoveDeadzone {
                     s.controller.move_deadzone
@@ -840,6 +851,12 @@ impl Opt {
             }),
             Opt::TouchSwapJumpSneak => on_off(s.controller.touch_swap_jump_sneak),
             Opt::TouchInvertY => on_off(s.controller.touch_invert_y),
+            Opt::TouchHaptics => on_off(s.controller.touch_haptics),
+            Opt::TouchStyle => tr(match s.controller.touch_style {
+                ButtonStyle::Classic => "horizon.options.touch_style.classic",
+                ButtonStyle::Rounded => "horizon.options.touch_style.rounded",
+                ButtonStyle::Blocky => "horizon.options.touch_style.blocky",
+            }),
             Opt::PadKeyboard => tr(match s.controller.keyboard {
                 gamepad::TextKeyboard::Auto => "horizon.options.keyboard.auto",
                 gamepad::TextKeyboard::Horizon => "horizon.options.keyboard.horizon",
@@ -914,6 +931,7 @@ impl Opt {
             Opt::TouchSensitivity => s.controller.touch_sensitivity = v,
             Opt::TouchSize => s.controller.touch_size = step(0.0, 20.0) / 20.0,
             Opt::TouchOpacity => s.controller.touch_opacity = step(0.0, 20.0) / 20.0,
+            Opt::TouchGyro => s.controller.touch_gyro = step(0.0, 20.0) / 20.0,
             Opt::PadMoveDeadzone => s.controller.move_deadzone = step(0.0, 50.0) / 100.0,
             Opt::PadLookDeadzone => s.controller.look_deadzone = step(0.0, 50.0) / 100.0,
             Opt::SprintWindow => s.sprint_window = step(0.0, 10.0) as i32,
@@ -1148,6 +1166,15 @@ impl Opt {
                 s.controller.touch_swap_jump_sneak = !s.controller.touch_swap_jump_sneak
             }
             Opt::TouchInvertY => s.controller.touch_invert_y = !s.controller.touch_invert_y,
+            Opt::TouchHaptics => s.controller.touch_haptics = !s.controller.touch_haptics,
+            Opt::TouchStyle => {
+                let all = ButtonStyle::ALL;
+                let i = all
+                    .iter()
+                    .position(|m| *m == s.controller.touch_style)
+                    .unwrap_or(0) as u8;
+                s.controller.touch_style = all[usize::from(next(i, 3))];
+            }
             Opt::PadPreset => gamepad::PadPreset::next(&s.controller).apply(&mut s.controller),
             Opt::TouchPreset => gamepad::TouchPreset::next(&s.controller).apply(&mut s.controller),
             Opt::PadLightbar => {
@@ -2743,6 +2770,9 @@ impl OptionsUi {
                 Opt::TouchInvertY,
                 Opt::TouchSize,
                 Opt::TouchOpacity,
+                Opt::TouchStyle,
+                Opt::TouchHaptics,
+                Opt::TouchGyro,
                 Opt::PadToggleSneak,
                 Opt::AutoJump,
             ]))
@@ -7056,6 +7086,9 @@ mod tests {
             Opt::TouchInvertY,
             Opt::TouchSize,
             Opt::TouchOpacity,
+            Opt::TouchStyle,
+            Opt::TouchHaptics,
+            Opt::TouchGyro,
             Opt::AutoJump,
         ] {
             assert!(opts.contains(&opt), "{opt:?} missing");
@@ -7072,6 +7105,12 @@ mod tests {
         assert_eq!(s.controller.touch, TouchMode::On);
         Opt::TouchSize.set_slider(&mut s, 1.0);
         assert_eq!(s.controller.touch_size, 1.0);
+        Opt::TouchStyle.cycle(&mut s, false, [854, 480]);
+        assert_eq!(s.controller.touch_style, ButtonStyle::Rounded);
+        let off = Opt::TouchGyro.label(&s).plain();
+        Opt::TouchGyro.set_slider(&mut s, 0.5);
+        assert_eq!(s.controller.touch_gyro, 0.5);
+        assert_ne!(Opt::TouchGyro.label(&s).plain(), off);
         // The Controls page opens it.
         ui.stack = vec![Page::Main, Page::Controls];
         let (widgets, _, _, _) = ui.layout(&s, 427.0, 240.0);

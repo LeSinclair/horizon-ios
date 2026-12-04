@@ -5,6 +5,7 @@
 use super::Game;
 use horizon_client::hud::HudBatch;
 use horizon_client::toasts::SystemToast;
+use horizon_client::phone::Governor;
 use std::time::Duration;
 
 /// The governor runs on iPhone and iPad only: elsewhere the page isn't there.
@@ -17,7 +18,47 @@ impl Game<'_> {
             return limit;
         }
         let in_world = self.title.is_none() && !self.pause;
-        self.phone.frame_cap(&self.settings.phone, limit, in_world)
+        let cap = self.phone.frame_cap(&self.settings.phone, limit, in_world);
+        if self.phone_idle() {
+            cap.min(Governor::IDLE_FPS)
+        } else {
+            cap
+        }
+    }
+
+    /// The app went to the background (home screen, app switcher, a call): a world in play
+    /// pauses and saves at once, so it is safe if iOS closes the app there, and coming back
+    /// lands on the pause menu instead of in the middle of a fight.
+    pub(super) fn went_to_background(&mut self) {
+        if !ON || self.title.is_some() || self.player.is_none() {
+            return;
+        }
+        if self.screen == super::Screen::Playing && self.control.is_none() && !self.options.no_pause {
+            self.pause_focus = None;
+            self.screen = super::Screen::Paused;
+            self.capture(false);
+            self.mining = None;
+        }
+        if let Err(e) = self.save_game_with(false) {
+            log::warn!("saving on going to the background failed: {e:#}");
+        }
+    }
+
+    /// The Idle Battery Saver holds the game: a minute without input in a world.
+    pub(super) fn phone_idle(&self) -> bool {
+        let in_world = self.title.is_none() && self.player.is_some();
+        let idle = self.last_input.elapsed().as_secs_f32();
+        ON && Governor::idle(&self.settings.phone, idle, in_world)
+    }
+
+    /// The Idle Battery Saver's dimmed view, until the next touch.
+    pub(super) fn draw_idle_dim(&self, batch: &mut HudBatch) {
+        if !self.phone_idle() {
+            return;
+        }
+        let a = (Governor::IDLE_DIM * 255.0) as u8;
+        let (w, h) = (batch.width, batch.height);
+        batch.fill(&self.gui.atlas, 0.0, 0.0, w, h, horizon_client::hud::rgba(0, 0, 0, a));
     }
 
     /// The world's resolution relative to the window: Resolution Scale, times what the iPhone
@@ -146,6 +187,39 @@ impl Game<'_> {
         let (x, y) = (batch.width - 9.0, 4.0);
         batch.fill(atlas, x - 1.0, y - 1.0, 6.0, 6.0, horizon_client::hud::rgba(0, 0, 0, 0x90));
         batch.fill(atlas, x, y, 4.0, 4.0, color);
+    }
+
+    /// Right after a Screen Margin change: the margin tinted terracotta, fading out, with a
+    /// line where the GUI now ends (fills at the GUI's edges run out over the margin).
+    pub(super) fn draw_margin_preview(&self, batch: &mut HudBatch) {
+        let a = horizon_client::hud::margin_preview();
+        if !ON || a <= 0.0 {
+            return;
+        }
+        let atlas = &self.gui.atlas;
+        let tint = horizon_client::hud::rgba(0xD9, 0x77, 0x57, (a * 110.0) as u8);
+        let (w, h) = (batch.width, batch.height);
+        // Each strip at an edge bleeds out over the margin beside it.
+        let edges = [
+            (0.0, 0.0, 1.0, h),
+            (w - 1.0, 0.0, 1.0, h),
+            (1.0, 0.0, w - 2.0, 1.0),
+            (1.0, h - 1.0, w - 2.0, 1.0),
+        ];
+        for (x, y, sw, sh) in edges {
+            batch.fill(atlas, x, y, sw, sh, tint);
+        }
+        // A brighter line just inside, clear of the edges so it stays 1 px.
+        let line = horizon_client::hud::rgba(0xD9, 0x77, 0x57, (a * 230.0) as u8);
+        let lines = [
+            (1.0, 1.0, 1.0, h - 2.0),
+            (w - 2.0, 1.0, 1.0, h - 2.0),
+            (2.0, 1.0, w - 4.0, 1.0),
+            (2.0, h - 2.0, w - 4.0, 1.0),
+        ];
+        for (x, y, sw, sh) in lines {
+            batch.fill(atlas, x, y, sw, sh, line);
+        }
     }
 
     /// The memory guard's toast, in the first slot the others leave free.

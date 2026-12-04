@@ -76,6 +76,7 @@ pub enum H {
     PhoneMetalHud,
     PhoneDiagnostics,
     PhoneIndicator,
+    PhoneIdleSaver,
     PhoneMarginX,
     PhoneMarginY,
 }
@@ -657,6 +658,7 @@ impl H {
             H::PhoneMetalHud => labelled("Metal Performance HUD", on_off(s.phone.metal_hud)),
             H::PhoneDiagnostics => labelled("MetricKit Reports", on_off(s.phone.diagnostics)),
             H::PhoneIndicator => labelled("Throttle Indicator", on_off(s.phone.indicator)),
+            H::PhoneIdleSaver => labelled("Idle Battery Saver", on_off(s.phone.idle_saver)),
             H::PhoneMarginX | H::PhoneMarginY => {
                 let (name, n) = if self == H::PhoneMarginX {
                     ("Screen Margin X", s.phone.screen_margin[0])
@@ -747,6 +749,7 @@ impl H {
             H::PhoneMetalHud => Some(&mut p.metal_hud),
             H::PhoneDiagnostics => Some(&mut p.diagnostics),
             H::PhoneIndicator => Some(&mut p.indicator),
+            H::PhoneIdleSaver => Some(&mut p.idle_saver),
             _ => None,
         };
         if let Some(on) = phone_switch {
@@ -875,6 +878,7 @@ impl Item {
             Item::Horizon(H::PhoneMetalHud) => s.phone.metal_hud,
             Item::Horizon(H::PhoneDiagnostics) => s.phone.diagnostics,
             Item::Horizon(H::PhoneIndicator) => s.phone.indicator,
+            Item::Horizon(H::PhoneIdleSaver) => s.phone.idle_saver,
             Item::Vanilla(Opt::ViewBobbing) => s.view_bobbing,
             Item::Vanilla(Opt::Vsync) => s.vsync,
             Item::Vanilla(Opt::Fullscreen) => s.fullscreen,
@@ -958,6 +962,7 @@ impl Item {
                     | H::PhoneMetalHud
                     | H::PhoneDiagnostics
                     | H::PhoneIndicator
+                    | H::PhoneIdleSaver
                     | H::PhoneMarginX
                     | H::PhoneMarginY
             ) | Item::Vanilla(

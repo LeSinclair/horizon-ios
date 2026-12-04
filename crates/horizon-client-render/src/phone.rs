@@ -119,6 +119,9 @@ pub struct Phone {
     pub diagnostics: bool,
     /// A dot in the corner while playing when heat or Low Power Mode holds the game back.
     pub indicator: bool,
+    /// Idle Battery Saver: a minute without input in a world, 10 frames a second and a dimmed
+    /// view until the next touch.
+    pub idle_saver: bool,
     /// Screen Margin X and Y: the HUD and menus keep this far from the left and right edges
     /// (X) and the top and bottom (Y), in percent of the screen's short side (0..=10), on top
     /// of iOS's safe area where that is larger, so nothing sits under rounded corners or a
@@ -142,6 +145,7 @@ impl Default for Phone {
             metal_hud: false,
             diagnostics: false,
             indicator: true,
+            idle_saver: true,
             screen_margin: [0, 0],
             apply_at_start: false,
         }
@@ -181,6 +185,7 @@ impl Phone {
                 "metalHud" => p.metal_hud = flag(p.metal_hud),
                 "diagnostics" => p.diagnostics = flag(p.diagnostics),
                 "indicator" => p.indicator = flag(p.indicator),
+                "idleSaver" => p.idle_saver = flag(p.idle_saver),
                 // `screenMargin` (one for every edge) was before X and Y.
                 "screenMargin" | "screenMarginX" | "screenMarginY" => {
                     let axes: &[usize] = match key {
@@ -201,7 +206,7 @@ impl Phone {
     }
     pub fn serialize(&self) -> String {
         format!(
-            "preset:{}\ncalmMenus:{}\nmetalfx:{}\ndynamicResolution:{}\nheatProtection:{}\nlowPowerMode:{}\nmemoryGuard:{}\nmetalHud:{}\ndiagnostics:{}\nindicator:{}\nscreenMarginX:{}\nscreenMarginY:{}\napplyAtStart:{}\n",
+            "preset:{}\ncalmMenus:{}\nmetalfx:{}\ndynamicResolution:{}\nheatProtection:{}\nlowPowerMode:{}\nmemoryGuard:{}\nmetalHud:{}\ndiagnostics:{}\nindicator:{}\nidleSaver:{}\nscreenMarginX:{}\nscreenMarginY:{}\napplyAtStart:{}\n",
             self.preset.name(),
             bool_text(self.calm_menus),
             bool_text(self.metalfx),
@@ -212,6 +217,7 @@ impl Phone {
             bool_text(self.metal_hud),
             bool_text(self.diagnostics),
             bool_text(self.indicator),
+            bool_text(self.idle_saver),
             self.screen_margin[0],
             self.screen_margin[1],
             bool_text(self.apply_at_start),
@@ -358,6 +364,16 @@ impl Governor {
             _ => cap = cap.min(30),
         }
         cap
+    }
+    /// Seconds without input before the Idle Battery Saver starts.
+    pub const IDLE_AFTER: f32 = 60.0;
+    /// The Idle Battery Saver's frame cap and how dark the view gets (0..1).
+    pub const IDLE_FPS: i32 = 10;
+    pub const IDLE_DIM: f32 = 0.55;
+    /// Whether the Idle Battery Saver holds the game now: `idle` seconds since the last input,
+    /// while playing in a world.
+    pub fn idle(phone: &Phone, idle: f32, in_world: bool) -> bool {
+        phone.idle_saver && in_world && idle >= Self::IDLE_AFTER
     }
     /// The share of Resolution Scale the world renders at now.
     pub fn resolution(&self, phone: &Phone) -> f32 {
@@ -510,6 +526,7 @@ mod tests {
             metal_hud: true,
             diagnostics: true,
             indicator: false,
+            idle_saver: false,
             screen_margin: [4, 2],
             apply_at_start: true,
         };

@@ -121,7 +121,21 @@ calls `crates/horizon-ios/src/imp/perf.rs`):
   left/right and top/bottom edges, or the safe area's inset where larger (`hud::gui_insets`); the
   HUD, menus, touch buttons and indicator move in with it. Quads and tiled backgrounds that cover
   the whole GUI stretch out to the window (`HudBatch::bleed`), so backgrounds, tints, the loading
-  screens and overlays still fill the screen (the notch's sides too).
+  screens and overlays still fill the screen (the notch's sides too). Plain fills and tiled
+  textures also run out at each GUI edge they touch (`bleed_edges`: list backgrounds, header and
+  footer lines, chat background); textured quads (sprites, text) never stretch. Changing a
+  margin tints the margin terracotta for 1.5 s with a line where the GUI ends
+  (`hud::margin_preview`, `game/phone.rs`).
+- **Idle Battery Saver** (`idleSaver`, default on): 60 s without input in a world → 10 FPS and a
+  55 % dim until the next touch (`Governor::idle`).
+- **Background save**: going to the home screen / app switcher (`WindowEvent::Occluded(true)`)
+  pauses a world in play and saves it (`went_to_background`), so iOS killing the app loses nothing.
+- Touch page extras (`horizon-controller.txt`): **Button Style** (`touchStyle`: classic, rounded
+  with icons, blocky = the resource pack's button sprite; labels keep ≥ 75 % alpha at any
+  opacity), **Haptics** (`touchHaptics`, default on: light for button presses/swings/places,
+  selection tick for hotbar picks, medium for broken blocks, heavy for damage;
+  `horizon_ios::haptic`), **Gyro Aim** (`touchGyro`, 0 = off, 50 % = 1:1; Core Motion device
+  motion, yaw about gravity + pitch, phone-as-a-window; `game/feel.rs`, `Motion::look`).
 - Two presets, separate (`gamepad::PadPreset`, `gamepad::TouchPreset`), not stored: matching
   values name the preset, anything else is Custom.
   - **Speed Preset** (Settings > Controller and > Touch): Default, Precise, Fast, Relaxed set the

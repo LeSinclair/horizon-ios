@@ -259,6 +259,7 @@ pub(super) fn rows(tab: Tab, s: &Settings) -> Vec<VRow> {
                 h(H::PhoneCalmMenus),
                 h(H::PhoneMemoryGuard),
                 h(H::PhoneIndicator),
+                h(H::PhoneIdleSaver),
                 h(H::PhoneMarginX),
                 h(H::PhoneMarginY),
                 VRow::Gap,
@@ -419,6 +420,10 @@ fn phone_description(h: H) -> Option<(Cost, &'static str)> {
         H::PhoneIndicator => (
             Cost::None,
             "A dot in the corner while playing: orange hot, red very hot, yellow Low Power Mode.",
+        ),
+        H::PhoneIdleSaver => (
+            Cost::None,
+            "After a minute without touching the screen in a world, the game drops to 10 frames a second and dims until you touch it again. Saves battery while you're away.",
         ),
         H::PhoneMarginX => (
             Cost::None,

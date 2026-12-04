@@ -873,9 +873,31 @@ pub fn safe_area() -> [u32; 4] {
 static SCREEN_MARGIN: [std::sync::atomic::AtomicU32; 2] =
     [const { std::sync::atomic::AtomicU32::new(0) }; 2];
 pub fn set_screen_margin(x: u32, y: u32) {
+    let mut changed = false;
     for (cell, v) in SCREEN_MARGIN.iter().zip([x, y]) {
-        cell.store(v.min(25), std::sync::atomic::Ordering::Relaxed);
+        changed |= cell.swap(v.min(25), std::sync::atomic::Ordering::Relaxed) != v.min(25);
     }
+    let mut preview = MARGIN_PREVIEW.lock().unwrap_or_else(|e| e.into_inner());
+    // The first call (at start) only sets it; a change after that shows where it is.
+    match *preview {
+        None => *preview = Some(None),
+        Some(_) if changed => *preview = Some(Some(std::time::Instant::now())),
+        Some(_) => {}
+    }
+}
+
+/// When the Screen Margin last changed (`Some(None)`: set, never changed).
+static MARGIN_PREVIEW: std::sync::Mutex<Option<Option<std::time::Instant>>> = std::sync::Mutex::new(None);
+
+/// How strongly to show the margin's area now, 1 just after a Screen Margin change, fading out
+/// over a second and a half (0 otherwise), so dragging the slider shows where the GUI ends.
+pub fn margin_preview() -> f32 {
+    let preview = MARGIN_PREVIEW.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(Some(at)) = *preview else {
+        return 0.0;
+    };
+    let t = at.elapsed().as_secs_f32();
+    if t < 1.0 { 1.0 } else { (1.0 - (t - 1.0) / 0.5).max(0.0) }
 }
 /// The GUI's insets (left, top, right, bottom, physical pixels) in a `window`: the safe area,
 /// widened to Screen Margin.
@@ -1091,18 +1113,43 @@ impl HudBatch {
         }
         p
     }
-    /// A rectangle covering the whole GUI widened to the window, like `bleed_quad` (for
-    /// tiled backgrounds, whose tiles alone never cover it).
-    pub fn bleed_rect(&self, (x, y, w, h): (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
-        let [l, t, r, b] = self.bleed;
-        if x <= 0.0 && y <= 0.0 && x + w >= self.width && y + h >= self.height {
-            (x - l, y - t, w + l + r, h + t + b)
-        } else {
-            (x, y, w, h)
+    /// A plain colour (or tiled texture, which repeats instead of stretching) reaches out over
+    /// the safe area and Screen Margin at each edge of the GUI it touches: a list background,
+    /// a header line or a chat background runs on to the window's edge, while the buttons and
+    /// text over it stay inside. Unlike `bleed_quad` it needn't cover the whole GUI.
+    pub fn bleed_edges(&self, mut p: [[f32; 2]; 4]) -> [[f32; 2]; 4] {
+        if self.bleed == [0.0; 4] {
+            return p;
         }
+        let [l, t, r, b] = self.bleed;
+        for v in &mut p {
+            if v[0] <= 0.0 {
+                v[0] -= l;
+            } else if v[0] >= self.width {
+                v[0] += r;
+            }
+            if v[1] <= 0.0 {
+                v[1] -= t;
+            } else if v[1] >= self.height {
+                v[1] += b;
+            }
+        }
+        p
+    }
+    /// A rectangle widened like `bleed_edges` (for tiled backgrounds and separators, whose
+    /// tiles repeat out to the window's edge).
+    pub fn bleed_rect(&self, (x, y, w, h): (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
+        let p = self.bleed_edges([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
+        (p[0][0], p[0][1], p[2][0] - p[0][0], p[2][1] - p[0][1])
     }
     pub fn quad(&mut self, p: [[f32; 2]; 4], uv: [[f32; 2]; 4], color: u32) {
-        let p = self.bleed_quad(p);
+        // One texel everywhere is a plain fill: it runs out at the edges it touches. A texture
+        // only bleeds when it covers the whole GUI, so sprites and text never stretch.
+        let p = if uv.iter().all(|t| *t == uv[0]) {
+            self.bleed_edges(p)
+        } else {
+            self.bleed_quad(p)
+        };
         for i in [0, 1, 2, 0, 2, 3] {
             self.vertices.push(HudVertex {
                 pos: p[i],
@@ -1335,7 +1382,7 @@ impl HudBatch {
     /// Any four-cornered shape with a colour at each corner (in order round it), blended
     /// between them.
     pub fn fill_shaded(&mut self, atlas: &HudAtlas, p: [[f32; 2]; 4], c: [u32; 4]) {
-        let p = self.bleed_quad(p);
+        let p = self.bleed_edges(p);
         let r = atlas.white;
         let uv = [(r.u0 + r.u1) / 2.0, (r.v0 + r.v1) / 2.0];
         for i in [0, 1, 2, 0, 2, 3] {
@@ -1365,7 +1412,7 @@ impl HudBatch {
     ) {
         let r = atlas.white;
         let uv = [(r.u0 + r.u1) / 2.0, (r.v0 + r.v1) / 2.0];
-        let p = self.bleed_quad([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
+        let p = self.bleed_edges([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
         let c = [top, top, bottom, bottom];
         for i in [0, 1, 2, 0, 2, 3] {
             self.vertices.push(HudVertex {
@@ -2291,7 +2338,19 @@ mod tests {
         let button = [[10.0, 10.0], [210.0, 10.0], [210.0, 30.0], [10.0, 30.0]];
         assert_eq!(batch.bleed_quad(button), button);
         assert_eq!(batch.bleed_rect((0.0, 0.0, 600.0, 300.0)), (-34.0, -17.0, 668.0, 334.0));
-        assert_eq!(batch.bleed_rect((0.0, 0.0, 600.0, 40.0)), (0.0, 0.0, 600.0, 40.0));
+        // A header strip runs out at the top and sides, a list background in the middle only
+        // at the sides.
+        assert_eq!(batch.bleed_rect((0.0, 0.0, 600.0, 40.0)), (-34.0, -17.0, 668.0, 57.0));
+        assert_eq!(batch.bleed_rect((0.0, 40.0, 600.0, 200.0)), (-34.0, 40.0, 668.0, 200.0));
+        assert_eq!(batch.bleed_rect((10.0, 40.0, 100.0, 20.0)), (10.0, 40.0, 100.0, 20.0));
+        // A plain fill at the left edge runs out; a textured one (a sprite) doesn't.
+        let mut batch = batch;
+        let edge = [[0.0, 100.0], [50.0, 100.0], [50.0, 120.0], [0.0, 120.0]];
+        batch.quad(edge, [[0.5, 0.5]; 4], u32::MAX);
+        assert_eq!(batch.vertices.last().unwrap().pos, [-34.0, 120.0]);
+        let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        batch.quad(edge, uv, u32::MAX);
+        assert_eq!(batch.vertices.last().unwrap().pos, [0.0, 120.0]);
     }
     use super::*;
 
