@@ -12,29 +12,24 @@
 //! Overworld's level data: the game time, the day time and the weather, the
 //! game rules, the scoreboard, the maps and the entities waiting to arrive
 //! through a portal.
-
 use super::{
     Dim, ExperienceOrb, FallingBlock, Game, ItemEntity, Mob, boats, commands,
-    creaking::CreakingState, dragon, fireworks, lan::LanHost, lightning, machines, minecarts,
-    ominous_item_spawner, persist, raids::Raiding, sculk::SculkState, tnt, trident,
+    creaking::CreakingState, dragon, fireworks, lan::LanHost, lightning, machines,
+    minecarts, ominous_item_spawner, persist, raids::Raiding, sculk::SculkState, tnt,
+    trident,
 };
 use horizon_client::{
-    Result, block_entity_anim::BlockEntityAnims, random_tick_sections::RandomTickSections,
-    save::SaveDir, streaming::Streaming, tick_chunk_membership::TickChunkMembership,
-    ticket_levels::ChunkTickets, vanillagen::VanillaTerrain, world::World,
+    Result, block_entity_anim::BlockEntityAnims,
+    random_tick_sections::RandomTickSections, save::SaveDir, streaming::Streaming,
+    tick_chunk_membership::TickChunkMembership, ticket_levels::ChunkTickets,
+    vanillagen::VanillaTerrain, world::World,
 };
 use horizon_world::level::{LevelEvent, Ticks};
-use std::{
-    collections::HashMap,
-    sync::Arc,
-    time::{Duration, Instant},
-};
-
+use std::{collections::HashMap, sync::Arc, time::{Duration, Instant}};
 /// Server ticks a level other than the Overworld stays loaded with no player
 /// in it, before it is saved and closed (vanilla unloads a level's chunks
 /// once no ticket holds them; the Overworld stays loaded).
 const IDLE_TICKS: u32 = 300;
-
 /// A level that is not in place: every per-level field of `Game`.
 pub(super) struct Parked {
     world: World,
@@ -88,7 +83,6 @@ pub(super) struct Parked {
     /// Server ticks since a player was last in the level.
     idle: u32,
 }
-
 /// Which passes of the server tick the level in place runs: the first
 /// reads the network (`Hub::poll`), the last ends the tick for every player
 /// (`Hub::end_tick`). A tick with one level is both. `running` is the
@@ -102,7 +96,6 @@ pub(super) struct Pass {
     /// Set once this level's player packets were handled before block ticks.
     pub packets_drained: bool,
 }
-
 impl Default for Pass {
     fn default() -> Self {
         Self {
@@ -113,34 +106,28 @@ impl Default for Pass {
         }
     }
 }
-
 /// The levels not in place, by dimension.
 #[derive(Default)]
 pub(super) struct Levels {
     parked: HashMap<Dim, Parked>,
 }
-
 impl Levels {
     /// A parked level, without opening or loading it.
     pub(super) fn parked_world(&self, dim: Dim) -> Option<&World> {
         self.parked.get(&dim).map(|level| &level.world)
     }
-
     /// The world of the level not in place, in `dim`, to change.
     pub(super) fn parked_world_mut(&mut self, dim: Dim) -> Option<&mut World> {
         self.parked.get_mut(&dim).map(|level| &mut level.world)
     }
-
     /// The level not in place, in `dim`.
     pub(super) fn parked_mut(&mut self, dim: Dim) -> Option<&mut Parked> {
         self.parked.get_mut(&dim)
     }
-
     /// The mobs of a parked level.
     pub(super) fn parked_mobs(&self, dim: Dim) -> Option<&[Mob]> {
         self.parked.get(&dim).map(|level| level.mobs.as_slice())
     }
-
     /// The levels that are not in place, by dimension.
     /// The forced chunks of every level not in place, released.
     pub(super) fn release_parked_forced_chunks(&mut self) {
@@ -148,12 +135,10 @@ impl Levels {
             level.streaming.forced.clear();
         }
     }
-
     pub(super) fn parked_dims(&self) -> Vec<Dim> {
         self.parked.keys().copied().collect()
     }
 }
-
 impl Game<'_> {
     /// A new level for `dim`, opened from the save (`MinecraftServer.createLevels`).
     fn open_level(&self, dim: Dim) -> Result<Parked> {
@@ -220,7 +205,6 @@ impl Game<'_> {
             idle: 0,
         })
     }
-
     /// Exchange the level in place with `p`.
     fn swap_level(&mut self, p: &mut Parked) {
         use std::mem::swap;
@@ -282,17 +266,18 @@ impl Game<'_> {
         self.raiding.swap_level(&mut p.raiding);
         self.sculk.swap_level(&mut p.sculk);
         self.creaking.swap_level(&mut p.creaking);
-        // What only the client draws starts over.
         self.particles.clear();
         self.pickups.clear();
     }
-
     /// Put `target`'s level in place, opening it first if it is not loaded.
     /// The level that was in place is kept with the others; the shared
     /// clock and weather go with the swap. `host` is the hub when the caller
     /// holds it (`self.lan` is taken during the network tick).
-    pub(super) fn enter_level(&mut self, host: Option<&mut LanHost>, target: Dim) -> Result<()> {
-        // The in-frame game keeps its one level (`enter_dimension`).
+    pub(super) fn enter_level(
+        &mut self,
+        host: Option<&mut LanHost>,
+        target: Dim,
+    ) -> Result<()> {
         if self.options.execution_role.is_client() {
             return Ok(());
         }
@@ -304,17 +289,13 @@ impl Game<'_> {
             p.world.game_time = self.world.game_time;
             p.world.day_time = self.world.day_time;
             p.world.weather = self.world.weather;
-            // The game rules and the difficulty are the server's, not a
-            // level's: natural regeneration holds in every dimension.
             p.world.health_rules = self.world.health_rules;
-            // The sculk tables' watched blocks are built once per game.
             p.world.watched = std::mem::take(&mut self.world.watched);
             self.swap_level(&mut p);
             p.idle = 0;
             let left = std::mem::replace(&mut self.dim, target);
             self.levels.parked.insert(left, p);
             if opened {
-                // The new streaming's radius and meshing options.
                 self.apply_settings();
             }
         }
@@ -327,7 +308,6 @@ impl Game<'_> {
         }
         Ok(())
     }
-
     /// The entity's memory (its UUID and the compound it was loaded with)
     /// moves with it from the level not in place to the level in place, so
     /// it is saved in the other level as it was.
@@ -344,7 +324,6 @@ impl Game<'_> {
             self.persist.raw.insert(id, r);
         }
     }
-
     /// Far terrain for a client in `dim`: the level in place may be another
     /// one, the server ticking its levels in turn.
     pub(super) fn lod_source_in(
@@ -357,7 +336,6 @@ impl Game<'_> {
         let parked = self.levels.parked.get(&dim)?;
         Some(parked.streaming.lod_source())
     }
-
     /// Put `dim`'s level in place for a command whose source is there
     /// (`execute in`, `execute at` a player in another level), opening it if
     /// nobody is in it; returns the level to put back afterwards. Only a
@@ -375,7 +353,6 @@ impl Game<'_> {
             }
         }
     }
-
     /// One server tick (`MinecraftServer.tickServer`): each level with
     /// players or forced chunks in turn (`tickChildren`), its chunks streamed
     /// and loaded and its world ticked. The first pass reads the network and runs the
@@ -384,18 +361,15 @@ impl Game<'_> {
     /// run. The native server tick hook brackets it (`ServerTickStart` before
     /// the first level, `ServerTickEnd` after the last).
     pub(super) fn tick_server(&mut self, paused: bool) -> Result<()> {
-        // `tickRateManager.tick()` once per server tick, before any level
-        // (each `ServerLevel.tick` only reads `runsNormally`), and the native
-        // `ServerTickStart` before that level work, where NeoForge fires
-        // `ServerTickEvent.Pre`. A paused pass and a held server tick nothing.
-        let running = (!paused && !self.agent.hold_server).then(|| self.clock.world_runs());
+        let running = (!paused && !self.agent.hold_server)
+            .then(|| self.clock.world_runs());
         if let Some(running) = running
             && (self.serving.is_some() || self.options.dedicated.is_some())
         {
             self.native_lifecycle_server_tick_start(running);
         }
-        let observe_level =
-            running.is_some() && (self.serving.is_some() || self.options.dedicated.is_some());
+        let observe_level = running.is_some()
+            && (self.serving.is_some() || self.options.dedicated.is_some());
         let dims = self.levels_to_tick();
         let n = dims.len();
         let mut result = Ok(());
@@ -416,7 +390,8 @@ impl Game<'_> {
             self.update_dedicated_streaming();
             self.update_world();
             result = horizon_client::block_contact::in_level(
-                (self.serving.is_some() || self.options.dedicated.is_some()).then_some(dim.id()),
+                (self.serving.is_some() || self.options.dedicated.is_some())
+                    .then_some(dim.id()),
                 || {
                     if paused {
                         self.tick_lan(true);
@@ -449,18 +424,14 @@ impl Game<'_> {
             self.native_lifecycle.cancel_server_tick();
             return Err(error);
         }
-        // `ServerTickEnd`: an errored tick or an idle-close failure (at
-        // the `?` above) never reaches this site.
         self.native_lifecycle_server_tick_end(paused);
         Ok(())
     }
-
     /// `tick_server` as a server thread runs it. With `HORIZON_SPIKES=MS`, a
     /// tick longer than MS is logged with its thread CPU time and spans.
     pub(super) fn tick_server_timed(&mut self, paused: bool) -> Result<()> {
         self.tick_server_spans(paused, |_, _, _| {})
     }
-
     /// `tick_server_timed`, handing the tick's wall time, thread CPU time
     /// and spans (milliseconds) to `record` while spans are on: a dedicated
     /// server's performance report turns them on to record its ticks.
@@ -478,29 +449,27 @@ impl Game<'_> {
         let cpu = horizon_client::spans::thread_cpu()
             .zip(cpu)
             .map(|(end, start)| (end - start).as_secs_f32() * 1000.0);
-        // Taken every tick: nothing else takes this thread's spans.
         let spans = horizon_client::spans::take();
-        if let Some(threshold) = self.options.spikes
-            && wall > threshold
-        {
+        if let Some(threshold) = self.options.spikes && wall > threshold {
             let cpu = cpu.map_or_else(String::new, |c| format!(", cpu {c:.1} ms"));
             log::info!(
-                "Horizon: slow tick {wall:.1} ms{cpu} ({} mobs): {}",
-                self.mobs.len(),
-                horizon_client::spans::describe(&spans)
+                "Horizon: slow tick {wall:.1} ms{cpu} ({} mobs): {}", self.mobs.len(),
+                horizon_client::spans::describe(& spans)
             );
         }
         record(wall, cpu, spans);
         result
     }
-
     /// The end of `MinecraftServer.runServer`'s loop for a server thread: a
     /// finished `/tick sprint` reports to the operators as the server, then
     /// the next tick starts one tick length after this one, or straight away
     /// while the sprint runs (`checkShouldSprintThisTick`).
-    pub(super) fn wait_for_next_server_tick(&mut self, next: &mut Instant, paused: bool) {
+    pub(super) fn wait_for_next_server_tick(
+        &mut self,
+        next: &mut Instant,
+        paused: bool,
+    ) {
         if let Some(report) = self.clock.take_sprint_report() {
-            // ServerTickRateManager.finishTickSprint: the server's sendSuccess.
             self.console_broadcast = Some(true);
             self.sprint_report(&report);
             self.console_broadcast = None;
@@ -517,8 +486,6 @@ impl Game<'_> {
         }
         *next += self.clock.tick_duration();
         if *next > now {
-            // The chunks loading (the players', force-loaded ones, a
-            // `/pregen` task) keep the workers fed until the next tick.
             self.pump_chunks(*next, paused);
             let now = Instant::now();
             if *next > now {
@@ -528,15 +495,24 @@ impl Game<'_> {
             *next = now;
         }
     }
-
     /// The levels this server tick runs, in `MinecraftServer.levels` order
     /// (the Overworld, the Nether, the End): every level with a player in
     /// it, forced chunks or a `/pregen` task, or the Overworld while idle.
     pub(super) fn levels_to_tick(&self) -> Vec<Dim> {
-        let guests = self
-            .lan
-            .as_ref()
-            .map_or(&[][..], |h| h.hub.guests.as_slice());
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn astral_keep_level(
+                game: &crate::game::Game<'_>,
+            ) -> std::ops::ControlFlow<Vec<Dim>> {
+                if !::horizon_client_render::mod_list::native_gate("astral_cruiser") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                crate::game::astral_cruiser::levels_to_tick(game)
+            }
+            astral_keep_level(&*self)
+        } {
+            return __horizon_mixins_return;
+        }
+        let guests = self.lan.as_ref().map_or(&[][..], |h| h.hub.guests.as_slice());
         let mut dims: Vec<Dim> = [Dim::Overworld, Dim::Nether, Dim::End]
             .into_iter()
             .filter(|d| {
@@ -549,16 +525,10 @@ impl Game<'_> {
                         .is_some_and(|p| !p.streaming.forced.is_empty())
                 };
                 guests.iter().any(|g| g.dimension == d.id())
-                    || self.player_bed_levels().any(|b| b == *d)
-                    || forced
-                    // A game test runs in its own level, players or not.
+                    || self.player_bed_levels().any(|b| b == *d) || forced
                     || self.game_tests.has_tests_in(*d)
                     || self.pregen_level() == Some(*d)
-                    // A pending portal arrival keeps its destination level
-                    // running so it can land and tick (the portal ticket).
                     || !self.arrival_chunks(*d).is_empty()
-                    // A portal ticket keeps its dimension active
-                    // (`TicketType.shouldKeepDimensionActive`).
                     || !self.portal_ticket_chunks(*d).is_empty()
             })
             .collect();
@@ -567,7 +537,6 @@ impl Game<'_> {
         }
         dims
     }
-
     /// The chunks holding a portal ticket in `dim`'s level (`placePortalTicket`).
     pub(super) fn portal_ticket_chunks(&self, dim: Dim) -> Vec<(i32, i32)> {
         if dim == self.dim {
@@ -579,12 +548,10 @@ impl Game<'_> {
                 .map_or_else(Vec::new, |p| p.tickets.portal_chunks().collect())
         }
     }
-
     /// Count the parked levels' empty ticks, and save and close the ones
     /// (other than the Overworld) nobody has been in for a while.
     pub(super) fn close_idle_levels(&mut self) -> Result<()> {
         let occupied = self.levels_to_tick();
-        // A vehicle waiting there for its rider's arrival in another level.
         let waiting: Vec<Dim> = self
             .levels
             .parked
@@ -609,7 +576,6 @@ impl Game<'_> {
         let back = self.dim;
         for dim in closing {
             self.enter_level(None, dim)?;
-            // Its chunks leave with it: the mods hear before its last save.
             let chunks: Vec<_> = self.world.chunks.values().cloned().collect();
             self.native_chunks_changed(&chunks);
             self.save_level(true)?;
@@ -618,7 +584,6 @@ impl Game<'_> {
         }
         Ok(())
     }
-
     /// Save every parked level (`MinecraftServer.saveAllChunks`); the level
     /// in place is the caller's to save.
     pub(super) fn save_parked_levels(&mut self, wait: bool) -> Result<()> {
@@ -632,5 +597,10 @@ impl Game<'_> {
             self.save_level(wait)?;
         }
         self.enter_level(None, back)
+    }
+}
+impl Parked {
+    pub fn __horizon_mixins_astral_cruiser_parked_world(&self) -> &World {
+        &self.world
     }
 }

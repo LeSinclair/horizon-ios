@@ -274,64 +274,45 @@
 //! either (`tests::hook_points_stay_hookable`).
 use super::native_lifecycle::{NativeLifecycleContext, ServerTickPhase, WorldPhase};
 use super::{
-    Game, GameLevel, LevelDimension, Screen,
-    execution_role::ExecutionRole,
-    native_block_entity_draw::BlockEntityDraw,
-    native_panel_recipes::RecipePage,
+    Game, GameLevel, LevelDimension, Screen, execution_role::ExecutionRole,
+    native_block_entity_draw::BlockEntityDraw, native_panel_recipes::RecipePage,
     native_server::{NativeCommand, NativeServerPlayer},
 };
 use horizon_client::{
-    atlas_sources::qualified,
-    biome::BiomeColors,
-    block_entities::Pos,
-    chat::ChatSource,
+    atlas_sources::qualified, biome::BiomeColors, block_entities::Pos, chat::ChatSource,
     containers::{BlockEntity, MOD_MENUS, ModBlockEntity, ModContainer, ModFluidTanks},
     crafting::{CustomRecipe, Ingredient, recipe_result},
-    extras::Corner,
-    extras_hud::Corners,
-    fast_hash::FxHashMap,
-    first_person::Hand,
+    extras::Corner, extras_hud::Corners, fast_hash::FxHashMap, first_person::Hand,
     health::{HurtSource, Hurting},
     hud::{HudBatch, rgba},
-    items::ItemStack,
-    keybinds,
-    mobs::{Damage, Who},
+    items::ItemStack, keybinds, mobs::{Damage, Who},
     mod_list::{self, Installed, NativePage},
     particles::{ParticleOptions, ParticleType},
     text::Text,
 };
 use horizon_core::{
-    geometry::Direction,
-    position::BlockPos,
-    ticks::{ScheduleResult, TickPriority},
+    geometry::Direction, position::BlockPos, ticks::{ScheduleResult, TickPriority},
 };
 use horizon_world::{
-    consumable::UseAnimation,
-    fluid::{FluidKind, FluidState},
+    consumable::UseAnimation, fluid::{FluidKind, FluidState},
     level::{BlockId, LevelAccess, PlacementContext, Ticks},
-    nbt::Compound,
-    registry::{BlockRegistry, BlockStateId},
+    nbt::Compound, registry::{BlockRegistry, BlockStateId},
 };
 use std::{
-    fs,
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
+    fs, path::{Path, PathBuf},
+    sync::Arc, time::Duration,
 };
 use winit::{event::MouseButton, keyboard::KeyCode};
-
 /// `Level.setBlock`'s flags, for the `native_set_block_property` helpers:
 /// `flags::UPDATE_CLIENTS` as a vanilla crop grows, `flags::UPDATE_ALL` as a
 /// furnace sets its `lit`. Horizon sends every write to players, so
 /// `UPDATE_CLIENTS`, `UPDATE_INVISIBLE` and `UPDATE_IMMEDIATE` change nothing
 /// yet.
 pub(super) use horizon_world::level::flags;
-
 /// The hook points' API version. The launcher reads this line from the
 /// source it builds; keep its form.
 #[allow(dead_code)]
 pub(crate) const NATIVE_HOOKS_API: u32 = 80;
-
 impl GameLevel<'_> {
     /// An authoritative server committed a changed state through `Level.setBlock`.
     /// The world contains `new`; block side effects and neighbour updates follow.
@@ -345,7 +326,6 @@ impl GameLevel<'_> {
     ) {
         let _ = (dimension, pos, old, new);
     }
-
     /// An authoritative server is about to deliver `neighborChanged`.
     /// State and block IDs are valid in this level's registries for this call.
     #[inline(always)]
@@ -359,7 +339,6 @@ impl GameLevel<'_> {
     ) {
         let _ = (dimension, pos, state, changed, moved);
     }
-
     /// On an authoritative server, a fluid flows or fire spreads from `from`
     /// into `to` (`kind` is `fluid` or `fire`): `FlowingFluid.spreadTo`, and
     /// `FireBlock.tick` setting fire to `to` or burning it (`checkBurnOut`).
@@ -376,7 +355,6 @@ impl GameLevel<'_> {
     ) {
         let _ = (dimension, kind, from, to, canceled);
     }
-
     /// On an authoritative server, the piston at `piston` is about to push
     /// the blocks at `push` one step `direction` (`[0, 1, 0]` is up; pulling
     /// when it retracts) and destroy those at `destroy`:
@@ -417,25 +395,30 @@ impl GameLevel<'_> {
     ) {
         let _ = (dimension, pos, state, face, direct, signal);
     }
-
     /// `BlockState.isSignalSource`: set `source` for a block of yours that
     /// gives a signal, so redstone wire beside it connects to it. Authoritative
     /// servers only. API 38.
     #[inline(always)]
-    pub(super) fn native_is_signal_source(&self, state: BlockStateId, source: &mut bool) {
+    pub(super) fn native_is_signal_source(
+        &self,
+        state: BlockStateId,
+        source: &mut bool,
+    ) {
         let _ = (state, source);
     }
-
     /// `BlockState.hasAnalogOutputSignal`: set `output` for a block of yours
     /// that comparators read (how full or far along it is, as a composter's
     /// level), so they ask `native_analog_output`. Asked from inside the
     /// level's update: answer from `state` alone. Authoritative servers only.
     /// API 64.
     #[inline(always)]
-    pub(super) fn native_has_analog_output(&self, state: BlockStateId, output: &mut bool) {
+    pub(super) fn native_has_analog_output(
+        &self,
+        state: BlockStateId,
+        output: &mut bool,
+    ) {
         let _ = (state, output);
     }
-
     /// `BlockState.getAnalogOutputSignal`: the signal a comparator reads from
     /// the block `state` at `pos`, `face` the side that touches the comparator
     /// (or the conductor in front of it). `output` holds vanilla's answer:
@@ -458,7 +441,6 @@ impl GameLevel<'_> {
     ) {
         let _ = (dimension, pos, state, face, output);
     }
-
     /// An authoritative server's `ServerLevel.tickChunk` is about to
     /// random-tick the block `state` at `pos` (`BlockState.randomTick`):
     /// only blocks that tick randomly, a mod's as its vanilla template block
@@ -479,7 +461,6 @@ impl GameLevel<'_> {
     ) {
         let _ = (ticks, dimension, pos, state, handled);
     }
-
     /// An authoritative server is about to compute the state the block
     /// `state` at `pos` takes now that its neighbour in `direction` is
     /// `neighbour` (`BlockBehaviour.updateShape`). `state` may not be in the
@@ -506,18 +487,8 @@ impl GameLevel<'_> {
         neighbour: BlockStateId,
         new: &mut Option<BlockStateId>,
     ) {
-        let _ = (
-            ticks,
-            dimension,
-            pos,
-            state,
-            direction,
-            neighbour_pos,
-            neighbour,
-            new,
-        );
+        let _ = (ticks, dimension, pos, state, direction, neighbour_pos, neighbour, new);
     }
-
     /// On an authoritative server, `BlockState.canSurvive` for `state` at
     /// `pos` (`BlockBehaviour.canSurvive`), before the block answers it: as
     /// it is placed (`BlockItem.canPlace`), from a shape update of a block
@@ -537,7 +508,6 @@ impl GameLevel<'_> {
     ) {
         let _ = (dimension, pos, state, survives);
     }
-
     /// On an authoritative server, `VegetationBlock.mayPlaceOn` for the
     /// plant `state` on `ground` at `ground_pos`, before the plant answers
     /// it: the blocks a mod plant (one whose template is a vanilla plant,
@@ -556,7 +526,6 @@ impl GameLevel<'_> {
     ) {
         let _ = (dimension, state, ground, ground_pos, may);
     }
-
     /// An authoritative server's `ServerLevel.tickBlock` is about to run a
     /// due scheduled tick of the block `state` at `pos` (`BlockState.tick`):
     /// the block is still the one the tick was scheduled for. Change the
@@ -574,7 +543,6 @@ impl GameLevel<'_> {
     ) {
         let _ = (ticks, dimension, pos, state, handled);
     }
-
     /// A block is about to take the state it is placed in
     /// (`Block.getStateForPlacement(BlockPlaceContext)`), `state` the block's
     /// own default state. Answer only for your blocks: put the state you want
@@ -604,7 +572,6 @@ impl GameLevel<'_> {
     ) {
         let _ = (dimension, state, context, fluid, answer);
     }
-
     /// A block nothing in Horizon knows a `BonemealableBlock` for is about to
     /// take bone meal: vanilla's `BonemealableBlock.isValidBonemealTarget`,
     /// `state` the block's own state at `pos`. Answer `valid` for your own
@@ -629,7 +596,6 @@ impl GameLevel<'_> {
     ) {
         let _ = (dimension, pos, state, valid);
     }
-
     /// `BonemealableBlock.isBonemealSuccess` for a block that answered
     /// `native_is_valid_bonemeal_target`, after it did: set `success` to grow
     /// it this time. Vanilla draws the level's random here
@@ -646,7 +612,6 @@ impl GameLevel<'_> {
     ) {
         let _ = (dimension, pos, state, success);
     }
-
     /// `BonemealableBlock.performBonemeal` for a block that answered
     /// `native_is_valid_bonemeal_target` and whose `native_is_bonemeal_success`
     /// said yes: grow it here, `state` its state at `pos`. The meal is used up
@@ -664,7 +629,6 @@ impl GameLevel<'_> {
         let _ = (ticks, dimension, pos, state);
     }
 }
-
 /// What dropped the items [`Game::native_loot_drops`] hears.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
@@ -702,7 +666,6 @@ pub(crate) struct NativeLootDrops<'a> {
     /// @API:lead_drops@.
     pub(crate) used: bool,
 }
-
 /// A depth-tested outline of the client's block selection shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct NativeBlockRim {
@@ -710,7 +673,6 @@ pub(crate) struct NativeBlockRim {
     pub(crate) argb: u32,
     pub(crate) width: f32,
 }
-
 /// A camera-local visual light, with no gameplay light or shadow writes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct NativeColoredLight {
@@ -719,7 +681,6 @@ pub(crate) struct NativeColoredLight {
     pub(crate) radius: f32,
     pub(crate) intensity: f32,
 }
-
 /// The zoom a native mod asks for (`native_zoom`): the factor (1 is none),
 /// eased through the field of view like the spyglass when `smooth`, and the
 /// scale of mouse turning.
@@ -729,7 +690,6 @@ pub(crate) struct NativeZoom {
     pub(crate) smooth: bool,
     pub(crate) turn: f32,
 }
-
 /// The camera shake native mods ask for (`native_camera_shake`): turns in
 /// degrees, and an offset in blocks along the camera's right, up and back.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -739,20 +699,14 @@ pub(crate) struct NativeShake {
     pub(crate) roll: f32,
     pub(crate) offset: [f32; 3],
 }
-
 /// The largest turn a shake gives, in degrees, on each axis.
 const SHAKE_MAX_DEGREES: f32 = 10.0;
 /// The largest offset a shake gives, in blocks, along each axis.
 const SHAKE_MAX_OFFSET: f32 = 0.5;
-
 /// `shake` scaled by `scale` (Distortion Effects) and bounded on each axis;
 /// a value that isn't finite counts as none.
 fn bounded_shake(shake: NativeShake, scale: f32) -> NativeShake {
-    let scale = if scale.is_finite() {
-        scale.clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
+    let scale = if scale.is_finite() { scale.clamp(0.0, 1.0) } else { 1.0 };
     let turn = |v: f32| {
         if v.is_finite() {
             (v * scale).clamp(-SHAKE_MAX_DEGREES, SHAKE_MAX_DEGREES)
@@ -774,7 +728,6 @@ fn bounded_shake(shake: NativeShake, scale: f32) -> NativeShake {
         offset: shake.offset.map(shift),
     }
 }
-
 /// The pose a bounded shake multiplies into the projection, after the view
 /// bobbing: the offset, then roll, pitch and yaw.
 fn shake_pose(shake: NativeShake) -> glam::Mat4 {
@@ -784,7 +737,6 @@ fn shake_pose(shake: NativeShake) -> glam::Mat4 {
         * glam::Mat4::from_rotation_x(shake.pitch.to_radians())
         * glam::Mat4::from_rotation_y(shake.yaw.to_radians())
 }
-
 /// The minimap a native mod shows (`native_minimap`), drawn by Horizon's
 /// minimap: its corner, its side in GUI pixels, blocks per map pixel,
 /// turning with the player or north up, round or square.
@@ -796,7 +748,6 @@ pub(crate) struct NativeMinimap {
     pub(crate) rotate: bool,
     pub(crate) round: bool,
 }
-
 /// A mod block's screen over its menu (`native_screen`): its size, where
 /// each of the container's slots is (`Slot.x`, `Slot.y`; none hides the
 /// slot, and so do slots past the list; the server's menu does not have a
@@ -816,7 +767,6 @@ pub struct NativeScreen {
     /// (`native_screen_draw`); Horizon leaves them out.
     pub own_labels: bool,
 }
-
 /// The open screen, for the screen hooks (`native_screen_render_post`, the
 /// mouse ones `native_screen_mouse_button_pressed_pre`, `..._released_pre` and
 /// `native_screen_mouse_scrolled_pre`, and the key ones
@@ -861,7 +811,6 @@ pub struct NativeScreenView<'a> {
     /// 1): what the screen draws animation against.
     pub partial_tick: f32,
 }
-
 /// The mod screen open on this client: the block it is for, the key its
 /// slots are under, the window id of its menu, and the menu's data slots as
 /// the server sent them.
@@ -872,7 +821,6 @@ pub(super) struct OpenNativeScreen {
     screen: NativeScreen,
     data: Vec<i32>,
 }
-
 impl OpenNativeScreen {
     /// Data slot `id` of window `window`'s menu: false for another window's
     /// (an old or replaced one), which this screen leaves alone.
@@ -880,7 +828,6 @@ impl OpenNativeScreen {
         if window != self.window {
             return false;
         }
-        // A menu's data slot ids are small; a bad one is dropped.
         if let Ok(i @ 0..256) = usize::try_from(id) {
             if self.data.len() <= i {
                 self.data.resize(i + 1, 0);
@@ -890,7 +837,6 @@ impl OpenNativeScreen {
         true
     }
 }
-
 /// The player as a native mod reads it.
 #[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
@@ -904,7 +850,6 @@ pub(crate) struct NativePlayer {
     /// `minecraft:overworld`, `minecraft:the_nether`, `minecraft:the_end`.
     pub(crate) dimension: &'static str,
 }
-
 /// The world's clock as a client mod reads it (`native_clock`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NativeClock {
@@ -915,7 +860,6 @@ pub(crate) struct NativeClock {
     /// it modulo 24000 for the hour; `/time set` can make it negative.
     pub(crate) day_time: i64,
 }
-
 /// A native mod as Options > Mods lists it (`native_mods`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct NativeMod {
@@ -928,7 +872,6 @@ pub(crate) struct NativeMod {
     /// lists them first; `native_mod_key` reads the player's choice.
     pub(crate) keys: Vec<[String; 3]>,
 }
-
 /// An item the panel shows (`native_panel_items`): its id
 /// (`minecraft:diamond`), a count (1 draws none) and its components beyond
 /// the item's own, in vanilla's item syntax, or "".
@@ -938,7 +881,6 @@ pub(crate) struct NativeStack {
     pub(crate) count: u32,
     pub(crate) components: String,
 }
-
 /// How the panel lays out a recipe of `native_panel_recipes`.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -955,7 +897,6 @@ pub(crate) enum NativeRecipeLayout {
     /// A potion and an ingredient, an arrow and the result.
     Brewing,
 }
-
 /// A recipe the panel shows (`native_panel_recipes`). Each slot, and the
 /// result, cycles through its stacks, one a second; an empty slot shows
 /// nothing.
@@ -972,7 +913,6 @@ pub(crate) struct NativeRecipeView {
     /// The action button beside it: none, enabled, or shown greyed.
     pub(crate) action: Option<bool>,
 }
-
 /// What the player did on a native mod's panel (`native_panel_event`).
 #[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
@@ -989,12 +929,7 @@ pub(crate) enum NativePanelEvent {
     /// A click on a slot of a recipe the panel shows: the recipe's index in
     /// `native_panel_recipes`' list and the slot's in it (the results come
     /// after the slots), and the stack it showed then.
-    SlotClicked {
-        recipe: u32,
-        slot: u32,
-        stack: NativeStack,
-        right: bool,
-    },
+    SlotClicked { recipe: u32, slot: u32, stack: NativeStack, right: bool },
     /// The action button of the recipe at this index.
     Action(u32),
     /// The player turned the recipes' page: the index of the first recipe
@@ -1005,7 +940,6 @@ pub(crate) enum NativePanelEvent {
     /// The player picked the tab at this index.
     Tab(u32),
 }
-
 /// An item of [`NativeRecipes::items`], by its index there, with a count
 /// and the components it has beyond the item's own, in vanilla's item
 /// syntax (`[minecraft:potion_contents={potion:"minecraft:swiftness"}]`),
@@ -1017,7 +951,6 @@ pub(crate) struct NativeRecipeStack {
     pub(crate) count: u32,
     pub(crate) components: String,
 }
-
 /// The station a recipe is made at.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1032,7 +965,6 @@ pub(crate) enum NativeRecipeKind {
     Smithing,
     Brewing,
 }
-
 /// A recipe of [`NativeRecipes`].
 #[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
@@ -1063,7 +995,6 @@ pub(crate) struct NativeRecipe {
     /// show (campfire, stonecutting, smithing, brewing).
     pub(crate) book_id: i32,
 }
-
 /// An item of [`NativeRecipes::items`].
 #[allow(dead_code)]
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1075,7 +1006,6 @@ pub(crate) struct NativeItem {
     /// Its item tags, without the `#`.
     pub(crate) tags: Vec<String>,
 }
-
 /// Every item and recipe the game knows (`native_recipes`): `items` in the
 /// registry's order, which each [`NativeRecipeStack::item`] indexes; the
 /// recipes are the book's in its order, then campfire, stonecutting,
@@ -1086,7 +1016,6 @@ pub(crate) struct NativeRecipes {
     pub(crate) items: Vec<NativeItem>,
     pub(crate) recipes: Vec<NativeRecipe>,
 }
-
 /// The mappings `native_mapping` answers for, with the key their default
 /// binding is (none: a mouse button, attack or use).
 #[allow(dead_code)]
@@ -1101,14 +1030,16 @@ const MAPPINGS: [(&str, Option<KeyCode>); 9] = [
     ("key.attack", None),
     ("key.use", None),
 ];
-
 /// What a `ScreenEvent.CharacterTyped.Pre` leaves of `text`, given `canceled`
 /// (whether a hook cancelled character `c`): the cancelled printable
 /// characters are gone and every other character stays, control characters
 /// included — a text box reads Backspace, Delete or Escape as keys and vanilla
 /// fires no `charTyped` for them, so they are never offered to the hook.
 /// `None` when nothing is left to type.
-fn screen_text_hooked(text: &str, mut canceled: impl FnMut(char) -> bool) -> Option<String> {
+fn screen_text_hooked(
+    text: &str,
+    mut canceled: impl FnMut(char) -> bool,
+) -> Option<String> {
     let mut left = String::with_capacity(text.len());
     for c in text.chars() {
         if !c.is_control() && canceled(c) {
@@ -1121,7 +1052,6 @@ fn screen_text_hooked(text: &str, mut canceled: impl FnMut(char) -> bool) -> Opt
     }
     Some(left)
 }
-
 /// What a key press's characters leave for a text box after the
 /// `ScreenEvent.CharacterTyped.Pre` hook: the characters no mod cancelled,
 /// control ones gone (the key's own handling takes those, and vanilla fires
@@ -1131,11 +1061,117 @@ fn chars_to_type(text: &str, canceled: impl FnMut(char) -> bool) -> Option<Strin
     let text: String = left.chars().filter(|c| !c.is_control()).collect();
     (!text.is_empty()).then_some(text)
 }
-
 /// The hook points. Each does nothing in Horizon.
 impl Game<'_> {
     /// Once a frame, in a world or not, after Horizon's extras.
     pub(super) fn native_frame(&mut self, elapsed: Duration) {
+        {
+            fn astral_frame(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("astral_cruiser") {
+                    return;
+                }
+                crate::game::astral_cruiser::window_frame(game);
+            }
+            astral_frame(&mut *self)
+        };
+        {
+            fn distant_horizons_frame(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("distant_horizons") {
+                    return;
+                }
+                crate::game::distant_horizons_bridge::frame(game);
+            }
+            distant_horizons_frame(&mut *self)
+        };
+        {
+            fn freecam_frame(
+                game: &crate::game::Game<'_>,
+                elapsed: std::time::Duration,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("freecam") {
+                    return;
+                }
+                use crate::game::freecam as freecam;
+                freecam::frame(elapsed, game.native_playing());
+            }
+            freecam_frame(&*self, elapsed)
+        };
+        {
+            fn fullbright_frame(
+                game: &mut crate::game::Game<'_>,
+                elapsed: std::time::Duration,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate(
+                    "fullbright_horizon",
+                ) {
+                    return;
+                }
+                crate::game::mod_fullbright_glue::on_frame(game, elapsed);
+            }
+            fullbright_frame(&mut *self, elapsed)
+        };
+        {
+            fn inventory_profiles_frame(
+                game: &mut crate::game::Game<'_>,
+                elapsed: std::time::Duration,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate(
+                    "inventory_profiles",
+                ) {
+                    return;
+                }
+                crate::game::mod_inventory_profiles_glue::on_frame(game, elapsed);
+            }
+            inventory_profiles_frame(&mut *self, elapsed)
+        };
+        {
+            fn mousetricks_frame(
+                game: &mut crate::game::Game<'_>,
+                elapsed: std::time::Duration,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("mousetricks") {
+                    return;
+                }
+                game.mousetricks_frame(elapsed);
+            }
+            mousetricks_frame(&mut *self, elapsed)
+        };
+        {
+            fn official_recipes_frame(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("recipes") {
+                    return;
+                }
+                crate::game::official_recipes_glue::frame(game);
+            }
+            official_recipes_frame(&mut *self)
+        };
+        {
+            fn toggle_sprint_frame(
+                game: &mut crate::game::Game<'_>,
+                elapsed: std::time::Duration,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("toggle_sprint") {
+                    return;
+                }
+                crate::game::mod_toggle_sprint_glue::on_frame(game, elapsed);
+            }
+            toggle_sprint_frame(&mut *self, elapsed)
+        };
+        {
+            fn xtoxray_frame(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("xtoxray") {
+                    return;
+                }
+                use horizon_client_render::mesher::xtoxray;
+                if xtoxray::active() && game.native_window()
+                    && (game.integrated.is_none() || game.published_port().is_some())
+                {
+                    xtoxray::set_active(false);
+                    game.all_sections_changed();
+                }
+            }
+            xtoxray_frame(&mut *self)
+        };
         let _ = elapsed;
     }
     /// Render-thread notification after a resource-pack reload has applied successfully.
@@ -1145,7 +1181,133 @@ impl Game<'_> {
     /// Once a tick, in every `Game`: the window's (in single player, on LAN
     /// and on servers), and the server's own (`native_window` is false
     /// there: the single player server thread, a dedicated server).
-    pub(super) fn native_tick(&mut self) {}
+    pub(super) fn native_tick(&mut self) {
+        {
+            fn carryblock_tick(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("carryblock") {
+                    return;
+                }
+                game.carryblock_tick();
+            }
+            carryblock_tick(&mut *self)
+        };
+        {
+            fn treefall_tick(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("treefall") {
+                    return;
+                }
+                game.treefall_tick();
+            }
+            treefall_tick(&mut *self)
+        };
+        {
+            fn biomecompass_tick(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("biomecompass") {
+                    return;
+                }
+                game.biomecompass_tick();
+            }
+            biomecompass_tick(&mut *self)
+        };
+        {
+            fn astral_tick(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("astral_cruiser") {
+                    return;
+                }
+                crate::game::astral_cruiser::tick(game);
+            }
+            astral_tick(&mut *self)
+        };
+        {
+            fn basic_hud_tick(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("basic_hud") {
+                    return;
+                }
+                use crate::game::{basic_hud as m, basic_hud_players as players};
+                if !game.native_on(m::ID) || !game.native_window() {
+                    return;
+                }
+                let Some(own) = game.player.as_ref().map(|p| p.health.dead_or_dying())
+                else {
+                    m::pops(|p| p.clear());
+                    return;
+                };
+                if own {
+                    let name = game.own_profile_name();
+                    m::pops(|p| p.forget(&name));
+                }
+                for other in players::others(game).into_iter().filter(|p| !p.alive) {
+                    m::pops(|p| p.forget(&other.name));
+                }
+            }
+            basic_hud_tick(&mut *self)
+        };
+        {
+            fn blockscope_tick(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("blockscope") {
+                    return;
+                }
+                crate::game::native_blockscope_glue::tick(game);
+            }
+            blockscope_tick(&mut *self)
+        };
+        {
+            fn freecam_tick(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("freecam") {
+                    return;
+                }
+                use crate::game::freecam as freecam;
+                if !game.native_on(freecam::ID) {
+                    if let Some(freecam::Command::Exit) = freecam::disable() {
+                        game.camera_type = match freecam::camera_kind() {
+                            1 => crate::game::perspective::CameraType::ThirdPersonBack,
+                            2 => crate::game::perspective::CameraType::ThirdPersonFront,
+                            _ => crate::game::perspective::CameraType::FirstPerson,
+                        };
+                    }
+                    horizon_client::motion::freecam_gate::set_freeze(false);
+                    return;
+                }
+                let world_open = game.player.is_some();
+                let health = game.player.as_ref().map(|p| p.health.health());
+                if let Some(freecam::Command::Exit) = freecam::tick(world_open, health) {
+                    game.camera_type = match freecam::camera_kind() {
+                        1 => crate::game::perspective::CameraType::ThirdPersonBack,
+                        2 => crate::game::perspective::CameraType::ThirdPersonFront,
+                        _ => crate::game::perspective::CameraType::FirstPerson,
+                    };
+                }
+                horizon_client::motion::freecam_gate::set_freeze(
+                    freecam::freezes_player(),
+                );
+            }
+            freecam_tick(&mut *self)
+        };
+        {
+            fn itemnew_tick(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("itemnew") {
+                    return;
+                }
+                game.itemnew_tick();
+            }
+            itemnew_tick(&mut *self)
+        };
+        {
+            fn serverify_tick(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("serverify") {
+                    return;
+                }
+                use crate::game::serverify as m;
+                if !game.native_on(m::ID) || !game.native_window() {
+                    return;
+                }
+                for line in m::answers() {
+                    game.native_chat(&line);
+                }
+            }
+            serverify_tick(&mut *self)
+        };
+    }
     /// Before an eligible targeted block's selection outline is built.
     /// Cancel skips only the default block highlight, after normal HUD and game-mode gates.
     pub(super) fn native_block_highlight(
@@ -1169,7 +1331,10 @@ impl Game<'_> {
     /// At most 32 pairs of already-loaded base and transparent overlay sprites.
     /// Per-pixel alpha in the overlay marks full-bright material, without
     /// illuminating the surrounding block or changing gameplay light.
-    pub(super) fn native_emissive(&self, layers: &mut Vec<(&'static str, &'static str)>) {
+    pub(super) fn native_emissive(
+        &self,
+        layers: &mut Vec<(&'static str, &'static str)>,
+    ) {
         let _ = layers;
     }
     /// The world's phases, read-only; `error_text` carries the engine's
@@ -1259,6 +1424,486 @@ impl Game<'_> {
     /// `native_fill` and `native_text`. Skip a corner `native_corner_shown`
     /// says is taken.
     pub(super) fn native_hud(&mut self, batch: &mut HudBatch, corners: &mut Corners) {
+        {
+            fn carryblock_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("carryblock") {
+                    return;
+                }
+                game.carryblock_hud(batch, corners);
+            }
+            carryblock_hud(&mut *self, &mut *batch, &mut *corners)
+        };
+        {
+            fn biomecompass_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("biomecompass") {
+                    return;
+                }
+                game.biomecompass_hud(batch, corners);
+            }
+            biomecompass_hud(&mut *self, &mut *batch, &mut *corners)
+        };
+        {
+            fn armor_status_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("armor_status") {
+                    return;
+                }
+                crate::game::mod_armor_status_glue::on_hud(game, batch, corners);
+            }
+            armor_status_hud(&mut *self, &mut *batch, &mut *corners)
+        };
+        {
+            fn astral_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("astral_cruiser") {
+                    return;
+                }
+                crate::game::astral_cruiser::hud(game, batch);
+            }
+            astral_hud(&mut *self, &mut *batch)
+        };
+        {
+            fn basic_hud_draw(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("basic_hud") {
+                    return;
+                }
+                use crate::game::basic_hud as m;
+                use horizon_client::{extras::Corner, items::ItemStack, lang};
+                enum Icon {
+                    Effect(String),
+                    Item(ItemStack),
+                }
+                const ROW: f32 = 11.0;
+                const ICON: f32 = 10.0;
+                const CORNERS: [Corner; 4] = [
+                    Corner::TopLeft,
+                    Corner::TopRight,
+                    Corner::BottomLeft,
+                    Corner::BottomRight,
+                ];
+                if !game.native_on(m::ID) || game.player.is_none() {
+                    return;
+                }
+                let config = m::config(
+                    || game.native_setting(m::ID, "config"),
+                    m::Config::clone,
+                );
+                let mut rows: Vec<(Icon, String, u32)> = Vec::new();
+                if config.effects {
+                    for e in &game.potions.effects.list {
+                        if !config.shows_effect(e.id, e.ambient) {
+                            continue;
+                        }
+                        let mut name = lang::get(&format!("effect.minecraft.{}", e.id));
+                        if e.amplifier > 0 {
+                            name = format!(
+                                "{name} {}", lang::get(& format!("potion.potency.{}", e
+                                .amplifier))
+                            );
+                        }
+                        let text = format!("{name} {}", m::duration(e.duration));
+                        let sprite = format!(
+                            "mob_effect/{}", e.id.rsplit(':').next().unwrap_or(e.id)
+                        );
+                        rows.push((
+                            Icon::Effect(sprite),
+                            text,
+                            m::effect_colour(e.id, e.duration),
+                        ));
+                    }
+                }
+                if config.items {
+                    let mut tally = m::Tally { rows: Vec::new() };
+                    let carried = game
+                        .inventory
+                        .iter()
+                        .take(36)
+                        .chain(std::iter::once(&game.offhand));
+                    for s in carried.flatten() {
+                        let potion = s.item.ends_with("potion");
+                        if potion
+                            || [m::GOLDEN_APPLE, m::ENCHANTED_APPLE, m::TOTEM_ITEM]
+                                .contains(&&*s.item)
+                        {
+                            let mut one = s.clone();
+                            one.count = 1;
+                            tally
+                                .add(
+                                    (one.item.clone(), one.potion().map(str::to_owned), one),
+                                    s.count,
+                                );
+                        }
+                    }
+                    for ((_, _, stack), count) in tally.rows {
+                        let name = game.stack_display_name(&stack).plain();
+                        let text = format!("{} x{count}", name.trim_matches(['[', ']']));
+                        rows.push((Icon::Item(stack), text, m::INK));
+                    }
+                }
+                if config.totems {
+                    let name = game.own_profile_name();
+                    let count = m::pops(|p| p.get(&name));
+                    if count > 0 {
+                        let totem = ItemStack::new(m::TOTEM_ITEM, 1);
+                        rows.push((
+                            Icon::Item(totem),
+                            format!("{}: {count}", m::POPPED),
+                            m::TOTEM,
+                        ));
+                    }
+                }
+                if config.durability {
+                    let shield = |s: &&ItemStack| &*s.item == "minecraft:shield";
+                    let worn = game.armor.iter().flatten();
+                    let held = game
+                        .held()
+                        .filter(shield)
+                        .or(game.offhand.as_ref().filter(shield));
+                    for s in worn.chain(held) {
+                        let max = game
+                            .res
+                            .items()
+                            .get(&s.item)
+                            .map_or(0, |i| i.max_damage);
+                        if max > 0 {
+                            let left = max.saturating_sub(s.damage);
+                            rows.push((
+                                Icon::Item(s.clone()),
+                                m::durability_text(left, max),
+                                m::durability_colour(left, max),
+                            ));
+                        }
+                    }
+                }
+                if rows.is_empty() {
+                    return;
+                }
+                let Some(corner) = (0..4)
+                    .map(|i| CORNERS[(config.corner + i) % 4])
+                    .find(|c| game.native_corner_shown(*c)) else {
+                    return;
+                };
+                let text = rows
+                    .iter()
+                    .map(|r| game.native_text_width(&r.1))
+                    .fold(0.0, f32::max);
+                let w = ICON + text + 5.0;
+                let h = ROW * rows.len() as f32 + 2.0;
+                let (x, y) = corners.place(corner, w, h);
+                game.native_fill(batch, [x, y, w, h], m::BACKGROUND);
+                for (i, (icon, line, rgb)) in rows.iter().enumerate() {
+                    let top = y + 1.0 + ROW * i as f32;
+                    match icon {
+                        Icon::Effect(sprite) => {
+                            if let Some([sw, sh]) = game.native_sprite_size(sprite) {
+                                game.native_sprite(
+                                    batch,
+                                    sprite,
+                                    [0.0, 0.0, sw, sh],
+                                    [x + 1.0, top, ICON, ICON],
+                                );
+                            }
+                        }
+                        Icon::Item(stack) => {
+                            let start = batch.vertices.len();
+                            game.draw_item_model(batch, stack, x + 1.0, top);
+                            batch
+                                .scale_since(start, x + 1.0, top, ICON / 16.0, ICON / 16.0);
+                        }
+                    }
+                    game.native_text(
+                        batch,
+                        line,
+                        [x + ICON + 3.0, top + 1.5],
+                        *rgb,
+                        true,
+                    );
+                }
+            }
+            basic_hud_draw(&mut *self, &mut *batch, &mut *corners)
+        };
+        {
+            fn blockscope_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("blockscope") {
+                    return;
+                }
+                crate::game::native_blockscope_glue::hud(game, batch, corners);
+            }
+            blockscope_hud(&mut *self, batch, corners)
+        };
+        {
+            fn coords_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("coords_hud") {
+                    return;
+                }
+                use crate::game::official_coords_hud as m;
+                use horizon_client::extras::Corner;
+                if !game.native_on(m::ID) || !game.native_corner_shown(Corner::TopLeft) {
+                    return;
+                }
+                if !m::shown(|| game.native_setting(m::ID, "shown")) {
+                    return;
+                }
+                let Some(p) = game.native_player() else {
+                    return;
+                };
+                let lines = m::lines(p.x, p.y, p.z, p.yaw);
+                let w = lines
+                    .iter()
+                    .map(|l| game.native_text_width(l))
+                    .fold(0.0, f32::max) + 4.0;
+                let h = 10.0 * lines.len() as f32 + 2.0;
+                let (x, y) = corners.place(Corner::TopLeft, w, h);
+                game.native_fill(batch, [x, y, w, h], m::BACKGROUND);
+                for (i, line) in lines.iter().enumerate() {
+                    game.native_text(
+                        batch,
+                        line,
+                        [x + 2.0, y + 2.0 + 10.0 * i as f32],
+                        m::INK,
+                        true,
+                    );
+                }
+            }
+            coords_hud(&mut *self, &mut *batch, &mut *corners)
+        };
+        {
+            fn crosshair_indicator_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate(
+                    "crosshair_indicator",
+                ) {
+                    return;
+                }
+                crate::game::mod_crosshair_indicator_glue::on_hud(game, batch, corners);
+            }
+            crosshair_indicator_hud(&mut *self, &mut *batch, &mut *corners)
+        };
+        {
+            fn distant_horizons_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("distant_horizons") {
+                    return;
+                }
+                crate::game::distant_horizons_bridge::hud(game, batch, corners);
+            }
+            distant_horizons_hud(&mut *self, &mut *batch, &mut *corners)
+        };
+        {
+            fn fps_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("fps_overlay") {
+                    return;
+                }
+                use crate::game::official_fps_overlay as m;
+                if !game.native_on(m::ID) {
+                    return;
+                }
+                use horizon_client::extras::Corner;
+                let settings = {
+                    let game = &*game;
+                    m::settings(|key| game.native_setting(m::ID, key))
+                };
+                let corner = [
+                    Corner::TopLeft,
+                    Corner::TopRight,
+                    Corner::BottomLeft,
+                    Corner::BottomRight,
+                ][settings.corner];
+                if !game.native_corner_shown(corner) {
+                    return;
+                }
+                let text = settings.text(game.native_frame_rate());
+                let w = game.native_text_width(&text) + 4.0;
+                let (x, y) = corners.place(corner, w, 12.0);
+                game.native_fill(batch, [x, y, w, 12.0], m::BACKGROUND);
+                game.native_text(batch, &text, [x + 2.0, y + 2.0], m::INK, true);
+            }
+            fps_hud(&mut *self, &mut *batch, &mut *corners)
+        };
+        {
+            fn freecam_hud(game: &crate::game::Game<'_>, batch: &mut HudBatch) {
+                if !::horizon_client_render::mod_list::native_gate("freecam") {
+                    return;
+                }
+                use crate::game::freecam as freecam;
+                if !game.native_on(freecam::ID) {
+                    return;
+                }
+                let Some(text) = freecam::toast() else {
+                    return;
+                };
+                let width = game.native_text_width(&text);
+                let x = (batch.width - width) / 2.0;
+                let y = batch.height - 59.0;
+                game.native_fill(
+                    batch,
+                    [x - 4.0, y - 2.0, width + 8.0, 12.0],
+                    0x78000000,
+                );
+                game.native_text(batch, &text, [x, y], 0xFFFFFF, true);
+            }
+            freecam_hud(&*self, &mut *batch)
+        };
+        {
+            fn fullbright_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate(
+                    "fullbright_horizon",
+                ) {
+                    return;
+                }
+                crate::game::mod_fullbright_glue::on_hud(game, batch);
+            }
+            fullbright_hud(&mut *self, &mut *batch)
+        };
+        {
+            fn inventory_profiles_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate(
+                    "inventory_profiles",
+                ) {
+                    return;
+                }
+                crate::game::mod_inventory_profiles_glue::on_hud(game, batch, corners);
+            }
+            inventory_profiles_hud(&mut *self, &mut *batch, &mut *corners)
+        };
+        {
+            fn keystrokes_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("keystrokes") {
+                    return;
+                }
+                use crate::game::official_keystrokes as m;
+                if !game.native_on(m::ID) {
+                    return;
+                }
+                use horizon_client::extras::Corner;
+                let settings = {
+                    let game = &*game;
+                    m::settings(|key| game.native_setting(m::ID, key))
+                };
+                let corner = [
+                    Corner::TopLeft,
+                    Corner::TopRight,
+                    Corner::BottomLeft,
+                    Corner::BottomRight,
+                ][settings.corner];
+                if !game.native_corner_shown(corner) {
+                    return;
+                }
+                let mut down = |name: &str| {
+                    game.native_mapping(name).unwrap_or_default()
+                };
+                let view = m::View {
+                    moves: m::MOVES.map(&mut down),
+                    jump: down("key.jump").0,
+                    attack: down("key.attack").0,
+                    use_: down("key.use").0,
+                    cps: None,
+                };
+                let view = m::View {
+                    cps: settings.cps.then(|| game.native_clicks()),
+                    ..view
+                };
+                let (w, h) = m::SIZE;
+                let (x, y) = corners.place(corner, w, h);
+                let game = &*game;
+                for shape in m::shapes(&view, &|text| game.native_text_width(text)) {
+                    match shape {
+                        m::Shape::Fill([dx, dy, w, h], argb) => {
+                            game.native_fill(batch, [x + dx, y + dy, w, h], argb)
+                        }
+                        m::Shape::Text(text, [dx, dy], rgb, shadow) => {
+                            game.native_text(batch, &text, [x + dx, y + dy], rgb, shadow)
+                        }
+                    }
+                }
+            }
+            keystrokes_hud(&mut *self, &mut *batch, &mut *corners)
+        };
+        {
+            fn light_overlay_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("light_overlay") {
+                    return;
+                }
+                crate::game::mod_light_overlay_glue::on_hud(game, batch, corners);
+            }
+            light_overlay_hud(&mut *self, &mut *batch, &mut *corners)
+        };
+        {
+            fn status_effect_hud_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("status_effect_hud") {
+                    return;
+                }
+                crate::game::mod_status_effect_hud_glue::on_hud(game, batch, corners);
+            }
+            status_effect_hud_hud(&mut *self, &mut *batch, &mut *corners)
+        };
+        {
+            fn toggle_sprint_hud(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                corners: &mut horizon_client::extras_hud::Corners,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("toggle_sprint") {
+                    return;
+                }
+                crate::game::mod_toggle_sprint_glue::on_hud(game, batch, corners);
+            }
+            toggle_sprint_hud(&mut *self, &mut *batch, &mut *corners)
+        };
         let _ = (batch, corners);
     }
     /// A player right-clicks the entity `entity` (`Entity.getId`) of type
@@ -1320,15 +1965,552 @@ impl Game<'_> {
     /// (`key.keyboard.z`, `key.mouse.left`): keys on any screen (check
     /// `native_playing`), mouse buttons while playing. Repeats are left out.
     pub(super) fn native_key(&mut self, key: &str, pressed: bool) {
+        {
+            fn astral_key(game: &mut crate::game::Game<'_>, key: &str, pressed: bool) {
+                if !::horizon_client_render::mod_list::native_gate("astral_cruiser") {
+                    return;
+                }
+                crate::game::astral_cruiser::key(game, key, pressed);
+            }
+            astral_key(&mut *self, key, pressed)
+        };
+        {
+            fn crosshair_indicator_key(
+                game: &mut crate::game::Game<'_>,
+                key: &str,
+                pressed: bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate(
+                    "crosshair_indicator",
+                ) {
+                    return;
+                }
+                crate::game::mod_crosshair_indicator_glue::on_key(game, key, pressed);
+            }
+            crosshair_indicator_key(&mut *self, key, pressed)
+        };
+        {
+            fn freecam_key(game: &mut crate::game::Game<'_>, key: &str, pressed: bool) {
+                if !::horizon_client_render::mod_list::native_gate("freecam") {
+                    return;
+                }
+                use crate::game::freecam as freecam;
+                if !game.native_on(freecam::ID) {
+                    return;
+                }
+                let toggle_key = game
+                    .native_mod_key(
+                        freecam::ID,
+                        freecam::TOGGLE,
+                        freecam::DEFAULT_TOGGLE_KEY,
+                    );
+                let reset_key = game
+                    .native_mod_key(
+                        freecam::ID,
+                        freecam::TRIPOD_RESET,
+                        freecam::DEFAULT_RESET_KEY,
+                    );
+                let playing = game.native_playing();
+                let player = game
+                    .player
+                    .as_ref()
+                    .map(|p| freecam::Player {
+                        pos: [p.position.x, p.position.y, p.position.z],
+                        eye_height: p.dimensions.eye_height,
+                        yaw: game.yaw,
+                        pitch: game.pitch,
+                    });
+                let command = {
+                    let game = &*game;
+                    freecam::key(
+                        playing,
+                        key,
+                        pressed,
+                        &toggle_key,
+                        &reset_key,
+                        player,
+                        |name| { game.native_setting(freecam::ID, name) },
+                    )
+                };
+                match command {
+                    Some(freecam::Command::Enter) => {
+                        freecam::remember_camera(
+                            match game.camera_type {
+                                crate::game::perspective::CameraType::ThirdPersonBack => 1,
+                                crate::game::perspective::CameraType::ThirdPersonFront => 2,
+                                crate::game::perspective::CameraType::FirstPerson => 0,
+                            },
+                        );
+                        game.camera_type = crate::game::perspective::CameraType::ThirdPersonBack;
+                        for k in [
+                            winit::keyboard::KeyCode::KeyW,
+                            winit::keyboard::KeyCode::KeyS,
+                            winit::keyboard::KeyCode::KeyA,
+                            winit::keyboard::KeyCode::KeyD,
+                            winit::keyboard::KeyCode::Space,
+                        ] {
+                            game.keys.remove(&k);
+                        }
+                    }
+                    Some(freecam::Command::Exit) => {
+                        game.camera_type = match freecam::camera_kind() {
+                            1 => crate::game::perspective::CameraType::ThirdPersonBack,
+                            2 => crate::game::perspective::CameraType::ThirdPersonFront,
+                            _ => crate::game::perspective::CameraType::FirstPerson,
+                        };
+                    }
+                    None => {}
+                }
+            }
+            freecam_key(&mut *self, key, pressed)
+        };
+        {
+            fn freelook_key(game: &mut crate::game::Game<'_>, key: &str, pressed: bool) {
+                if !::horizon_client_render::mod_list::native_gate("freelook") {
+                    return;
+                }
+                use crate::game::freelook as m;
+                use crate::game::perspective::CameraType;
+                if !game.native_on(m::ID) || !game.native_window() {
+                    return;
+                }
+                let bound = game.native_mod_key(m::ID, m::KEY, m::DEFAULT_KEY);
+                if key != bound {
+                    return;
+                }
+                let playing = game.native_playing();
+                match m::key(playing, pressed) {
+                    Some(true) => {
+                        m::set_before(
+                            match game.camera_type {
+                                CameraType::FirstPerson => 0,
+                                CameraType::ThirdPersonBack => 1,
+                                CameraType::ThirdPersonFront => 2,
+                            },
+                        );
+                        game.camera_type = CameraType::ThirdPersonBack;
+                    }
+                    Some(false) => {
+                        game.camera_type = match m::before() {
+                            1 => CameraType::ThirdPersonBack,
+                            2 => CameraType::ThirdPersonFront,
+                            _ => CameraType::FirstPerson,
+                        };
+                    }
+                    None => {}
+                }
+            }
+            freelook_key(&mut *self, key, pressed)
+        };
+        {
+            fn fullbright_key(
+                game: &mut crate::game::Game<'_>,
+                key: &str,
+                pressed: bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate(
+                    "fullbright_horizon",
+                ) {
+                    return;
+                }
+                crate::game::mod_fullbright_glue::on_key(game, key, pressed);
+            }
+            fullbright_key(&mut *self, key, pressed)
+        };
+        {
+            fn inventory_profiles_key(
+                game: &mut crate::game::Game<'_>,
+                key: &str,
+                pressed: bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate(
+                    "inventory_profiles",
+                ) {
+                    return;
+                }
+                crate::game::mod_inventory_profiles_glue::on_key(game, key, pressed);
+            }
+            inventory_profiles_key(&mut *self, key, pressed)
+        };
+        {
+            fn light_overlay_key(
+                game: &mut crate::game::Game<'_>,
+                key: &str,
+                pressed: bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("light_overlay") {
+                    return;
+                }
+                crate::game::mod_light_overlay_glue::on_key(game, key, pressed);
+            }
+            light_overlay_key(&mut *self, key, pressed)
+        };
+        {
+            fn mousetricks_on_key(
+                game: &mut crate::game::Game<'_>,
+                key: &str,
+                pressed: bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("mousetricks") {
+                    return;
+                }
+                game.mousetricks_key(key, pressed);
+            }
+            mousetricks_on_key(&mut *self, key, pressed)
+        };
+        {
+            fn serverify_key(
+                game: &mut crate::game::Game<'_>,
+                key: &str,
+                pressed: bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("serverify") {
+                    return;
+                }
+                use crate::game::serverify as m;
+                if !pressed || !game.native_on(m::ID)
+                    || key != game.native_mod_key(m::ID, "open", "key.keyboard.f8")
+                {
+                    return;
+                }
+                let line = match crate::game::serverify_web::open_page(
+                    &game.native_data_dir(m::ID),
+                ) {
+                    Some(url) => format!("Serverify: opened {url}"),
+                    None => {
+                        "Serverify: could not start the page on this computer".to_owned()
+                    }
+                };
+                if game.native_playing() {
+                    game.native_chat(&line);
+                }
+            }
+            serverify_key(&mut *self, key, pressed)
+        };
+        {
+            fn toggle_sprint_key(
+                game: &mut crate::game::Game<'_>,
+                key: &str,
+                pressed: bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("toggle_sprint") {
+                    return;
+                }
+                crate::game::mod_toggle_sprint_glue::on_key(game, key, pressed);
+            }
+            toggle_sprint_key(&mut *self, key, pressed)
+        };
+        {
+            fn xtoxray_key(game: &mut crate::game::Game<'_>, key: &str, pressed: bool) {
+                if !::horizon_client_render::mod_list::native_gate("xtoxray") {
+                    return;
+                }
+                use horizon_client_render::mesher::xtoxray;
+                if !pressed || !game.native_window() || !game.native_on(xtoxray::ID)
+                    || !game.native_playing()
+                    || key
+                        != game
+                            .native_mod_key(
+                                xtoxray::ID,
+                                xtoxray::KEY,
+                                xtoxray::DEFAULT_KEY,
+                            )
+                {
+                    return;
+                }
+                if game.integrated.is_none() || game.published_port().is_some() {
+                    game.native_chat("X To Xray only works in single player!");
+                    return;
+                }
+                xtoxray::set_active(!xtoxray::active());
+                game.all_sections_changed();
+            }
+            xtoxray_key(&mut *self, key, pressed)
+        };
+        {
+            fn zoom_key(game: &mut crate::game::Game<'_>, key: &str, pressed: bool) {
+                if !::horizon_client_render::mod_list::native_gate("zoom") {
+                    return;
+                }
+                use crate::game::official_zoom as zoom;
+                if !game.native_on(zoom::ID) {
+                    return;
+                }
+                let bound = game.native_mod_key(zoom::ID, zoom::KEY, zoom::DEFAULT_KEY);
+                if key != bound {
+                    return;
+                }
+                let playing = game.native_playing();
+                let game = &*game;
+                zoom::key(playing, pressed, |name| game.native_setting(zoom::ID, name));
+            }
+            zoom_key(&mut *self, key, pressed)
+        };
         let _ = (key, pressed);
     }
     /// Wheel steps while playing: set `claimed` to keep them from the hotbar.
     pub(super) fn native_wheel(&mut self, steps: f32, claimed: &mut bool) {
+        {
+            fn astral_wheel(
+                game: &mut crate::game::Game<'_>,
+                steps: f32,
+                claimed: &mut bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("astral_cruiser") {
+                    return;
+                }
+                crate::game::astral_cruiser::wheel(game, steps, claimed);
+            }
+            astral_wheel(&mut *self, steps, &mut *claimed)
+        };
+        {
+            fn freelook_wheel(
+                game: &crate::game::Game<'_>,
+                steps: f32,
+                claimed: &mut bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("freelook") {
+                    return;
+                }
+                use crate::game::freelook as m;
+                if game.native_on(m::ID) && m::wheel(steps) {
+                    *claimed = true;
+                }
+            }
+            freelook_wheel(&*self, steps, &mut *claimed)
+        };
+        {
+            fn zoom_wheel(game: &crate::game::Game<'_>, steps: f32, claimed: &mut bool) {
+                if !::horizon_client_render::mod_list::native_gate("zoom") {
+                    return;
+                }
+                use crate::game::official_zoom as zoom;
+                if game.native_on(zoom::ID) && zoom::wheel(steps) {
+                    *claimed = true;
+                }
+            }
+            zoom_wheel(&*self, steps, &mut *claimed)
+        };
         let _ = (steps, claimed);
     }
     /// A command typed or clicked in chat, without its slash, before the
     /// server and Horizon's commands see it: set `ran` when the mod ran it.
     pub(super) fn native_command(&mut self, command: &str, ran: &mut bool) {
+        {
+            fn carryblock_command(
+                game: &mut crate::game::Game<'_>,
+                command: &str,
+                ran: &mut bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("carryblock") {
+                    return;
+                }
+                if !*ran && game.carryblock_command(command) {
+                    *ran = true;
+                }
+            }
+            carryblock_command(&mut *self, command, &mut *ran)
+        };
+        {
+            fn treefall_command(
+                game: &mut crate::game::Game<'_>,
+                command: &str,
+                ran: &mut bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("treefall") {
+                    return;
+                }
+                if !*ran && game.treefall_command(command) {
+                    *ran = true;
+                }
+            }
+            treefall_command(&mut *self, command, &mut *ran)
+        };
+        {
+            fn biomecompass_command(
+                game: &mut crate::game::Game<'_>,
+                command: &str,
+                ran: &mut bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("biomecompass") {
+                    return;
+                }
+                if !*ran && game.biomecompass_command(command) {
+                    *ran = true;
+                }
+            }
+            biomecompass_command(&mut *self, command, &mut *ran)
+        };
+        {
+            fn astral_command(
+                game: &mut crate::game::Game<'_>,
+                command: &str,
+                ran: &mut bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("astral_cruiser") {
+                    return;
+                }
+                crate::game::astral_cruiser::command(game, command, ran);
+            }
+            astral_command(&mut *self, command, &mut *ran)
+        };
+        {
+            fn coords_hud_command(
+                game: &mut crate::game::Game<'_>,
+                command: &str,
+                ran: &mut bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("coords_hud") {
+                    return;
+                }
+                use crate::game::official_coords_hud as m;
+                let name = command.split(' ').next().unwrap_or("");
+                if !game.native_on(m::ID) || !matches!(name, "where" | "coords") {
+                    return;
+                }
+                *ran = true;
+                if name == "coords" {
+                    let shown = !m::shown(|| game.native_setting(m::ID, "shown"));
+                    m::set_shown(shown);
+                    game.native_set_setting(
+                        m::ID,
+                        "shown",
+                        if shown { "true" } else { "false" },
+                    );
+                    game.native_chat(
+                        if shown {
+                            "Coordinates panel shown"
+                        } else {
+                            "Coordinates panel hidden"
+                        },
+                    );
+                    return;
+                }
+                match game.native_player() {
+                    Some(p) => {
+                        game.native_chat(&m::where_line(p.x, p.y, p.z, p.dimension))
+                    }
+                    None => game.native_chat("Not in a world"),
+                }
+            }
+            coords_hud_command(&mut *self, command, &mut *ran)
+        };
+        {
+            fn distant_horizons_command(
+                game: &mut crate::game::Game<'_>,
+                command: &str,
+                ran: &mut bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("distant_horizons") {
+                    return;
+                }
+                use crate::game::{distant_horizons as m, distant_horizons_bridge as b};
+                if *ran || !game.native_on(m::ID) || !game.native_window() {
+                    return;
+                }
+                *ran = b::command(game, command);
+            }
+            distant_horizons_command(&mut *self, command, &mut *ran)
+        };
+        {
+            fn itemnew_command(
+                game: &mut crate::game::Game<'_>,
+                command: &str,
+                ran: &mut bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("itemnew") {
+                    return;
+                }
+                if !*ran && game.itemnew_command(command) {
+                    *ran = true;
+                }
+            }
+            itemnew_command(&mut *self, command, &mut *ran)
+        };
+        {
+            fn serverify_command(
+                game: &mut crate::game::Game<'_>,
+                command: &str,
+                ran: &mut bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("serverify") {
+                    return;
+                }
+                use crate::game::serverify as m;
+                let Some(args) = command.strip_prefix("serverify") else {
+                    return;
+                };
+                if !game.native_on(m::ID) || !(args.is_empty() || args.starts_with(' '))
+                {
+                    return;
+                }
+                *ran = true;
+                let offline_only = game.native_setting(m::ID, "offline_only").as_deref()
+                    != Some("false");
+                match m::plan(args, offline_only) {
+                    m::Plan::Say(lines) => {
+                        for line in lines {
+                            game.native_chat(&line);
+                        }
+                    }
+                    m::Plan::Fetch(query) => {
+                        if !m::begin() {
+                            game.native_chat(
+                                "Serverify: still loading, try again in a moment",
+                            );
+                            return;
+                        }
+                        game.native_chat("Serverify: loading...");
+                        std::thread::spawn(move || m::push_reply(
+                            crate::game::serverify_net::fetch(&query),
+                        ));
+                    }
+                    m::Plan::Web => {
+                        let line = match crate::game::serverify_web::open_page(
+                            &game.native_data_dir(m::ID),
+                        ) {
+                            Some(url) => {
+                                format!("Serverify: opened the server browser: {url}")
+                            }
+                            None => {
+                                "Serverify: could not start the page on this computer"
+                                    .to_owned()
+                            }
+                        };
+                        game.native_chat(&line);
+                    }
+                    m::Plan::Add(number) => {
+                        let line = match m::pick(number) {
+                            Ok(server) => {
+                                crate::game::serverify_files::add(
+                                    &game.native_data_dir(m::ID),
+                                    &server.name,
+                                    &server.address(),
+                                )
+                            }
+                            Err(message) => message,
+                        };
+                        game.native_chat(&line);
+                    }
+                }
+            }
+            serverify_command(&mut *self, command, &mut *ran)
+        };
+        {
+            fn smartf3_command(
+                game: &mut crate::game::Game<'_>,
+                command: &str,
+                ran: &mut bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("smartf3") {
+                    return;
+                }
+                if !*ran && game.smartf3_command(command) {
+                    *ran = true;
+                }
+            }
+            smartf3_command(&mut *self, command, &mut *ran)
+        };
         let _ = (command, ran);
     }
     /// The commands `native_command` runs, by name and without their slash:
@@ -1342,6 +2524,26 @@ impl Game<'_> {
     /// The zoom a native mod asks for, applied while playing (the spyglass's
     /// own view wins): set `zoom` when it is none yet.
     pub(super) fn native_zoom(&self, zoom: &mut Option<NativeZoom>) {
+        {
+            fn zoom_view(
+                game: &crate::game::Game<'_>,
+                zoom: &mut Option<crate::game::native_hooks::NativeZoom>,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("zoom") {
+                    return;
+                }
+                if zoom.is_none() && game.native_on(crate::game::official_zoom::ID)
+                    && let Some((factor, smooth, turn)) = crate::game::official_zoom::view()
+                {
+                    *zoom = Some(crate::game::native_hooks::NativeZoom {
+                        factor,
+                        smooth,
+                        turn,
+                    });
+                }
+            }
+            zoom_view(self, &mut *zoom)
+        };
         let _ = zoom;
     }
     /// The camera shake native mods ask for in this frame, `partial` ticks
@@ -1368,7 +2570,6 @@ impl Game<'_> {
     ) {
         let _ = (hand, stack, partial, swing, equip, canceled);
     }
-
     /// The values native mods hand their shader packs in this frame,
     /// `partial` ticks past the last tick (0 to 1): a pack's WGSL reads
     /// them as `frame.mods` (eight `vec4<f32>`). Write the slots your own
@@ -1392,6 +2593,36 @@ impl Game<'_> {
     }
     /// The minimap a native mod shows: set `minimap` when it is none yet.
     pub(super) fn native_minimap(&self, minimap: &mut Option<NativeMinimap>) {
+        {
+            fn minimap_view(
+                game: &crate::game::Game<'_>,
+                minimap: &mut Option<crate::game::native_hooks::NativeMinimap>,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("minimap") {
+                    return;
+                }
+                use crate::game::official_minimap as m;
+                use horizon_client::extras::Corner;
+                if minimap.is_some() || !game.native_on(m::ID) {
+                    return;
+                }
+                let settings = m::settings(|key| game.native_setting(m::ID, key));
+                let (size, blocks_per_pixel) = settings.view();
+                *minimap = Some(crate::game::native_hooks::NativeMinimap {
+                    corner: [
+                        Corner::TopLeft,
+                        Corner::TopRight,
+                        Corner::BottomLeft,
+                        Corner::BottomRight,
+                    ][settings.corner],
+                    size,
+                    blocks_per_pixel,
+                    rotate: settings.rotate,
+                    round: settings.round,
+                });
+            }
+            minimap_view(&*self, &mut *minimap)
+        };
         let _ = minimap;
     }
     /// Register namespaced NBT component types before content loads.
@@ -1400,21 +2631,1308 @@ impl Game<'_> {
     }
     /// Options > Mods lists the native mods: push yours.
     pub(super) fn native_mods(&mut self, mods: &mut Vec<NativeMod>) {
+        {
+            fn carryblock_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                use crate::game::carryblock as ca;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: ca::ID.into(),
+                    title: format!("Carry Block {}", ca::VERSION),
+                    description: ca::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            carryblock_listed(&mut *mods)
+        };
+        {
+            fn official_appleskin_listed(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                use crate::game::official_appleskin as m;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("{} {}", m::NAME, m::VERSION),
+                    description: m::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            official_appleskin_listed(&mut *mods)
+        };
+        {
+            fn official_eatinganimation_listed(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: "eatinganimation".into(),
+                    title: "Eating Animation 0.1.1".into(),
+                    description: "Bitten frames for the food and potion in your hand while you eat or drink it."
+                        .into(),
+                    keys: Vec::new(),
+                });
+            }
+            official_eatinganimation_listed(&mut *mods)
+        };
+        {
+            fn treefall_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                use crate::game::treefall as tf;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: tf::ID.into(),
+                    title: format!("TreeFall {}", tf::VERSION),
+                    description: tf::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            treefall_listed(&mut *mods)
+        };
+        {
+            fn biomecompass_listed(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                use horizon_client::biomecompass as bc;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: bc::ID.into(),
+                    title: format!("BiomeCompass {}", bc::VERSION),
+                    description: bc::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            biomecompass_listed(&mut *mods)
+        };
+        {
+            fn armor_status_list(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                crate::game::mod_armor_status_glue::on_list(mods);
+            }
+            armor_status_list(&mut *mods)
+        };
+        {
+            fn astral_listed(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+                game: &mut crate::game::Game<'_>,
+            ) {
+                use crate::game::astral_cruiser as m;
+                let russian = game.settings.language.starts_with("ru");
+                let key = |name: &str, english: &str, ours: &str, default: &str| {
+                    [
+                        name.to_string(),
+                        (if russian { ours } else { english }).to_string(),
+                        default.to_string(),
+                    ]
+                };
+                let mut keys = vec![
+                    key(m::SEAT_KEY, "Sit down or stand up",
+                    "Сесть или встать", m::SEAT_KEY_DEFAULT),
+                    key(m::PANEL_KEY, "Control panel",
+                    "Панель управления", m::PANEL_KEY_DEFAULT),
+                    key(m::STOP_KEY, "Stop the manoeuvre",
+                    "Прервать манёвр", m::STOP_KEY_DEFAULT),
+                    key(m::HELP_KEY, "Tutorial", "Обучение",
+                    m::HELP_KEY_DEFAULT),
+                ];
+                keys.extend(
+                    m::GUN_KEYS
+                        .iter()
+                        .map(|&(name, english, ours, default)| key(
+                            name,
+                            english,
+                            ours,
+                            default,
+                        )),
+                );
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("{} {}", m::NAME, m::VERSION),
+                    description: m::DESCRIPTION.into(),
+                    keys,
+                });
+            }
+            astral_listed(&mut *mods, &mut *self)
+        };
+        {
+            fn basic_hud_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                use crate::game::basic_hud as m;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("{} {}", m::NAME, m::VERSION),
+                    description: m::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            basic_hud_listed(&mut *mods)
+        };
+        {
+            fn blockscope_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                use crate::game::native_blockscope as m;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("{} {}", m::NAME, m::VERSION),
+                    description: m::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            blockscope_listed(&mut *mods)
+        };
+        {
+            fn chatheads_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                use crate::game::chat::native_chatheads as m;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("{} {}", m::NAME, m::VERSION),
+                    description: m::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            chatheads_listed(&mut *mods)
+        };
+        {
+            fn official_coords_hud_listed(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                use crate::game::official_coords_hud as m;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("{} {}", m::NAME, m::VERSION),
+                    description: m::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            official_coords_hud_listed(&mut *mods)
+        };
+        {
+            fn crosshair_indicator_list(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                crate::game::mod_crosshair_indicator_glue::on_list(mods);
+            }
+            crosshair_indicator_list(&mut *mods)
+        };
+        {
+            fn distant_horizons_listed(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                use crate::game::distant_horizons as m;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("{} {}", m::NAME, m::VERSION),
+                    description: m::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            distant_horizons_listed(&mut *mods)
+        };
+        {
+            fn enchantmenthints_listed(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                use crate::game::enchantmenthints as eh;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: eh::ID.into(),
+                    title: format!("{} {}", eh::NAME, eh::VERSION),
+                    description: eh::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            enchantmenthints_listed(&mut *mods)
+        };
+        {
+            fn official_fps_overlay_listed(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                use crate::game::official_fps_overlay as m;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("{} {}", m::NAME, m::VERSION),
+                    description: m::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            official_fps_overlay_listed(&mut *mods)
+        };
+        {
+            fn freecam_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                use crate::game::freecam as freecam;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: freecam::ID.into(),
+                    title: format!("Freecam {}", freecam::VERSION),
+                    description: freecam::DESCRIPTION.into(),
+                    keys: vec![
+                        [freecam::TOGGLE.into(), "Toggle Freecam".into(),
+                        freecam::DEFAULT_TOGGLE_KEY.into(),], [freecam::TRIPOD_RESET
+                        .into(), "Reset Tripod".into(), freecam::DEFAULT_RESET_KEY
+                        .into(),],
+                    ],
+                });
+            }
+            freecam_listed(&mut *mods)
+        };
+        {
+            fn freelook_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                use crate::game::freelook as m;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: "Freelook".into(),
+                    description: m::DESCRIPTION.into(),
+                    keys: vec![
+                        [m::KEY.into(), "Freelook key".into(), m::DEFAULT_KEY.into()]
+                    ],
+                });
+            }
+            freelook_listed(&mut *mods)
+        };
+        {
+            fn fullbright_list(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                crate::game::mod_fullbright_glue::on_list(mods);
+            }
+            fullbright_list(&mut *mods)
+        };
+        {
+            fn inventory_profiles_list(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                crate::game::mod_inventory_profiles_glue::on_list(mods);
+            }
+            inventory_profiles_list(&mut *mods)
+        };
+        {
+            fn itemnew_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                use crate::game::itemnew as is;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: is::ID.into(),
+                    title: format!("{} {}", is::NAME, is::VERSION),
+                    description: is::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            itemnew_listed(&mut *mods)
+        };
+        {
+            fn official_keystrokes_listed(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                use crate::game::official_keystrokes as m;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("{} {}", m::NAME, m::VERSION),
+                    description: m::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            official_keystrokes_listed(&mut *mods)
+        };
+        {
+            fn light_overlay_list(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                crate::game::mod_light_overlay_glue::on_list(mods);
+            }
+            light_overlay_list(&mut *mods)
+        };
+        {
+            fn official_minimap_listed(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                use crate::game::official_minimap as m;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("{} {}", m::NAME, m::VERSION),
+                    description: m::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            official_minimap_listed(&mut *mods)
+        };
+        {
+            fn mousetricks_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                use crate::game::mousetricks as mt;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: mt::ID.into(),
+                    title: format!("Mouse Tricks {}", mt::VERSION),
+                    description: mt::DESCRIPTION.into(),
+                    keys: mt::KEYS.iter().map(|k| k.map(String::from)).collect(),
+                });
+            }
+            mousetricks_listed(&mut *mods)
+        };
+        {
+            fn official_recipes_listed(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                use crate::game::official_recipes as m;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("{} {}", m::NAME, m::VERSION),
+                    description: m::DESCRIPTION.into(),
+                    keys: m::KEYS.iter().map(|k| k.map(String::from)).collect(),
+                });
+            }
+            official_recipes_listed(&mut *mods)
+        };
+        {
+            fn rightharvest_listed(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                use crate::game::native_rightharvest as m;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("{} {}", m::NAME, m::VERSION),
+                    description: m::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            rightharvest_listed(&mut *mods)
+        };
+        {
+            fn serverify_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                use crate::game::serverify as m;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("Serverify {}", m::VERSION),
+                    description: "Find servers and add them to Multiplayer, from a page on this computer (the key, /serverify web, or Settings) or with /serverify. The game asks api.modrinth.com only when you look for servers."
+                        .into(),
+                    keys: vec![
+                        ["open".into(), "Open the server browser".into(),
+                        "key.keyboard.f8".into()]
+                    ],
+                });
+            }
+            serverify_listed(&mut *mods)
+        };
+        {
+            fn shulker_peek_listed(
+                game: &mut crate::game::Game<'_>,
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                use crate::game::shulker_peek as m;
+                let game = &*game;
+                m::load(|key| game.native_setting(m::ID, key));
+                let on = game.native_on(m::ID);
+                horizon_client::lan::hub::shulker_peek_sync::ENABLED
+                    .store(on, std::sync::atomic::Ordering::Relaxed);
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: m::ID.into(),
+                    title: format!("{} {}", m::NAME, m::VERSION),
+                    description: m::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            shulker_peek_listed(&mut *self, &mut *mods)
+        };
+        {
+            fn smartf3_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                use crate::game::smartf3 as sf;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: sf::ID.into(),
+                    title: format!("{} {}", sf::NAME, sf::VERSION),
+                    description: sf::DESCRIPTION.into(),
+                    keys: Vec::new(),
+                });
+            }
+            smartf3_listed(&mut *mods)
+        };
+        {
+            fn status_effect_hud_list(
+                mods: &mut Vec<crate::game::native_hooks::NativeMod>,
+            ) {
+                crate::game::mod_status_effect_hud_glue::on_list(mods);
+            }
+            status_effect_hud_list(&mut *mods)
+        };
+        {
+            fn toggle_sprint_list(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                crate::game::mod_toggle_sprint_glue::on_list(mods);
+            }
+            toggle_sprint_list(&mut *mods)
+        };
+        {
+            fn xtoxray_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                use horizon_client_render::mesher::xtoxray;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: xtoxray::ID.into(),
+                    title: format!("X To Xray {}", xtoxray::VERSION),
+                    description: xtoxray::DESCRIPTION.into(),
+                    keys: vec![
+                        [xtoxray::KEY.into(), "Toggle xray".into(), xtoxray::DEFAULT_KEY
+                        .into()]
+                    ],
+                });
+            }
+            xtoxray_listed(&mut *mods)
+        };
+        {
+            fn zoom_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
+                use crate::game::official_zoom as zoom;
+                mods.push(crate::game::native_hooks::NativeMod {
+                    id: zoom::ID.into(),
+                    title: format!("Zoom {}", zoom::VERSION),
+                    description: zoom::DESCRIPTION.into(),
+                    keys: vec![
+                        [zoom::KEY.into(), "Zoom key".into(), zoom::DEFAULT_KEY.into()]
+                    ],
+                });
+            }
+            zoom_listed(&mut *mods)
+        };
         let _ = mods;
     }
     /// The buttons of mod `mod_id`'s settings page, under its keys: push
     /// their labels when it is yours. Asked again each time the page opens
     /// and after each click.
     pub(super) fn native_settings(&mut self, mod_id: &str, buttons: &mut Vec<String>) {
+        {
+            fn carryblock_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                if mod_id == crate::game::carryblock::ID {
+                    buttons.extend(game.carryblock_settings());
+                }
+            }
+            carryblock_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn official_appleskin_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::official_appleskin as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                buttons.extend(game.appleskin_settings());
+            }
+            official_appleskin_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn treefall_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                if mod_id == crate::game::treefall::ID {
+                    buttons.extend(game.treefall_settings());
+                }
+            }
+            treefall_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn biomecompass_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                if mod_id == horizon_client::biomecompass::ID {
+                    buttons.extend(game.biomecompass_settings());
+                }
+            }
+            biomecompass_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn armor_status_settings(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                crate::game::mod_armor_status_glue::on_settings(game, mod_id, buttons);
+            }
+            armor_status_settings(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn basic_hud_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::basic_hud as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                let name = |id: &str| horizon_client::lang::get(
+                    &format!("effect.minecraft.{id}"),
+                );
+                buttons
+                    .extend(
+                        m::config(
+                            || game.native_setting(m::ID, "config"),
+                            |c| m::labels(c, name),
+                        ),
+                    );
+            }
+            basic_hud_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn blockscope_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::native_blockscope as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                let game = &*game;
+                buttons
+                    .extend(
+                        crate::game::native_blockscope_glue::settings(game).labels(),
+                    );
+            }
+            blockscope_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn chatheads_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::chat::native_chatheads as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                buttons
+                    .extend(
+                        crate::game::chat::native_chatheads_glue::settings(game).labels(),
+                    );
+            }
+            chatheads_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn official_coords_hud_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::official_coords_hud as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                buttons
+                    .push(
+                        m::shown_label(m::shown(|| game.native_setting(m::ID, "shown"))),
+                    );
+            }
+            official_coords_hud_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn crosshair_indicator_settings(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                crate::game::mod_crosshair_indicator_glue::on_settings(
+                    game,
+                    mod_id,
+                    buttons,
+                );
+            }
+            crosshair_indicator_settings(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn distant_horizons_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::distant_horizons as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                buttons
+                    .extend(
+                        crate::game::distant_horizons_bridge::settings(game).labels(),
+                    );
+            }
+            distant_horizons_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn enchantmenthints_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                if mod_id == crate::game::enchantmenthints::ID {
+                    buttons.extend(game.enchantmenthints_settings());
+                }
+            }
+            enchantmenthints_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn official_fps_overlay_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::official_fps_overlay as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                let game = &*game;
+                buttons
+                    .extend(m::settings(|key| game.native_setting(m::ID, key)).labels());
+            }
+            official_fps_overlay_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn freecam_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::freecam as freecam;
+                if mod_id != freecam::ID {
+                    return;
+                }
+                let game = &*game;
+                let settings = freecam::settings(|key| {
+                    game.native_setting(freecam::ID, key)
+                });
+                buttons.extend(settings.labels());
+            }
+            freecam_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn fullbright_settings(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                crate::game::mod_fullbright_glue::on_settings(game, mod_id, buttons);
+            }
+            fullbright_settings(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn inventory_profiles_settings(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                crate::game::mod_inventory_profiles_glue::on_settings(
+                    game,
+                    mod_id,
+                    buttons,
+                );
+            }
+            inventory_profiles_settings(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn itemnew_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                if mod_id == crate::game::itemnew::ID {
+                    buttons.extend(game.itemnew_settings());
+                }
+            }
+            itemnew_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn official_keystrokes_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::official_keystrokes as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                let game = &*game;
+                buttons
+                    .extend(m::settings(|key| game.native_setting(m::ID, key)).labels());
+            }
+            official_keystrokes_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn light_overlay_settings(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                crate::game::mod_light_overlay_glue::on_settings(game, mod_id, buttons);
+            }
+            light_overlay_settings(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn official_minimap_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::official_minimap as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                let game = &*game;
+                buttons
+                    .extend(m::settings(|key| game.native_setting(m::ID, key)).labels());
+            }
+            official_minimap_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn mousetricks_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                if mod_id == crate::game::mousetricks::ID {
+                    buttons.extend(game.mousetricks_settings());
+                }
+            }
+            mousetricks_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn official_recipes_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::official_recipes as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                buttons
+                    .push(m::give_label(m::gives(game.native_setting(m::ID, "give"))));
+            }
+            official_recipes_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn serverify_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::serverify as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                let offline_only = game.native_setting(m::ID, "offline_only").as_deref()
+                    != Some("false");
+                buttons.push("Open the server browser".to_owned());
+                buttons
+                    .push(
+                        format!(
+                            "Offline-mode servers only: {}", if offline_only { "ON" }
+                            else { "OFF" }
+                        ),
+                    );
+            }
+            serverify_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn shulker_peek_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::shulker_peek as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                let game = &*game;
+                let settings = m::settings_or_load(|key| {
+                    game.native_setting(m::ID, key)
+                });
+                buttons.extend(settings.labels().map(String::from));
+            }
+            shulker_peek_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn smartf3_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                if mod_id == crate::game::smartf3::ID {
+                    buttons.extend(game.smartf3_settings());
+                }
+            }
+            smartf3_page(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn status_effect_hud_settings(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                crate::game::mod_status_effect_hud_glue::on_settings(
+                    game,
+                    mod_id,
+                    buttons,
+                );
+            }
+            status_effect_hud_settings(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn toggle_sprint_settings(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                crate::game::mod_toggle_sprint_glue::on_settings(game, mod_id, buttons);
+            }
+            toggle_sprint_settings(&mut *self, mod_id, &mut *buttons)
+        };
+        {
+            fn zoom_page(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                buttons: &mut Vec<String>,
+            ) {
+                use crate::game::official_zoom as zoom;
+                if mod_id != zoom::ID {
+                    return;
+                }
+                let game = &*game;
+                let settings = zoom::settings(|key| game.native_setting(zoom::ID, key));
+                buttons.extend(settings.labels());
+            }
+            zoom_page(&mut *self, mod_id, &mut *buttons)
+        };
         let _ = (mod_id, buttons);
     }
     /// Button `button` of mod `mod_id`'s settings page was clicked.
     pub(super) fn native_settings_click(&mut self, mod_id: &str, button: usize) {
+        {
+            fn carryblock_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                if mod_id == crate::game::carryblock::ID {
+                    game.carryblock_settings_click(button);
+                }
+            }
+            carryblock_click(&mut *self, mod_id, button)
+        };
+        {
+            fn official_appleskin_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::official_appleskin as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                game.appleskin_settings_click(button);
+            }
+            official_appleskin_click(&mut *self, mod_id, button)
+        };
+        {
+            fn treefall_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                if mod_id == crate::game::treefall::ID {
+                    game.treefall_settings_click(button);
+                }
+            }
+            treefall_click(&mut *self, mod_id, button)
+        };
+        {
+            fn biomecompass_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                if mod_id == horizon_client::biomecompass::ID {
+                    game.biomecompass_settings_click(button);
+                }
+            }
+            biomecompass_click(&mut *self, mod_id, button)
+        };
+        {
+            fn armor_status_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                crate::game::mod_armor_status_glue::on_click(game, mod_id, button);
+            }
+            armor_status_click(&mut *self, mod_id, button)
+        };
+        {
+            fn basic_hud_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::basic_hud as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                let line = m::change(
+                    || game.native_setting(m::ID, "config"),
+                    |c| c.click(button),
+                );
+                game.native_set_setting(m::ID, "config", &line);
+            }
+            basic_hud_click(&mut *self, mod_id, button)
+        };
+        {
+            fn blockscope_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::native_blockscope as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                crate::game::native_blockscope_glue::click(game, button);
+            }
+            blockscope_click(&mut *self, mod_id, button)
+        };
+        {
+            fn chatheads_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::chat::native_chatheads as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                crate::game::chat::native_chatheads_glue::click(game, button);
+            }
+            chatheads_click(&mut *self, mod_id, button)
+        };
+        {
+            fn official_coords_hud_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::official_coords_hud as m;
+                if mod_id != m::ID || button != 0 {
+                    return;
+                }
+                let shown = !m::shown(|| game.native_setting(m::ID, "shown"));
+                m::set_shown(shown);
+                game.native_set_setting(
+                    m::ID,
+                    "shown",
+                    if shown { "true" } else { "false" },
+                );
+            }
+            official_coords_hud_click(&mut *self, mod_id, button)
+        };
+        {
+            fn crosshair_indicator_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                crate::game::mod_crosshair_indicator_glue::on_click(
+                    game,
+                    mod_id,
+                    button,
+                );
+            }
+            crosshair_indicator_click(&mut *self, mod_id, button)
+        };
+        {
+            fn distant_horizons_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::{distant_horizons as m, distant_horizons_bridge as b};
+                if mod_id != m::ID {
+                    return;
+                }
+                let mut settings = b::settings(game);
+                settings.click(button);
+                b::set_settings(game, settings);
+            }
+            distant_horizons_click(&mut *self, mod_id, button)
+        };
+        {
+            fn enchantmenthints_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                if mod_id == crate::game::enchantmenthints::ID {
+                    game.enchantmenthints_settings_click(button);
+                }
+            }
+            enchantmenthints_click(&mut *self, mod_id, button)
+        };
+        {
+            fn official_fps_overlay_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::official_fps_overlay as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                let mut settings = m::settings(|key| game.native_setting(m::ID, key));
+                settings.click(button);
+                m::set_settings(settings);
+                for (key, value) in settings.stored() {
+                    game.native_set_setting(m::ID, key, &value);
+                }
+            }
+            official_fps_overlay_click(&mut *self, mod_id, button)
+        };
+        {
+            fn freecam_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::freecam as freecam;
+                if mod_id != freecam::ID {
+                    return;
+                }
+                let settings = {
+                    let game = &*game;
+                    freecam::click(button, |key| game.native_setting(freecam::ID, key))
+                };
+                for (key, value) in settings.stored() {
+                    game.native_set_setting(freecam::ID, key, &value);
+                }
+            }
+            freecam_click(&mut *self, mod_id, button)
+        };
+        {
+            fn fullbright_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                crate::game::mod_fullbright_glue::on_click(game, mod_id, button);
+            }
+            fullbright_click(&mut *self, mod_id, button)
+        };
+        {
+            fn inventory_profiles_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                crate::game::mod_inventory_profiles_glue::on_click(game, mod_id, button);
+            }
+            inventory_profiles_click(&mut *self, mod_id, button)
+        };
+        {
+            fn itemnew_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                if mod_id == crate::game::itemnew::ID {
+                    game.itemnew_settings_click(button);
+                }
+            }
+            itemnew_click(&mut *self, mod_id, button)
+        };
+        {
+            fn official_keystrokes_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::official_keystrokes as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                let mut settings = m::settings(|key| game.native_setting(m::ID, key));
+                settings.click(button);
+                m::set_settings(settings);
+                for (key, value) in settings.stored() {
+                    game.native_set_setting(m::ID, key, &value);
+                }
+            }
+            official_keystrokes_click(&mut *self, mod_id, button)
+        };
+        {
+            fn light_overlay_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                crate::game::mod_light_overlay_glue::on_click(game, mod_id, button);
+            }
+            light_overlay_click(&mut *self, mod_id, button)
+        };
+        {
+            fn official_minimap_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::official_minimap as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                let mut settings = m::settings(|key| game.native_setting(m::ID, key));
+                settings.click(button);
+                m::set_settings(settings);
+                for (key, value) in settings.stored() {
+                    game.native_set_setting(m::ID, key, &value);
+                }
+            }
+            official_minimap_click(&mut *self, mod_id, button)
+        };
+        {
+            fn mousetricks_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                if mod_id == crate::game::mousetricks::ID {
+                    game.mousetricks_settings_click(button);
+                }
+            }
+            mousetricks_click(&mut *self, mod_id, button)
+        };
+        {
+            fn official_recipes_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::official_recipes as m;
+                if mod_id != m::ID || button != 0 {
+                    return;
+                }
+                let give = !m::gives(game.native_setting(m::ID, "give"));
+                game.native_set_setting(
+                    m::ID,
+                    "give",
+                    if give { "true" } else { "false" },
+                );
+            }
+            official_recipes_click(&mut *self, mod_id, button)
+        };
+        {
+            fn serverify_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::serverify as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                match button {
+                    0 => {
+                        let _ = crate::game::serverify_web::open_page(
+                            &game.native_data_dir(m::ID),
+                        );
+                    }
+                    1 => {
+                        let offline_only = game
+                            .native_setting(m::ID, "offline_only")
+                            .as_deref() != Some("false");
+                        game.native_set_setting(
+                            m::ID,
+                            "offline_only",
+                            if offline_only { "false" } else { "true" },
+                        );
+                    }
+                    _ => {}
+                }
+            }
+            serverify_click(&mut *self, mod_id, button)
+        };
+        {
+            fn shulker_peek_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::shulker_peek as m;
+                if mod_id != m::ID {
+                    return;
+                }
+                let mut settings = m::settings_or_load(|key| {
+                    game.native_setting(m::ID, key)
+                });
+                settings.click(button);
+                m::set(settings);
+                for (key, value) in settings.stored() {
+                    game.native_set_setting(m::ID, key, value);
+                }
+            }
+            shulker_peek_click(&mut *self, mod_id, button)
+        };
+        {
+            fn smartf3_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                if mod_id == crate::game::smartf3::ID {
+                    game.smartf3_settings_click(button);
+                }
+            }
+            smartf3_click(&mut *self, mod_id, button)
+        };
+        {
+            fn status_effect_hud_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                crate::game::mod_status_effect_hud_glue::on_click(game, mod_id, button);
+            }
+            status_effect_hud_click(&mut *self, mod_id, button)
+        };
+        {
+            fn toggle_sprint_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                crate::game::mod_toggle_sprint_glue::on_click(game, mod_id, button);
+            }
+            toggle_sprint_click(&mut *self, mod_id, button)
+        };
+        {
+            fn zoom_click(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                button: usize,
+            ) {
+                use crate::game::official_zoom as zoom;
+                if mod_id != zoom::ID {
+                    return;
+                }
+                let mut settings = zoom::settings(|key| {
+                    game.native_setting(zoom::ID, key)
+                });
+                settings.click(button);
+                zoom::set_settings(settings);
+                for (key, value) in settings.stored() {
+                    game.native_set_setting(zoom::ID, key, &value);
+                }
+            }
+            zoom_click(&mut *self, mod_id, button)
+        };
         let _ = (mod_id, button);
     }
     /// The player did `event` on mod `mod_id`'s panel (`native_panel_items`):
     /// act on it when it is yours. API 2.
     pub(super) fn native_panel_event(&mut self, mod_id: &str, event: &NativePanelEvent) {
+        {
+            fn official_recipes_event(
+                game: &mut crate::game::Game<'_>,
+                mod_id: &str,
+                event: &crate::game::native_hooks::NativePanelEvent,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("recipes") {
+                    return;
+                }
+                use crate::game::official_recipes as m;
+                if mod_id != m::ID || !game.native_on(m::ID) {
+                    return;
+                }
+                crate::game::official_recipes_glue::event(game, event);
+            }
+            official_recipes_event(&mut *self, mod_id, event)
+        };
         let _ = (mod_id, event);
     }
     /// Block `block` (`mymod:machine`) gets a block entity
@@ -1495,7 +4013,11 @@ impl Game<'_> {
     /// dropped. Clients, the window's own in single player included, get
     /// what `native_block_entity_update_tag` gives when its chunk is sent or
     /// its block changes. API 17.
-    pub(super) fn native_block_entity_tick(&mut self, pos: [i32; 3], entity: &mut ModBlockEntity) {
+    pub(super) fn native_block_entity_tick(
+        &mut self,
+        pos: [i32; 3],
+        entity: &mut ModBlockEntity,
+    ) {
         let _ = (pos, entity);
     }
     /// A consumable's effect of a mod's own kind: the item's `on_consume_effects`
@@ -1504,7 +4026,11 @@ impl Game<'_> {
     /// player is the one consuming, and the game's own effects,
     /// sounds, teleports and drops are open. An unclaimed kind does
     /// nothing. API 74.
-    pub(super) fn native_consume_effect(&mut self, kind: &str, data: &serde_json::Value) {
+    pub(super) fn native_consume_effect(
+        &mut self,
+        kind: &str,
+        data: &serde_json::Value,
+    ) {
         let _ = (kind, data);
     }
     /// What clients get of the block entity at `pos` when its `id` is
@@ -1759,7 +4285,11 @@ impl Game<'_> {
     /// rectangle, with the mouse and the partial tick. `screen` is the screen
     /// drawn this frame, which `NativeScreenView.id` comes from. Borrowed:
     /// nothing is copied per frame.
-    pub(super) fn screen_view(&self, batch: &HudBatch, screen: Screen) -> NativeScreenView<'_> {
+    pub(super) fn screen_view(
+        &self,
+        batch: &HudBatch,
+        screen: Screen,
+    ) -> NativeScreenView<'_> {
         NativeScreenView {
             id: screen.id(),
             menu: self.remote_menu_type().filter(|m| !m.is_empty()),
@@ -1777,15 +4307,8 @@ impl Game<'_> {
         if screen != Screen::Inventory && screen != Screen::Creative {
             return [0.0, 0.0, batch.width, batch.height];
         }
-        // The window the game itself draws (`container_image`): the merchant
-        // and the beacon are wider and shifted, creative is its own size.
         let image = self.container_image(batch);
-        [
-            image.left as f32,
-            image.top as f32,
-            image.width as f32,
-            image.height as f32,
-        ]
+        [image.left as f32, image.top as f32, image.width as f32, image.height as f32]
     }
     /// A screen the native mods' input hooks are for is open: the window has a
     /// renderer, `Screen::Playing` is behind it (so not the title screen, nor a
@@ -1793,10 +4316,8 @@ impl Game<'_> {
     /// and no connect or world load is in progress. The one gate they all ask
     /// before they fire.
     pub(super) fn screen_hooks_open(&self) -> bool {
-        self.renderer.is_some()
-            && self.screen != Screen::Playing
-            && !self.screen_over_playing()
-            && !self.remote_loading()
+        self.renderer.is_some() && self.screen != Screen::Playing
+            && !self.screen_over_playing() && !self.remote_loading()
     }
     /// The open screen as an input hook sees it (`NativeScreenView`), or None
     /// when `screen_hooks_open` says no screen is. `screen.mouse` is the
@@ -1844,11 +4365,14 @@ impl Game<'_> {
             return Some(text.to_owned());
         };
         let modifiers = super::glfw_modifiers(self.modifiers);
-        screen_text_hooked(text, |c| {
-            let mut canceled = false;
-            self.native_screen_char_typed_pre(&screen, c, modifiers, &mut canceled);
-            canceled
-        })
+        screen_text_hooked(
+            text,
+            |c| {
+                let mut canceled = false;
+                self.native_screen_char_typed_pre(&screen, c, modifiers, &mut canceled);
+                canceled
+            },
+        )
     }
     /// A key press's characters (`ScreenEvent.CharacterTyped.Pre`, vanilla's
     /// `KeyboardHandler.charTyped`), dispatched once the screen has acted on
@@ -1866,18 +4390,19 @@ impl Game<'_> {
             return;
         };
         let modifiers = super::glfw_modifiers(self.modifiers);
-        let Some(text) = chars_to_type(text, |c| {
-            let mut canceled = false;
-            self.native_screen_char_typed_pre(&screen, c, modifiers, &mut canceled);
-            canceled
-        }) else {
+        let Some(text) = chars_to_type(
+            text,
+            |c| {
+                let mut canceled = false;
+                self.native_screen_char_typed_pre(&screen, c, modifiers, &mut canceled);
+                canceled
+            },
+        ) else {
             return;
         };
-        // A held edit modifier makes a shortcut of the key, not text.
         if !self.types_text() {
             return;
         }
-        // `Err` only says no text box of the screen takes the characters.
         let _ = self.type_chars_into_screen(&text);
     }
     /// A left or right (`right`) press at `at` (GUI pixels from the screen's
@@ -1938,7 +4463,10 @@ impl Game<'_> {
     /// server, a LAN host, single player's server thread); every player's
     /// chat box then completes them as vanilla's, within their level. A
     /// name vanilla has is left out. API 8.
-    pub(super) fn native_register_commands(&mut self, commands: &mut Vec<NativeCommand>) {
+    pub(super) fn native_register_commands(
+        &mut self,
+        commands: &mut Vec<NativeCommand>,
+    ) {
         let _ = commands;
     }
     /// A player's command on the server (`Commands.performCommand`),
@@ -1984,7 +4512,11 @@ impl Game<'_> {
     /// player-only helpers give nothing; `native_feedback` answers on the
     /// console. A name no mod registered goes to vanilla's dispatcher as
     /// before. @API:native_perform_console_command@.
-    pub(super) fn native_perform_console_command(&mut self, command: &str, ran: &mut bool) {
+    pub(super) fn native_perform_console_command(
+        &mut self,
+        command: &str,
+        ran: &mut bool,
+    ) {
         let _ = (command, ran);
     }
     /// A click in a menu a mod opened (`native_open_menu`), which moved
@@ -2015,13 +4547,21 @@ impl Game<'_> {
     /// text's own). Add, change or take out lines; `Text::legacy` reads `§`
     /// codes. Asked each frame the tooltip shows, never for one the stack
     /// hides. API 12.
-    pub(super) fn native_tooltip(&self, stack: &ItemStack, lines: &mut Vec<(Text, u32)>) {
+    pub(super) fn native_tooltip(
+        &self,
+        stack: &ItemStack,
+        lines: &mut Vec<(Text, u32)>,
+    ) {
         let _ = (stack, lines);
     }
     /// Client-side image component for this stack's tooltip. Answer its width/height
     /// in GUI pixels; finite positive dimensions reserve space after text and any
     /// vanilla bundle component. None keeps the vanilla tooltip unchanged.
-    pub(super) fn native_tooltip_component(&self, stack: &ItemStack, size: &mut Option<[f32; 2]>) {
+    pub(super) fn native_tooltip_component(
+        &self,
+        stack: &ItemStack,
+        size: &mut Option<[f32; 2]>,
+    ) {
         let _ = (stack, size);
     }
     /// Render the measured component at origin, inside the tooltip background.
@@ -2036,13 +4576,16 @@ impl Game<'_> {
     ) {
         let _ = (stack, batch, origin, size);
     }
-
     /// The small bar `GuiGraphicsExtractor.itemDecorations` draws under an
     /// item, wherever the game shows one: `bar` arrives holding vanilla's value
     /// (the damage bar, or a bundle's fullness already applied) and may be
     /// replaced (width `0..=13`, colour `rgb`) or set to `None` to hide it.
     /// Asked each frame a stack is drawn. Client-side. 60.
-    pub(super) fn native_item_bar(&self, stack: &ItemStack, bar: &mut Option<(i32, u32)>) {
+    pub(super) fn native_item_bar(
+        &self,
+        stack: &ItemStack,
+        bar: &mut Option<(i32, u32)>,
+    ) {
         let _ = (stack, bar);
     }
     /// Append an item's custom decorations after its default bar, cooldown and count.
@@ -2123,7 +4666,11 @@ impl Game<'_> {
     /// Asked each frame the hand draws an item in use, for an item with no
     /// pose of its own (bows, crossbows, tridents, brushes and spears keep
     /// theirs). Client-side. API @API:item_use_over_time@.
-    pub(super) fn native_use_animation(&self, stack: &ItemStack, animation: &mut UseAnimation) {
+    pub(super) fn native_use_animation(
+        &self,
+        stack: &ItemStack,
+        animation: &mut UseAnimation,
+    ) {
         let _ = (stack, animation);
     }
     /// `Player.canEat` for the food `stack`, from `Consumable.canConsume`
@@ -2261,7 +4808,12 @@ impl Game<'_> {
     /// the caps (`native_net.rs`): check `channel`, and treat `data` as the
     /// player's own bytes, checked by nothing. Runs in the tick after it
     /// arrives, with no player's state swapped in. Server-side. API 40.
-    pub(super) fn native_net_from_client(&mut self, player: u128, channel: &str, data: &[u8]) {
+    pub(super) fn native_net_from_client(
+        &mut self,
+        player: u128,
+        channel: &str,
+        data: &[u8],
+    ) {
         let _ = (player, channel, data);
     }
     /// A message from the server on `channel` (`mod_id:name`), whose `data`
@@ -2280,7 +4832,12 @@ impl Game<'_> {
     /// change the world from a later tick. The chunks around the spawn come
     /// before `WorldOpenReady`. Not told of a chunk a client receives.
     /// Server-side. API 57.
-    pub(super) fn native_chunk_load(&mut self, dimension: &str, chunk: [i32; 2], new: bool) {
+    pub(super) fn native_chunk_load(
+        &mut self,
+        dimension: &str,
+        chunk: [i32; 2],
+        new: bool,
+    ) {
         let _ = (dimension, chunk, new);
     }
     /// Chunk `chunk` of `dimension` left the world (NeoForge's
@@ -2341,7 +4898,12 @@ impl Game<'_> {
     /// `kind` its type (`minecraft:item`); it is no longer in the level's lists.
     /// It only hears. 53 tells item entities and experience orbs; later
     /// APIs add other kinds, so check `kind`. Server-side.
-    pub(super) fn native_entity_leave_level(&mut self, dimension: &str, entity: u32, kind: &str) {
+    pub(super) fn native_entity_leave_level(
+        &mut self,
+        dimension: &str,
+        entity: u32,
+        kind: &str,
+    ) {
         let _ = (dimension, entity, kind);
     }
     /// An entity joins the server level `dimension` (NeoForge's
@@ -2419,7 +4981,12 @@ impl Game<'_> {
     /// before the post-attack enchantments and the weapon's wear. It only
     /// hears. Another player as the target isn't told yet. Server-side, for
     /// every player of the world (the helpers read the acting one). API 39.
-    pub(super) fn native_hurt_enemy(&mut self, stack: &ItemStack, entity: u32, kind: &str) {
+    pub(super) fn native_hurt_enemy(
+        &mut self,
+        stack: &ItemStack,
+        entity: u32,
+        kind: &str,
+    ) {
         let _ = (stack, entity, kind);
     }
     /// A server tick of the stack a player carries in `slot`: where
@@ -2524,7 +5091,6 @@ impl Game<'_> {
     ) {
         let _ = (entity, kind, damage_type, causing, direct, amount, canceled);
     }
-
     /// `Block.stepOn` for a mod block, on its authoritative server level.
     /// No self: the simulation owns the entity during this callback.
     pub(super) fn native_block_step_on(
@@ -2562,7 +5128,6 @@ impl Game<'_> {
         let _ = (dimension, entity, kind, state, position, distance, damage);
     }
 }
-
 pub(super) fn block_contact(
     dimension: &str,
     event: horizon_client::block_contact::Event<'_>,
@@ -2570,41 +5135,42 @@ pub(super) fn block_contact(
 ) {
     use horizon_client::block_contact::Event;
     match event {
-        Event::StepOn(c) => Game::native_block_step_on(
-            dimension,
-            c.entity,
-            c.kind,
-            c.state,
-            [c.position.x, c.position.y, c.position.z],
-        ),
-        Event::Inside(c) => Game::native_block_entity_inside(
-            dimension,
-            c.entity,
-            c.kind,
-            c.state,
-            [c.position.x, c.position.y, c.position.z],
-        ),
-        Event::FallOn(c, distance) => Game::native_block_fall_on(
-            dimension,
-            c.entity,
-            c.kind,
-            c.state,
-            [c.position.x, c.position.y, c.position.z],
-            distance,
-            damage,
-        ),
+        Event::StepOn(c) => {
+            Game::native_block_step_on(
+                dimension,
+                c.entity,
+                c.kind,
+                c.state,
+                [c.position.x, c.position.y, c.position.z],
+            )
+        }
+        Event::Inside(c) => {
+            Game::native_block_entity_inside(
+                dimension,
+                c.entity,
+                c.kind,
+                c.state,
+                [c.position.x, c.position.y, c.position.z],
+            )
+        }
+        Event::FallOn(c, distance) => {
+            Game::native_block_fall_on(
+                dimension,
+                c.entity,
+                c.kind,
+                c.state,
+                [c.position.x, c.position.y, c.position.z],
+                distance,
+                damage,
+            )
+        }
     }
 }
-
 /// `native_living_incoming_damage` for the damage code (`health::HURT_SERVER`): whether
 /// it canceled the hit. Its one caller.
 pub(super) fn hurt_server(hurting: Hurting<'_>, amount: &mut f32) -> bool {
     let (entity, kind, source) = hurt_server_args(hurting);
-    let HurtSource {
-        damage_type,
-        causing,
-        direct,
-    } = source;
+    let HurtSource { damage_type, causing, direct } = source;
     let mut canceled = false;
     Game::native_living_incoming_damage(
         entity,
@@ -2621,7 +5187,9 @@ pub(super) fn hurt_server(hurting: Hurting<'_>, amount: &mut f32) -> bool {
 fn hurt_server_args(hurting: Hurting<'_>) -> (i32, &str, HurtSource<'_>) {
     match hurting {
         Hurting::Player(entity, source) => (entity, "minecraft:player", source),
-        Hurting::Mob(mob, damage) => (mob.id as i32, mob.kind.id.as_str(), mob_source(damage)),
+        Hurting::Mob(mob, damage) => {
+            (mob.id as i32, mob.kind.id.as_str(), mob_source(damage))
+        }
         Hurting::Dragon(entity, source) => (entity, "minecraft:ender_dragon", source),
     }
 }
@@ -2639,7 +5207,6 @@ fn mob_source(damage: &Damage) -> HurtSource<'static> {
         direct: if melee { causing } else { 0 },
     }
 }
-
 /// Whether `id` is a sound event's id, `namespace:path` as `Identifier`
 /// allows: the namespace of `[a-z0-9_.-]`, the path also with `/`.
 fn sound_id(id: &str) -> bool {
@@ -2647,14 +5214,13 @@ fn sound_id(id: &str) -> bool {
         return false;
     };
     let allowed = |c: char, slash: bool| {
-        c.is_ascii_lowercase() || c.is_ascii_digit() || "_.-".contains(c) || (slash && c == '/')
+        c.is_ascii_lowercase() || c.is_ascii_digit() || "_.-".contains(c)
+            || (slash && c == '/')
     };
-    !namespace.is_empty()
-        && !path.is_empty()
+    !namespace.is_empty() && !path.is_empty()
         && namespace.chars().all(|c| allowed(c, false))
         && path.chars().all(|c| allowed(c, true))
 }
-
 fn dimension_id(dimension: LevelDimension) -> &'static str {
     match dimension {
         LevelDimension::Overworld => "minecraft:overworld",
@@ -2662,7 +5228,6 @@ fn dimension_id(dimension: LevelDimension) -> &'static str {
         LevelDimension::End => "minecraft:the_end",
     }
 }
-
 /// Server-level helpers for native mods.
 #[allow(dead_code)]
 impl GameLevel<'_> {
@@ -2690,21 +5255,22 @@ impl GameLevel<'_> {
         let position_ok = at
             .into_iter()
             .all(|v| v.is_finite() && v.abs() <= f64::from(i32::MAX) / 8.0);
-        let gain_ok = volume.is_finite() && volume >= 0.0 && pitch.is_finite() && pitch >= 0.0;
+        let gain_ok = volume.is_finite() && volume >= 0.0 && pitch.is_finite()
+            && pitch >= 0.0;
         if !position_ok || !gain_ok {
             return false;
         }
-        self.native_sounds.push(super::creatures::NativeSound {
-            dimension: dimension_id(self.dimension),
-            sound: sound.to_owned(),
-            at,
-            source: source as i32,
-            volume,
-            pitch,
-        });
+        self.native_sounds
+            .push(super::creatures::NativeSound {
+                dimension: dimension_id(self.dimension),
+                sound: sound.to_owned(),
+                at,
+                source: source as i32,
+                volume,
+                pitch,
+            });
         true
     }
-
     /// Queue particles in this authoritative level. A zero count sends one
     /// directional particle. The return value means accepted, not delivered.
     /// Block particle types require their block state; item, trail and
@@ -2723,8 +5289,6 @@ impl GameLevel<'_> {
         count: i32,
     ) -> bool {
         use ParticleType as T;
-        // A native mod's own type: the name has to be namespaced, and a client
-        // draws it only when its pack has the sprite set.
         if let Some(name) = &options.mod_particle {
             let namespaced = name
                 .split_once(':')
@@ -2734,23 +5298,23 @@ impl GameLevel<'_> {
             }
         }
         let supported = match options.ty {
-            T::Block | T::BlockMarker | T::FallingDust | T::DustPillar | T::BlockCrumble => {
+            T::Block
+            | T::BlockMarker
+            | T::FallingDust
+            | T::DustPillar
+            | T::BlockCrumble => {
                 state.is_some_and(|id| self.registry.state(id).is_some())
             }
             T::Item | T::Trail | T::Vibration => false,
-            T::Geyser | T::GeyserPlume | T::GeyserBase | T::GeyserPoof => options
-                .geyser
-                .is_some_and(|(_, impulse)| impulse.is_finite()),
+            T::Geyser | T::GeyserPlume | T::GeyserBase | T::GeyserPoof => {
+                options.geyser.is_some_and(|(_, impulse)| impulse.is_finite())
+            }
             _ => true,
         };
-        if !self.native_authoritative
-            || !supported
+        if !self.native_authoritative || !supported
             || !at.into_iter().all(f64::is_finite)
-            || !spread
-                .into_iter()
-                .all(|v| v.is_finite() && v.abs() <= f32::MAX as f64)
-            || !speed.is_finite()
-            || speed.abs() > f32::MAX as f64
+            || !spread.into_iter().all(|v| v.is_finite() && v.abs() <= f32::MAX as f64)
+            || !speed.is_finite() || speed.abs() > f32::MAX as f64
             || !options.color.into_iter().all(f32::is_finite)
             || !options.to_color.into_iter().all(f32::is_finite)
             || !options.scale.is_finite()
@@ -2871,9 +5435,7 @@ impl GameLevel<'_> {
         self.native_authoritative.then_some(&mut self.world.random)
     }
 }
-
 /// Helpers for native mods, kept as stable as the hook points.
-// Native mods use these; nothing in Horizon does.
 #[allow(dead_code)]
 impl Game<'_> {
     /// Read a loaded, light-emitting block. No implicit chunk loading.
@@ -2881,11 +5443,7 @@ impl Game<'_> {
         self.world
             .chunks
             .contains_key(&(pos[0].div_euclid(16), pos[2].div_euclid(16)))
-            .then(|| {
-                self.res
-                    .facts()
-                    .get(self.world.block(pos[0], pos[1], pos[2]))
-            })
+            .then(|| { self.res.facts().get(self.world.block(pos[0], pos[1], pos[2])) })
             .filter(|f| f.emission > 0)
             .map(|f| f.name.as_ref())
     }
@@ -2898,16 +5456,12 @@ impl Game<'_> {
         let Some(p) = self.native_player() else {
             return;
         };
-        if (at[0] - p.x).powi(2) + (at[1] - p.y).powi(2) + (at[2] - p.z).powi(2) > 1024.0 {
+        if (at[0] - p.x).powi(2) + (at[1] - p.y).powi(2) + (at[2] - p.z).powi(2) > 1024.0
+        {
             return;
         }
-        let kind = if soul {
-            ParticleType::SoulFireFlame
-        } else {
-            ParticleType::Flame
-        };
-        self.particles
-            .add(&ParticleOptions::simple(kind), at, [0.0, 0.01, 0.0]);
+        let kind = if soul { ParticleType::SoulFireFlame } else { ParticleType::Flame };
+        self.particles.add(&ParticleOptions::simple(kind), at, [0.0, 0.01, 0.0]);
     }
     /// The stack the acting player carries in `slot`, by
     /// `native_inventory_tick`'s numbers: none for an empty slot or another
@@ -2943,18 +5497,15 @@ impl Game<'_> {
         }
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
         let previous = self.world.block(pos[0], pos[1], pos[2]);
-        let changed =
-            self.with_level(|b, level, ticks| b.set_block(level, ticks, at, state, flags));
+        let changed = self
+            .with_level(|b, level, ticks| b.set_block(level, ticks, at, state, flags));
         let new = self.res.facts().get(state).name.clone();
         let landed = self.world.block(pos[0], pos[1], pos[2]);
-        if changed
-            && self.res.facts().get(previous).name != new
+        if changed && self.res.facts().get(previous).name != new
             && self.res.facts().get(landed).name == new
             && let Some(entity) = self.new_block_entity(&new)
         {
-            self.world
-                .block_entities
-                .insert((pos[0], pos[1], pos[2]), entity);
+            self.world.block_entities.insert((pos[0], pos[1], pos[2]), entity);
         }
         let _ = self.process_level_events();
         changed
@@ -2965,7 +5516,11 @@ impl Game<'_> {
     /// a client's copy of the world and for another dimension. A mod's
     /// explosive, launcher or machine reads it in its block entity's tick to
     /// go off or switch on. API @API:native_neighbor_signal@.
-    pub(super) fn native_neighbor_signal(&mut self, dimension: &str, pos: [i32; 3]) -> i32 {
+    pub(super) fn native_neighbor_signal(
+        &mut self,
+        dimension: &str,
+        pos: [i32; 3],
+    ) -> i32 {
         if (self.serving.is_none() && self.options.dedicated.is_none())
             || dimension != self.dim.id()
         {
@@ -3038,9 +5593,7 @@ impl Game<'_> {
         if dim == self.dim {
             Some(&mut self.world.random)
         } else {
-            self.levels
-                .parked_world_mut(dim)
-                .map(|world| &mut world.random)
+            self.levels.parked_world_mut(dim).map(|world| &mut world.random)
         }
     }
     /// The item entities of the server level `dimension` whose box meets
@@ -3123,12 +5676,12 @@ impl Game<'_> {
         value: &str,
         flags: i32,
     ) -> bool {
-        // As `native_set_block`: a window that isn't a server holds a copy.
         if self.serving.is_none() && self.options.dedicated.is_none() {
             return false;
         }
         let state = self.world.block(pos[0], pos[1], pos[2]);
-        let Some(id) = property_change(self.pack.assets.registry, state, key, value) else {
+        let Some(id) = property_change(self.pack.assets.registry, state, key, value)
+        else {
             return false;
         };
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
@@ -3151,7 +5704,9 @@ impl Game<'_> {
             return false;
         }
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
-        self.with_level(|b, level, ticks| b.update_neighbour_for_output_signal(level, ticks, at));
+        self.with_level(|b, level, ticks| {
+            b.update_neighbour_for_output_signal(level, ticks, at)
+        });
         true
     }
     /// The block at `pos` changed the signal it gives: its neighbours, and
@@ -3233,10 +5788,8 @@ impl Game<'_> {
     }
     /// Playing, with nothing over the world: keys and zoom apply.
     pub(super) fn native_playing(&self) -> bool {
-        self.screen == Screen::Playing
-            && self.title.is_none()
-            && self.sign_edit.is_none()
-            && self.book.is_none()
+        self.screen == Screen::Playing && self.title.is_none()
+            && self.sign_edit.is_none() && self.book.is_none()
     }
     /// This `Game` is the window's, not a server's.
     pub(super) fn native_window(&self) -> bool {
@@ -3331,7 +5884,9 @@ impl Game<'_> {
     /// (`data/mymod/machines.json`), when there is one: what a mod's content
     /// says, read at runtime. Only relative paths of plain names. API 20.
     pub(super) fn native_data(&self, path: &str) -> Option<Vec<u8>> {
-        let plain = |p: &str| !p.is_empty() && p != "." && p != ".." && !p.contains('\\');
+        let plain = |p: &str| {
+            !p.is_empty() && p != "." && p != ".." && !p.contains('\\')
+        };
         if !path.starts_with("data/") || !path.split('/').all(plain) {
             return None;
         }
@@ -3345,15 +5900,13 @@ impl Game<'_> {
     }
     /// Property `key` of the block at `pos` (a machine's `facing`), if it
     /// has one. API 20.
-    pub(super) fn native_block_property(&self, pos: [i32; 3], key: &str) -> Option<String> {
+    pub(super) fn native_block_property(
+        &self,
+        pos: [i32; 3],
+        key: &str,
+    ) -> Option<String> {
         let state = self.world.block(pos[0], pos[1], pos[2]);
-        self.pack
-            .assets
-            .registry
-            .state(state)?
-            .properties
-            .get(key)
-            .cloned()
+        self.pack.assets.registry.state(state)?.properties.get(key).cloned()
     }
     /// Puts `stack` into the container at `pos` (a chest, a furnace, a mod
     /// container) through its side `face`, as a hopper would, one by one, and
@@ -3407,10 +5960,12 @@ impl Game<'_> {
     /// (`ClientboundSetTimePacket`), advanced each tick between packets; none
     /// on the title screen. API @API:native_clock@.
     pub(super) fn native_clock(&self) -> Option<NativeClock> {
-        self.player.is_some().then_some(NativeClock {
-            game_time: self.world.game_time,
-            day_time: self.world.day_time,
-        })
+        self.player
+            .is_some()
+            .then_some(NativeClock {
+                game_time: self.world.game_time,
+                day_time: self.world.day_time,
+            })
     }
     /// The frame counter: frames in the last second, the slowest frame and
     /// the 1% low of the last 5 seconds, in frames per second.
@@ -3426,8 +5981,6 @@ impl Game<'_> {
     pub(super) fn native_mapping(&mut self, name: &str) -> Option<(bool, String)> {
         let &(_, key) = MAPPINGS.iter().find(|m| m.0 == name)?;
         let label = keybinds::display_name(self.settings.keys.get(name)).plain();
-        // The touch controls and a controller count: the stick's directions, the buttons'
-        // jump and sneak, attack and use held.
         let down = match key {
             Some(k) => self.keys.contains(&k) || self.stick_holds(name),
             None => {
@@ -3440,13 +5993,13 @@ impl Game<'_> {
     /// The key the player chose for a mod's key `name`, else `default`
     /// (`key.keyboard.z`), as the WebAssembly mods' keys were kept
     /// (`key.<mod id>.<name>` in `horizon-mods.txt`).
-    pub(super) fn native_mod_key(&self, mod_id: &str, name: &str, default: &str) -> String {
-        let chosen = self
-            .settings
-            .mods
-            .keys
-            .get(mod_id)
-            .and_then(|k| k.get(name));
+    pub(super) fn native_mod_key(
+        &self,
+        mod_id: &str,
+        name: &str,
+        default: &str,
+    ) -> String {
+        let chosen = self.settings.mods.keys.get(mod_id).and_then(|k| k.get(name));
         chosen.map_or(default, String::as_str).to_owned()
     }
     /// A line in chat from the client.
@@ -3454,9 +6007,7 @@ impl Game<'_> {
         let focused = self.screen == Screen::Chat;
         let line = Text::literal(text);
         let atlas = &self.gui.atlas;
-        self.ui
-            .chat
-            .add(atlas, line, None, ChatSource::Client, self.ticks, focused);
+        self.ui.chat.add(atlas, line, None, ChatSource::Client, self.ticks, focused);
     }
     /// A native mod's own folder: `horizon-mods/.horizon-mod-data/<id>/`,
     /// where the WebAssembly mod of the same id kept its storage, so a
@@ -3535,7 +6086,10 @@ impl Game<'_> {
     /// whether a stack fits. Items the game doesn't know are left out; None
     /// when nothing is left (an unknown or empty tag, for one) and outside a
     /// world. API 36.
-    pub(super) fn native_recipe_ingredient(&self, json: &serde_json::Value) -> Option<Ingredient> {
+    pub(super) fn native_recipe_ingredient(
+        &self,
+        json: &serde_json::Value,
+    ) -> Option<Ingredient> {
         if self.outside_world() {
             return None;
         }
@@ -3545,12 +6099,15 @@ impl Game<'_> {
         };
         let json = match json {
             serde_json::Value::String(s) => serde_json::Value::String(qualify(s)),
-            serde_json::Value::Array(a) => serde_json::Value::Array(
-                a.iter()
-                    .filter_map(serde_json::Value::as_str)
-                    .map(|s| serde_json::Value::String(qualify(s)))
-                    .collect(),
-            ),
+            serde_json::Value::Array(a) => {
+                serde_json::Value::Array(
+                    a
+                        .iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .map(|s| serde_json::Value::String(qualify(s)))
+                        .collect(),
+                )
+            }
             _ => return None,
         };
         let items = self.items();
@@ -3565,7 +6122,10 @@ impl Game<'_> {
     /// `minecraft:`), `count` (1 by default, up to 99) and `components`. None
     /// without an `id`, for an item the game doesn't know or a count outside
     /// that, and outside a world. API 36.
-    pub(super) fn native_recipe_result(&self, json: &serde_json::Value) -> Option<ItemStack> {
+    pub(super) fn native_recipe_result(
+        &self,
+        json: &serde_json::Value,
+    ) -> Option<ItemStack> {
         if self.outside_world() {
             return None;
         }
@@ -3602,7 +6162,11 @@ impl Game<'_> {
     /// crafting table's. `all` places as many as the items allow, as with
     /// Shift. Refused while no such screen is open and for a recipe the
     /// player's book doesn't hold; one missing items shows as a ghost.
-    pub(super) fn native_place_recipe(&mut self, book_id: i32, all: bool) -> Result<(), String> {
+    pub(super) fn native_place_recipe(
+        &mut self,
+        book_id: i32,
+        all: bool,
+    ) -> Result<(), String> {
         self.recipe_place(book_id, all)
     }
     /// Creative mode only: gives the player `count` of `item`
@@ -3613,12 +6177,10 @@ impl Game<'_> {
         self.recipe_give(item, count)
     }
 }
-
 /// A mob's kind as the hook points name it (`minecraft:zombie`).
 pub(super) fn mob_kind(mob: &horizon_client::mobs::Mob) -> String {
     ["minecraft:", mob.kind.id.trim_start_matches("minecraft:")].concat()
 }
-
 /// Where the game calls the hook points.
 impl Game<'_> {
     /// The acting player as the hook points name one: the guest whose turn
@@ -3724,7 +6286,6 @@ impl Game<'_> {
         for (player, name) in players {
             self.native_player_logged_out(player, &name);
         }
-        // No tick follows to send what they said.
         if let Some(mut host) = self.lan.take() {
             self.flush_native_net(&mut host);
             self.lan = Some(host);
@@ -3766,7 +6327,11 @@ impl Game<'_> {
     }
     /// The item entities of `before` gone since have left the level.
     pub(super) fn native_items_left_since(&mut self, before: &[u32]) {
-        let now: std::collections::HashSet<u32> = self.dropped.iter().map(|e| e.id).collect();
+        let now: std::collections::HashSet<u32> = self
+            .dropped
+            .iter()
+            .map(|e| e.id)
+            .collect();
         let gone: Vec<u32> = before
             .iter()
             .copied()
@@ -3776,7 +6341,11 @@ impl Game<'_> {
     }
     /// The experience orbs of `before` gone since have left the level.
     pub(super) fn native_orbs_left_since(&mut self, before: &[u32]) {
-        let now: std::collections::HashSet<u32> = self.orbs.iter().map(|o| o.id).collect();
+        let now: std::collections::HashSet<u32> = self
+            .orbs
+            .iter()
+            .map(|o| o.id)
+            .collect();
         let gone: Vec<u32> = before
             .iter()
             .copied()
@@ -3833,7 +6402,6 @@ impl Game<'_> {
         for i in 0..self.inventory.len() {
             self.native_slot_tick(i as i32, i == self.selected);
         }
-        // Head first here; `Inventory` saves feet as 100 and head as 103.
         for i in 0..self.armor.len() {
             self.native_slot_tick(103 - i as i32, false);
         }
@@ -3854,7 +6422,9 @@ impl Game<'_> {
     /// numbers: none for another number.
     fn native_carried_slot(&mut self, slot: i32) -> Option<&mut Option<ItemStack>> {
         match slot {
-            0.. if (slot as usize) < self.inventory.len() => self.inventory.get_mut(slot as usize),
+            0.. if (slot as usize) < self.inventory.len() => {
+                self.inventory.get_mut(slot as usize)
+            }
             100..=103 => self.armor.get_mut(103 - slot as usize),
             -106 => Some(&mut self.offhand),
             _ => None,
@@ -3869,17 +6439,20 @@ impl Game<'_> {
         let mut entity = None;
         self.native_block_entity(name, &mut entity);
         let (id, nbt) = entity?;
-        // A template with no block entity (stone) never removes one, so it would stay in the save.
         let state = self.pack.assets.registry.default_state(name)?;
         if !self.res.facts().get(state).block_entity {
             super::mods::warn_no_block_entity(name, &id);
             return None;
         }
-        Some(BlockEntity::Mod(Box::new(ModBlockEntity {
-            id,
-            nbt,
-            ..ModBlockEntity::default()
-        })))
+        Some(
+            BlockEntity::Mod(
+                Box::new(ModBlockEntity {
+                    id,
+                    nbt,
+                    ..ModBlockEntity::default()
+                }),
+            ),
+        )
     }
     /// The containers of the mod blocks' block entities, by block state
     /// (`native_block_entity_container`), checked.
@@ -3888,27 +6461,35 @@ impl Game<'_> {
         let mut by_block: FxHashMap<String, Option<Arc<ModContainer>>> = FxHashMap::default();
         let mut out = FxHashMap::default();
         for i in 0..registry.len() as u32 {
-            let Some(state) = registry.state(horizon_world::registry::BlockStateId(i)) else {
+            let Some(state) = registry.state(horizon_world::registry::BlockStateId(i))
+            else {
                 continue;
             };
             if state.name.starts_with("minecraft:") {
                 continue;
             }
-            let container = by_block.entry(state.name.clone()).or_insert_with(|| {
-                let mut container = None;
-                self.native_block_entity_container(&state.name, &mut container);
-                container.map(|mut c| {
-                    c.slots = c.slots.min(256);
-                    let n = c.slots;
-                    for list in c.faces.iter_mut().chain([&mut c.inputs, &mut c.outputs]) {
-                        list.retain(|&s| s < n);
-                    }
-                    c.menu = c
-                        .menu
-                        .filter(|m| mod_menu(m).is_some_and(|(_, size)| size == n));
-                    Arc::new(c)
-                })
-            });
+            let container = by_block
+                .entry(state.name.clone())
+                .or_insert_with(|| {
+                    let mut container = None;
+                    self.native_block_entity_container(&state.name, &mut container);
+                    container
+                        .map(|mut c| {
+                            c.slots = c.slots.min(256);
+                            let n = c.slots;
+                            for list in c
+                                .faces
+                                .iter_mut()
+                                .chain([&mut c.inputs, &mut c.outputs])
+                            {
+                                list.retain(|&s| s < n);
+                            }
+                            c.menu = c
+                                .menu
+                                .filter(|m| mod_menu(m).is_some_and(|(_, size)| size == n));
+                            Arc::new(c)
+                        })
+                });
             if let Some(c) = container {
                 out.insert(i, Arc::clone(c));
             }
@@ -3922,29 +6503,35 @@ impl Game<'_> {
         let mut by_block: FxHashMap<String, Option<Arc<ModFluidTanks>>> = FxHashMap::default();
         let mut out = FxHashMap::default();
         for i in 0..registry.len() as u32 {
-            let Some(state) = registry.state(horizon_world::registry::BlockStateId(i)) else {
+            let Some(state) = registry.state(horizon_world::registry::BlockStateId(i))
+            else {
                 continue;
             };
             if state.name.starts_with("minecraft:") {
                 continue;
             }
-            let tanks = by_block.entry(state.name.clone()).or_insert_with(|| {
-                let mut fluids = None;
-                self.native_block_entity_fluids(&state.name, &mut fluids);
-                fluids.map(|mut f| {
-                    f.tanks.truncate(16);
-                    // Clamped, not dropped: the face and fill lists name
-                    // tanks by number, which must not shift.
-                    for c in &mut f.tanks {
-                        *c = (*c).clamp(1, 1_000_000);
-                    }
-                    let n = f.tanks.len();
-                    for list in f.faces.iter_mut().chain([&mut f.inputs, &mut f.outputs]) {
-                        list.retain(|&t| t < n);
-                    }
-                    Arc::new(f)
-                })
-            });
+            let tanks = by_block
+                .entry(state.name.clone())
+                .or_insert_with(|| {
+                    let mut fluids = None;
+                    self.native_block_entity_fluids(&state.name, &mut fluids);
+                    fluids
+                        .map(|mut f| {
+                            f.tanks.truncate(16);
+                            for c in &mut f.tanks {
+                                *c = (*c).clamp(1, 1_000_000);
+                            }
+                            let n = f.tanks.len();
+                            for list in f
+                                .faces
+                                .iter_mut()
+                                .chain([&mut f.inputs, &mut f.outputs])
+                            {
+                                list.retain(|&t| t < n);
+                            }
+                            Arc::new(f)
+                        })
+                });
             if let Some(t) = tanks {
                 out.insert(i, Arc::clone(t));
             }
@@ -4000,9 +6587,7 @@ impl Game<'_> {
         let Some(screen) = screen else {
             return Vec::new();
         };
-        (0..size)
-            .filter(|&i| screen.slots.get(i).is_none_or(Option::is_none))
-            .collect()
+        (0..size).filter(|&i| screen.slots.get(i).is_none_or(Option::is_none)).collect()
     }
     /// A menu opened on this client with its slots under `key`, on block
     /// `target`: a mod block's is laid out by its mod (`native_screen`).
@@ -4026,10 +6611,6 @@ impl Game<'_> {
         if block.starts_with("minecraft:") {
             return;
         }
-        // Only when this is the menu the clicked block opens: `target` outlives the
-        // use that set it, so another menu opened later (a command's, another
-        // mod's) would otherwise get the last clicked machine's screen. Asked
-        // here, as the window's world has no mod containers.
         let mut container = None;
         self.native_block_entity_container(&block, &mut container);
         let opens = container.and_then(|c| mod_menu(c.menu.as_deref()?).map(|(m, _)| m));
@@ -4052,17 +6633,22 @@ impl Game<'_> {
     fn shown_native_screen(&self) -> Option<&OpenNativeScreen> {
         self.mod_screen
             .as_ref()
-            .filter(|s| self.screen == Screen::Inventory && self.container == Some(s.key))
+            .filter(|s| {
+                self.screen == Screen::Inventory && self.container == Some(s.key)
+            })
     }
     /// A data slot of window `window`'s menu (`ContainerSetData`); false
     /// when no mod screen is showing for that window.
-    pub(super) fn native_screen_data(&mut self, window: i32, id: i16, value: i16) -> bool {
+    pub(super) fn native_screen_data(
+        &mut self,
+        window: i32,
+        id: i16,
+        value: i16,
+    ) -> bool {
         if self.shown_native_screen().is_none() {
             return false;
         }
-        self.mod_screen
-            .as_mut()
-            .is_some_and(|s| s.set_data(window, id, value))
+        self.mod_screen.as_mut().is_some_and(|s| s.set_data(window, id, value))
     }
     /// Whether a mod's screen is open for the current menu: it places its own
     /// container slots and the player's inventory, so the stock layout of the
@@ -4077,23 +6663,13 @@ impl Game<'_> {
     /// Where the open mod screen puts container slot `slot`.
     pub(super) fn native_screen_slot(&self, slot: usize) -> Option<(f32, f32)> {
         let s = self.shown_native_screen()?;
-        s.screen
-            .slots
-            .get(slot)
-            .copied()
-            .flatten()
-            .map(|p| (p[0], p[1]))
+        s.screen.slots.get(slot).copied().flatten().map(|p| (p[0], p[1]))
     }
     /// The container slots the open mod screen shows (300.. ids).
     pub(super) fn native_screen_slots(&self) -> Option<Vec<usize>> {
         let s = self.shown_native_screen()?;
         let shown = s.screen.slots.iter().enumerate();
-        Some(
-            shown
-                .filter(|(_, p)| p.is_some())
-                .map(|(i, _)| 300 + i)
-                .collect(),
-        )
+        Some(shown.filter(|(_, p)| p.is_some()).map(|(i, _)| 300 + i).collect())
     }
     /// How many of those slots `native_screen_slots` lists, without building
     /// it (`Game::slot_count` asks every frame).
@@ -4116,42 +6692,27 @@ impl Game<'_> {
     /// The open mod screen: a plain panel with its slots' frames, the mod's
     /// drawing over it, then the title and the inventory's label. False when
     /// none is showing.
-    pub(super) fn draw_native_screen(&self, batch: &mut HudBatch, ox: f32, oy: f32) -> bool {
+    pub(super) fn draw_native_screen(
+        &self,
+        batch: &mut HudBatch,
+        ox: f32,
+        oy: f32,
+    ) -> bool {
         let Some(s) = self.shown_native_screen() else {
             return false;
         };
         let atlas = &self.gui.atlas;
         let (w, h) = (s.screen.width, s.screen.height);
         batch.fill(atlas, ox, oy, w, h, rgba(0, 0, 0, 255));
-        batch.fill(
-            atlas,
-            ox + 1.0,
-            oy + 1.0,
-            w - 2.0,
-            h - 2.0,
-            rgba(198, 198, 198, 255),
-        );
+        batch
+            .fill(atlas, ox + 1.0, oy + 1.0, w - 2.0, h - 2.0, rgba(198, 198, 198, 255));
         let container = self.native_screen_slots().unwrap_or_default();
         for i in (0..36).chain(container) {
             let (x, y) = self.slot_position(i);
             let (x, y) = (ox + x - 1.0, oy + y - 1.0);
             batch.fill(atlas, x, y, 18.0, 18.0, rgba(55, 55, 55, 255));
-            batch.fill(
-                atlas,
-                x + 1.0,
-                y + 1.0,
-                17.0,
-                17.0,
-                rgba(255, 255, 255, 255),
-            );
-            batch.fill(
-                atlas,
-                x + 1.0,
-                y + 1.0,
-                16.0,
-                16.0,
-                rgba(139, 139, 139, 255),
-            );
+            batch.fill(atlas, x + 1.0, y + 1.0, 17.0, 17.0, rgba(255, 255, 255, 255));
+            batch.fill(atlas, x + 1.0, y + 1.0, 16.0, 16.0, rgba(139, 139, 139, 255));
         }
         self.native_screen_draw(&s.block, &s.data, batch, [ox, oy]);
         if s.screen.own_labels {
@@ -4171,7 +6732,6 @@ impl Game<'_> {
         let Some(BlockEntity::Mod(m)) = self.world.block_entities.get_mut(&pos) else {
             return;
         };
-        // An empty id marks its place while the mod has it.
         let mut taken = std::mem::take(&mut **m);
         let items = taken.items.clone();
         let state = self.world.block(pos.0, pos.1, pos.2).0;
@@ -4180,13 +6740,13 @@ impl Game<'_> {
             .block_entities
             .mod_container(state)
             .map_or(0, |c| c.slots);
-        // Grown only: items a container no longer has room for stay saved.
         if taken.items.len() < slots {
             taken.items.resize(slots, None);
         }
-        // Without a container, an `Items` item list is the mod's own field.
         if slots == 0 && !taken.items.is_empty() {
-            let items = horizon_client::save::encode_items(&std::mem::take(&mut taken.items));
+            let items = horizon_client::save::encode_items(
+                &std::mem::take(&mut taken.items),
+            );
             taken.nbt.insert("Items".into(), items);
         }
         self.native_block_entity_tick([pos.0, pos.1, pos.2], &mut taken);
@@ -4205,15 +6765,11 @@ impl Game<'_> {
         {
             let moved = taken.items != items;
             **m = taken;
-            // BlockEntity.setChanged: the next save writes its chunk, and
-            // comparators read a container whose items changed.
             self.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
             if moved {
                 self.container_changed(pos);
             }
         } else if taken.items.iter().any(Option::is_some) {
-            // The mod removed or replaced its own block during the call. Vanilla
-            // ticks it in the world and drops a container's contents on removal.
             let lost = std::mem::take(&mut taken.items);
             let at = BlockPos {
                 x: pos.0,
@@ -4226,7 +6782,12 @@ impl Game<'_> {
     }
     /// Menu button `id` on the mod container at `pos` (`clickMenuButton`),
     /// with the acting player's cursor stack (`carried`, read and written).
-    pub(super) fn mod_menu_button(&mut self, pos: Pos, id: i32, carried: &mut Option<ItemStack>) {
+    pub(super) fn mod_menu_button(
+        &mut self,
+        pos: Pos,
+        id: i32,
+        carried: &mut Option<ItemStack>,
+    ) {
         if self.mod_menu_at(pos).is_none() {
             return;
         }
@@ -4266,16 +6827,13 @@ impl Game<'_> {
         let Some(button) = button else {
             return false;
         };
-        let window = self
-            .remote
-            .as_ref()
-            .and_then(|r| r.menu.as_ref())
-            .map(|(w, _)| *w);
+        let window = self.remote.as_ref().and_then(|r| r.menu.as_ref()).map(|(w, _)| *w);
         if let Some(container) = window {
             self.send(
-                horizon_protocol::packets::play::Serverbound::ContainerButtonClick(
-                    horizon_protocol::packets::play::ContainerButtonClick { container, button },
-                ),
+                horizon_protocol::packets::play::Serverbound::ContainerButtonClick(horizon_protocol::packets::play::ContainerButtonClick {
+                    container,
+                    button,
+                }),
             );
         }
         self.audio.play_button_click();
@@ -4283,7 +6841,6 @@ impl Game<'_> {
     }
     /// The open mod screen's tooltip under the cursor (`native_screen_tooltip`).
     pub(super) fn draw_native_screen_tooltip(&mut self, batch: &mut HudBatch) {
-        // Over no item: an empty slot still gets the mod's hint (which fuel it takes).
         let slot = self.slot_at(batch, self.cursor.0, self.cursor.1);
         if self.carried.is_some() || slot.is_some_and(|i| self.slot_view(i).is_some()) {
             return;
@@ -4302,7 +6859,6 @@ impl Game<'_> {
     /// Options > Mods' rows for the native mods, after the others.
     pub(super) fn list_native_mods(&mut self) {
         let mut mods = Vec::new();
-        // Horizon's own built-in mods first: on unless switched off here.
         for (id, title, _, description) in horizon_client::loading_screen::BUILT_IN {
             mods.push(NativeMod {
                 id: id.into(),
@@ -4312,8 +6868,6 @@ impl Game<'_> {
             });
         }
         self.native_mods(&mut mods);
-        // A WebAssembly mod of the same id: the native row stands for it,
-        // and alone toggles its `mod.<id>` line.
         self.settings
             .mods
             .installed
@@ -4325,14 +6879,17 @@ impl Game<'_> {
                 keys: m.keys,
                 buttons,
             };
-            self.settings.mods.installed.push(Installed {
-                id: m.id,
-                title: m.title,
-                description: m.description,
-                problem: None,
-                dev: false,
-                native: Some(page),
-            });
+            self.settings
+                .mods
+                .installed
+                .push(Installed {
+                    id: m.id,
+                    title: m.title,
+                    description: m.description,
+                    problem: None,
+                    dev: false,
+                    native: Some(page),
+                });
         }
     }
     /// A click on button `button` of native mod `i`'s page (its index in
@@ -4358,7 +6915,12 @@ impl Game<'_> {
         }
     }
     /// A key event for `native_key`.
-    pub(super) fn native_key_event(&mut self, key: KeyCode, pressed: bool, repeat: bool) {
+    pub(super) fn native_key_event(
+        &mut self,
+        key: KeyCode,
+        pressed: bool,
+        repeat: bool,
+    ) {
         if repeat {
             return;
         }
@@ -4394,18 +6956,14 @@ impl Game<'_> {
         }
         let mut zoom = None;
         self.native_zoom(&mut zoom);
-        // As the WebAssembly runtime clamped a mod's zoom.
         let z = zoom?;
         let factor = finite(z.factor, 1.0, 10.0);
-        (factor > 1.0).then_some(NativeZoom {
-            factor,
-            smooth: z.smooth,
-            turn: if z.turn.is_finite() {
-                z.turn.clamp(0.05, 1.0)
-            } else {
-                1.0
-            },
-        })
+        (factor > 1.0)
+            .then_some(NativeZoom {
+                factor,
+                smooth: z.smooth,
+                turn: if z.turn.is_finite() { z.turn.clamp(0.05, 1.0) } else { 1.0 },
+            })
     }
     /// The pose of native mods' camera shake in this frame (`native_camera_shake`),
     /// none while not playing.
@@ -4420,7 +6978,6 @@ impl Game<'_> {
         }
         shake_pose(bounded_shake(shake, self.screen_effect_scale()))
     }
-
     /// What native mods hand shader packs in this frame (`native_shader_params`),
     /// with values that aren't finite as 0.
     pub(super) fn native_shader_params_now(&self, partial: f32) -> [[f32; 4]; 8] {
@@ -4432,14 +6989,14 @@ impl Game<'_> {
     pub(super) fn native_minimap_now(&self) -> Option<NativeMinimap> {
         let mut minimap = None;
         self.native_minimap(&mut minimap);
-        minimap.map(|m| NativeMinimap {
-            size: finite(m.size, 16.0, 256.0),
-            blocks_per_pixel: finite(m.blocks_per_pixel, 0.5, 4.0),
-            ..m
-        })
+        minimap
+            .map(|m| NativeMinimap {
+                size: finite(m.size, 16.0, 256.0),
+                blocks_per_pixel: finite(m.blocks_per_pixel, 0.5, 4.0),
+                ..m
+            })
     }
 }
-
 /// Whether F3's debug screen, open when `debug`, covers `corner`
 /// (`DebugScreenOverlay.extractRenderState`): its left and right columns
 /// the top corners, and its charts the bottom corners `charts` (bottom left,
@@ -4452,15 +7009,15 @@ fn debug_takes(corner: Corner, debug: bool, charts: [bool; 2]) -> bool {
             Corner::BottomRight => charts[1],
         }
 }
-
 /// A menu of `MOD_MENUS` or a content mod's menu type, by its name.
 fn mod_menu(name: &str) -> Option<(&'static str, usize)> {
     MOD_MENUS
         .into_iter()
         .find(|(menu, _)| *menu == name)
-        .or_else(|| horizon_client::containers::mod_menu_type(name).map(|m| (m.id, m.slots)))
+        .or_else(|| {
+            horizon_client::containers::mod_menu_type(name).map(|m| (m.id, m.slots))
+        })
 }
-
 /// `state` with its property `key` set to `value`; none when the block has
 /// no such property or value.
 fn with_property(
@@ -4478,7 +7035,6 @@ fn with_property(
     s.properties.insert(key.into(), value.into());
     registry.resolve(&s).ok()
 }
-
 /// The state a mod's property write changes `state` to; none when the block
 /// has no such property or value, or already has it: `LevelChunk.setBlockState`
 /// returns null for the same state, so `Level.setBlock` returns false.
@@ -4490,38 +7046,36 @@ fn property_change(
 ) -> Option<BlockStateId> {
     with_property(registry, state, key, value).filter(|&id| id != state)
 }
-
 /// `config/` beside `options`, made when missing.
 fn config_dir(options: &Path) -> Result<PathBuf, String> {
     let dir = options.with_file_name("config");
-    fs::create_dir_all(&dir).map_err(|e| dir.display().to_string() + ": " + &e.to_string())?;
+    fs::create_dir_all(&dir)
+        .map_err(|e| dir.display().to_string() + ": " + &e.to_string())?;
     Ok(dir)
 }
-
 /// `params` with each value that isn't finite as 0, so a mod's mistake can't
 /// put a NaN in every pixel of a pack's picture.
 fn finite_params(params: [[f32; 4]; 8]) -> [[f32; 4]; 8] {
     params.map(|v| v.map(|x| if x.is_finite() { x } else { 0.0 }))
 }
-
 /// Whether `native_play_local_sound` takes these values: a sound event's id
 /// (`sound_id`, as `native_play_sound` takes), a finite position, a volume
 /// and pitch at or above 0, and a delay of a minute at most.
-fn local_sound_ok(sound: &str, at: [f64; 3], volume: f32, pitch: f32, delay: i32) -> bool {
-    sound_id(sound)
-        && at.iter().all(|v| v.is_finite() && v.abs() <= 30_000_000.0)
-        && volume.is_finite()
-        && volume >= 0.0
-        && pitch.is_finite()
-        && pitch >= 0.0
+fn local_sound_ok(
+    sound: &str,
+    at: [f64; 3],
+    volume: f32,
+    pitch: f32,
+    delay: i32,
+) -> bool {
+    sound_id(sound) && at.iter().all(|v| v.is_finite() && v.abs() <= 30_000_000.0)
+        && volume.is_finite() && volume >= 0.0 && pitch.is_finite() && pitch >= 0.0
         && (0..=1200).contains(&delay)
 }
-
 /// `v` within `lo..=hi`; `lo` when it is not a number.
 fn finite(v: f32, lo: f32, hi: f32) -> f32 {
     if v.is_finite() { v.clamp(lo, hi) } else { lo }
 }
-
 /// An item entity as `native_item_entities` lists it. API 42.
 /// Read by mods only.
 #[allow(dead_code)]
@@ -4535,69 +7089,51 @@ pub(super) struct NativeItemEntity {
     /// hoppers take it whatever this is.
     pub pickup_delay: u32,
 }
-
 /// `AABB.intersects`: the boxes overlap, touching faces excluded.
 fn box_meets(b: &horizon_core::geometry::Aabb, min: [f64; 3], max: [f64; 3]) -> bool {
     let (lo, hi) = (b.min_position(), b.max_position());
-    lo.x < max[0]
-        && hi.x > min[0]
-        && lo.y < max[1]
-        && hi.y > min[1]
-        && lo.z < max[2]
+    lo.x < max[0] && hi.x > min[0] && lo.y < max[1] && hi.y > min[1] && lo.z < max[2]
         && hi.z > min[2]
 }
-
 #[cfg(test)]
 mod tests {
-
     /// The characters a `ScreenEvent.CharacterTyped.Pre` sees are the
     /// printable ones of a text: a cancelled one leaves that text and a
     /// control character (a key, not text) is never offered a hook.
     #[test]
     fn typed_text_keeps_control_characters_and_drops_cancelled_ones() {
         let mut offered = Vec::new();
-        let left = super::screen_text_hooked("a\u{7f}b\u{1b}c", |c| {
-            offered.push(c);
-            c == 'b'
-        });
+        let left = super::screen_text_hooked(
+            "a\u{7f}b\u{1b}c",
+            |c| {
+                offered.push(c);
+                c == 'b'
+            },
+        );
         assert_eq!(offered, ['a', 'b', 'c']);
         assert_eq!(left.as_deref(), Some("a\u{7f}\u{1b}c"));
-        // Every printable character cancelled: no text is left to type.
-        assert_eq!(super::screen_text_hooked("ab", |_| true), None);
-        // Nothing to offer: an empty text stays empty and keys alone stay whole.
-        assert_eq!(super::screen_text_hooked("", |_| true).as_deref(), Some(""));
+        assert_eq!(super::screen_text_hooked("ab", | _ | true), None);
+        assert_eq!(super::screen_text_hooked("", | _ | true).as_deref(), Some(""));
         assert_eq!(
-            super::screen_text_hooked("\u{7f}\t", |_| true).as_deref(),
+            super::screen_text_hooked("\u{7f}\t", | _ | true).as_deref(),
             Some("\u{7f}\t")
         );
-        // What no hook cancels is handed back as it came in.
         assert_eq!(
-            super::screen_text_hooked("hello", |_| false).as_deref(),
-            Some("hello")
+            super::screen_text_hooked("hello", | _ | false).as_deref(), Some("hello")
         );
     }
-
     /// The window's key path: a key whose press a mod cancelled still types
     /// the characters no mod cancelled (vanilla's separate `charTyped`), while
     /// the key characters never reach the text box.
     #[test]
     fn a_cancelled_key_still_types_the_characters_left() {
-        // `axb` with 'x' cancelled: the key went no further, `ab` still types.
+        assert_eq!(super::chars_to_type("axb", | c | c == 'x').as_deref(), Some("ab"));
         assert_eq!(
-            super::chars_to_type("axb", |c| c == 'x').as_deref(),
-            Some("ab")
+            super::chars_to_type("a\u{7f}\u{1b}b", | _ | false).as_deref(), Some("ab")
         );
-        // Backspace, Escape and the like are keys, not text.
-        assert_eq!(
-            super::chars_to_type("a\u{7f}\u{1b}b", |_| false).as_deref(),
-            Some("ab")
-        );
-        // Every character cancelled: the box takes none of them.
-        assert_eq!(super::chars_to_type("ab", |_| true), None);
-        // Nothing typed: nothing to hand over.
-        assert_eq!(super::chars_to_type("", |_| false), None);
+        assert_eq!(super::chars_to_type("ab", | _ | true), None);
+        assert_eq!(super::chars_to_type("", | _ | false), None);
     }
-
     /// A shake is scaled by Distortion Effects, bounded on each axis, and a
     /// value that isn't finite is none.
     #[test]
@@ -4610,29 +7146,22 @@ mod tests {
             offset: [0.2, 2.0, f32::INFINITY],
         };
         assert_eq!(
-            bounded_shake(shake, 1.0),
-            NativeShake {
-                pitch: 4.0,
-                yaw: -10.0,
-                roll: 0.0,
-                offset: [0.2, 0.5, 0.0],
-            }
+            bounded_shake(shake, 1.0), NativeShake { pitch : 4.0, yaw : - 10.0, roll :
+            0.0, offset : [0.2, 0.5, 0.0], }
         );
         assert_eq!(bounded_shake(shake, 0.5).pitch, 2.0);
         assert_eq!(bounded_shake(shake, 0.0), NativeShake::default());
         assert_eq!(shake_pose(NativeShake::default()), glam::Mat4::IDENTITY);
     }
-
     /// A mod's shader values that aren't finite read as 0.
     #[test]
     fn shader_params_that_arent_finite_read_as_zero() {
         let mut params = [[1.0; 4]; 8];
         params[0] = [f32::NAN, 2.0, f32::INFINITY, -3.0];
         let out = super::finite_params(params);
-        assert_eq!(out[0], [0.0, 2.0, 0.0, -3.0]);
+        assert_eq!(out[0], [0.0, 2.0, 0.0, - 3.0]);
         assert_eq!(out[7], [1.0; 4]);
     }
-
     /// A client mod's sound needs a namespaced event, finite values and a
     /// delay of a minute at most.
     #[test]
@@ -4640,28 +7169,15 @@ mod tests {
         use super::local_sound_ok;
         let at = [0.5, 64.0, 0.5];
         assert!(local_sound_ok("ironfall:boom_far", at, 8.0, 1.0, 140));
-        assert!(local_sound_ok(
-            "minecraft:entity.generic.explode",
-            at,
-            1.0,
-            1.0,
-            0
-        ));
-        assert!(!local_sound_ok("boom", at, 1.0, 1.0, 0));
-        assert!(!local_sound_ok("ironfall:", at, 1.0, 1.0, 0));
-        assert!(!local_sound_ok("Ironfall:Boom", at, 1.0, 1.0, 0));
-        assert!(!local_sound_ok(
-            "ironfall:boom",
-            [f64::NAN, 0.0, 0.0],
-            1.0,
-            1.0,
-            0
-        ));
-        assert!(!local_sound_ok("ironfall:boom", at, -1.0, 1.0, 0));
-        assert!(!local_sound_ok("ironfall:boom", at, 1.0, 1.0, 1201));
-        assert!(!local_sound_ok("ironfall:boom", at, 1.0, 1.0, -1));
+        assert!(local_sound_ok("minecraft:entity.generic.explode", at, 1.0, 1.0, 0));
+        assert!(! local_sound_ok("boom", at, 1.0, 1.0, 0));
+        assert!(! local_sound_ok("ironfall:", at, 1.0, 1.0, 0));
+        assert!(! local_sound_ok("Ironfall:Boom", at, 1.0, 1.0, 0));
+        assert!(! local_sound_ok("ironfall:boom", [f64::NAN, 0.0, 0.0], 1.0, 1.0, 0));
+        assert!(! local_sound_ok("ironfall:boom", at, - 1.0, 1.0, 0));
+        assert!(! local_sound_ok("ironfall:boom", at, 1.0, 1.0, 1201));
+        assert!(! local_sound_ok("ironfall:boom", at, 1.0, 1.0, - 1));
     }
-
     /// `native_play_sound` takes vanilla's and mods' sound ids, nothing else.
     #[test]
     fn sound_ids_are_identifiers() {
@@ -4682,10 +7198,9 @@ mod tests {
             "my/mod:hum",
             "a:b c",
         ] {
-            assert!(!super::sound_id(id), "{id}");
+            assert!(! super::sound_id(id), "{id}");
         }
     }
-
     /// A mod's property write: none for a key or value the block lacks, the
     /// state itself when it already has the value, else the new state.
     #[test]
@@ -4695,30 +7210,21 @@ mod tests {
             ["crop0",false,false,"",{"id":"test:crop","properties":{"age":"0"}}],
             ["crop1",false,false,"",{"id":"test:crop","properties":{"age":"1"}}]
         ]}"#;
-        let registry = horizon_world::registry::BlockRegistry::from_facts_json(&facts[..]).unwrap();
+        let registry = horizon_world::registry::BlockRegistry::from_facts_json(
+                &facts[..],
+            )
+            .unwrap();
         use horizon_world::registry::BlockStateId;
         let (age0, age1) = (BlockStateId(1), BlockStateId(2));
-        assert_eq!(
-            super::with_property(&registry, age0, "age", "0"),
-            Some(age0)
-        );
-        assert_eq!(
-            super::with_property(&registry, age0, "age", "1"),
-            Some(age1)
-        );
-        assert_eq!(super::with_property(&registry, age0, "age", "9"), None);
-        assert_eq!(super::with_property(&registry, age0, "lit", "true"), None);
-        // What both property setters write: nothing (false) when the
-        // property already has the value, as `Level.setBlock`.
-        assert_eq!(super::property_change(&registry, age0, "age", "0"), None);
-        assert_eq!(
-            super::property_change(&registry, age0, "age", "1"),
-            Some(age1)
-        );
-        assert_eq!(super::property_change(&registry, age0, "age", "9"), None);
-        assert_eq!(super::property_change(&registry, age0, "lit", "true"), None);
+        assert_eq!(super::with_property(& registry, age0, "age", "0"), Some(age0));
+        assert_eq!(super::with_property(& registry, age0, "age", "1"), Some(age1));
+        assert_eq!(super::with_property(& registry, age0, "age", "9"), None);
+        assert_eq!(super::with_property(& registry, age0, "lit", "true"), None);
+        assert_eq!(super::property_change(& registry, age0, "age", "0"), None);
+        assert_eq!(super::property_change(& registry, age0, "age", "1"), Some(age1));
+        assert_eq!(super::property_change(& registry, age0, "age", "9"), None);
+        assert_eq!(super::property_change(& registry, age0, "lit", "true"), None);
     }
-
     /// The state a mod block is placed in is built from its own default state
     /// and one of its properties, its declared ones (`state_properties` in its
     /// block file) included, and keeps the properties it already had.
@@ -4731,29 +7237,29 @@ mod tests {
             ["north_items",false,false,"",{"id":"test:pipe","properties":{"carries":"items","facing":"north"}}],
             ["east_items",false,false,"",{"id":"test:pipe","properties":{"carries":"items","facing":"east"}}]
         ]}"#;
-        let registry = horizon_world::registry::BlockRegistry::from_facts_json(&facts[..]).unwrap();
+        let registry = horizon_world::registry::BlockRegistry::from_facts_json(
+                &facts[..],
+            )
+            .unwrap();
         use horizon_world::registry::BlockStateId;
-        let (north_gas, east_gas, east_items) = (BlockStateId(1), BlockStateId(2), BlockStateId(4));
-        // The declared property changes, and `carries` stays as it was.
-        assert_eq!(
-            super::with_property(&registry, north_gas, "facing", "east"),
-            Some(east_gas)
+        let (north_gas, east_gas, east_items) = (
+            BlockStateId(1),
+            BlockStateId(2),
+            BlockStateId(4),
         );
         assert_eq!(
-            super::with_property(&registry, east_gas, "carries", "items"),
+            super::with_property(& registry, north_gas, "facing", "east"), Some(east_gas)
+        );
+        assert_eq!(
+            super::with_property(& registry, east_gas, "carries", "items"),
             Some(east_items)
         );
-        // A value the property does not have builds nothing.
-        assert_eq!(
-            super::with_property(&registry, east_gas, "facing", "up"),
-            None
-        );
+        assert_eq!(super::with_property(& registry, east_gas, "facing", "up"), None);
     }
     /// Both property setters return false for a write that changes nothing:
     /// each goes through `property_change`, none returns true on its own.
     #[test]
     fn property_setters_refuse_no_change() {
-        // A Windows checkout has CRLF line ends: the searches below look for "\n".
         let source = include_str!("native_hooks.rs").replace("\r\n", "\n");
         let code = source.split("#[cfg(test)]").next().unwrap_or_default();
         for head in [
@@ -4763,7 +7269,7 @@ mod tests {
             let body = code.split(head).nth(1).expect(head);
             let body = &body[..body.find("\n    }\n").expect(head)];
             assert!(body.contains("property_change("), "{head}");
-            assert!(!body.contains("return true"), "{head}");
+            assert!(! body.contains("return true"), "{head}");
         }
     }
     /// horizon-mixins refuses targets whose body has a `cfg` or a macro:
@@ -4780,10 +7286,9 @@ mod tests {
             data: Vec::new(),
         };
         assert!(s.set_data(4, 1, 7));
-        assert!(!s.set_data(3, 1, 99));
+        assert!(! s.set_data(3, 1, 99));
         assert_eq!(s.data, [0, 7]);
     }
-
     #[test]
     fn hook_points_stay_hookable() {
         let source = include_str!("native_hooks.rs");
@@ -4791,17 +7296,15 @@ mod tests {
         assert!(code.contains("\npub(crate) const NATIVE_HOOKS_API: u32 = "));
         let lines = code.lines().filter(|l| !l.trim_start().starts_with("//"));
         for line in lines {
-            assert!(!line.contains("cfg"), "a cfg in the hook points: {line}");
+            assert!(! line.contains("cfg"), "a cfg in the hook points: {line}");
             for mac in ["!(", "![", "! {", "!{"] {
-                assert!(!line.contains(mac), "a macro in the hook points: {line}");
+                assert!(! line.contains(mac), "a macro in the hook points: {line}");
             }
         }
     }
-
     #[test]
     fn loot_table_load_stays_hookable() {
         let source = include_str!("../../../horizon-world/src/loot.rs");
-        // From its doc comment's last line, so an attribute above it counts.
         let hook = source.find("pub fn native_loot_table_load(").unwrap();
         let start = source[..hook].rfind("///").unwrap();
         let end = source[start..]
@@ -4810,51 +7313,52 @@ mod tests {
             .unwrap();
         let body = &source[start..start + end];
         for line in body.lines() {
-            assert!(
-                !line.contains("cfg"),
-                "a cfg in the loot hook point: {line}"
-            );
+            assert!(! line.contains("cfg"), "a cfg in the loot hook point: {line}");
             for mac in ["!(", "![", "! {", "!{"] {
-                assert!(
-                    !line.contains(mac),
-                    "a macro in the loot hook point: {line}"
-                );
+                assert!(! line.contains(mac), "a macro in the loot hook point: {line}");
             }
         }
     }
-
     #[test]
     fn lifecycle_source_stays_hookable() {
         let source = include_str!("native_lifecycle.rs");
         let code = source.split("#[cfg(test)]").next().unwrap_or_default();
         for line in code.lines().filter(|l| !l.trim_start().starts_with("//")) {
-            assert!(!line.contains("cfg"), "a cfg in lifecycle source: {line}");
+            assert!(! line.contains("cfg"), "a cfg in lifecycle source: {line}");
             for mac in ["!(", "![", "! {", "!{"] {
-                assert!(!line.contains(mac), "a macro in lifecycle source: {line}");
+                assert!(! line.contains(mac), "a macro in lifecycle source: {line}");
             }
         }
     }
-
     #[test]
     fn catalog_matches_hook_points() {
         use std::collections::BTreeSet;
-
-        let catalog: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../native-hooks.json")).unwrap();
+        let catalog: serde_json::Value = serde_json::from_str(
+                include_str!("../../../../native-hooks.json"),
+            )
+            .unwrap();
         let mut hooks = catalog["hooks"].as_array().unwrap().clone();
         let fragments = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tools/native-hook-fragments");
         for entry in std::fs::read_dir(fragments).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().is_some_and(|ext| ext == "json") {
-                let fragment: serde_json::Value =
-                    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-                hooks.extend(fragment["hooks"].as_array().unwrap().iter().cloned().map(
-                    |mut hook| {
-                        hook["version"] = 1.into();
-                        hook
-                    },
-                ));
+                let fragment: serde_json::Value = serde_json::from_slice(
+                        &std::fs::read(path).unwrap(),
+                    )
+                    .unwrap();
+                hooks
+                    .extend(
+                        fragment["hooks"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .cloned()
+                            .map(|mut hook| {
+                                hook["version"] = 1.into();
+                                hook
+                            }),
+                    );
             }
         }
         let source = include_str!("native_hooks.rs");
@@ -4875,35 +7379,29 @@ mod tests {
         let level_hooks: BTreeSet<_> = level_section
             .lines()
             .filter_map(|line| {
-                line.trim()
-                    .strip_prefix("pub(super) fn native_")?
-                    .split('(')
-                    .next()
+                line.trim().strip_prefix("pub(super) fn native_")?.split('(').next()
             })
             .collect();
-        // Hook points that are free functions in other crates.
         let free_hooks = |source: &'static str| -> BTreeSet<&'static str> {
             source
                 .lines()
-                .filter_map(|line| line.strip_prefix("pub fn native_")?.split('(').next())
+                .filter_map(|line| {
+                    line.strip_prefix("pub fn native_")?.split('(').next()
+                })
                 .collect()
         };
-        // The renderer's (`horizon_client_render::gfx::native_render`).
-        let render_hooks = free_hooks(include_str!(
-            "../../../horizon-client-render/src/gfx/native_render.rs"
-        ));
-        // Items' default components (`horizon_world::item_defaults`).
-        let item_hooks = free_hooks(include_str!("../../../horizon-world/src/item_defaults.rs"));
-        // The loot tables' hook point (`horizon_world::loot`).
+        let render_hooks = free_hooks(
+            include_str!("../../../horizon-client-render/src/gfx/native_render.rs"),
+        );
+        let item_hooks = free_hooks(
+            include_str!("../../../horizon-world/src/item_defaults.rs"),
+        );
         let loot_hooks = free_hooks(include_str!("../../../horizon-world/src/loot.rs"));
         let declared: BTreeSet<_> = section
             .lines()
             .chain(level_section.lines())
             .filter_map(|line| {
-                line.trim()
-                    .strip_prefix("pub(super) fn native_")?
-                    .split('(')
-                    .next()
+                line.trim().strip_prefix("pub(super) fn native_")?.split('(').next()
             })
             .chain(render_hooks.iter().copied())
             .chain(item_hooks.iter().copied())
@@ -4926,7 +7424,9 @@ mod tests {
             } else if loot_hooks.contains(name) {
                 format!("horizon_world::loot::native_{name}")
             } else if level_hooks.contains(name) {
-                format!("horizon_client::game::native_hooks::GameLevel<'_>::native_{name}")
+                format!(
+                    "horizon_client::game::native_hooks::GameLevel<'_>::native_{name}"
+                )
             } else {
                 format!("horizon_client::game::native_hooks::Game<'_>::native_{name}")
             };
@@ -4934,7 +7434,6 @@ mod tests {
         }
         assert_eq!(names, declared);
     }
-
     /// The damage hook gets a mob's source from its damage: the causing mob,
     /// the direct one when it deals the damage itself.
     #[test]
@@ -4942,11 +7441,13 @@ mod tests {
         use super::{HurtSource, Hurting, hurt_server_args, mob_source};
         use horizon_client::mobs::{Damage, DamageKind as K, Who};
         let source = |kind, attacker| {
-            let s = mob_source(&Damage {
-                kind,
-                attacker,
-                from: None,
-            });
+            let s = mob_source(
+                &Damage {
+                    kind,
+                    attacker,
+                    from: None,
+                },
+            );
             (s.damage_type, s.causing, s.direct)
         };
         let zombie = Some(Who::Mob(3));
@@ -4955,7 +7456,6 @@ mod tests {
         assert_eq!(source(K::Arrow, zombie), ("minecraft:arrow", 3, 0));
         let blast = source(K::Explosion, zombie);
         assert_eq!(blast, ("minecraft:player_explosion", 3, 0));
-        // A player behind a mob's hit isn't known yet, nor is a fall's source.
         let hit = source(K::PlayerAttack, Some(Who::Player));
         assert_eq!(hit, ("minecraft:player_attack", 0, 0));
         assert_eq!(source(K::Fall, None), ("minecraft:fall", 0, 0));
@@ -4969,51 +7469,48 @@ mod tests {
         let dragon = (5, "minecraft:ender_dragon", arrow);
         assert_eq!(hurt_server_args(Hurting::Dragon(5, arrow)), dragon);
     }
-
     /// A mod container opens a slot grid or a furnace's menu, by its slot
     /// count; no menu with rules of its own (a brewing stand's, a crafter's).
     #[test]
     fn mod_menus_are_slot_grids_and_furnaces() {
         use super::mod_menu;
         assert_eq!(mod_menu("minecraft:hopper"), Some(("minecraft:hopper", 5)));
-        assert_eq!(mod_menu("minecraft:generic_9x3").map(|m| m.1), Some(27));
-        assert_eq!(mod_menu("minecraft:furnace").map(|m| m.1), Some(3));
+        assert_eq!(mod_menu("minecraft:generic_9x3").map(| m | m.1), Some(27));
+        assert_eq!(mod_menu("minecraft:furnace").map(| m | m.1), Some(3));
         assert_eq!(mod_menu("minecraft:brewing_stand"), None);
         assert_eq!(mod_menu("hopper"), None);
     }
-
     /// The config folder is `config/` beside `options.txt`, made when
     /// missing.
     #[test]
     fn config_dir_is_config_beside_options() {
-        // Callable without a game, from any hook.
         let _: fn() -> Result<std::path::PathBuf, String> = super::Game::native_config_dir;
         use super::config_dir;
-        let root = std::env::temp_dir().join(format!("horizon-config-dir-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-config-dir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let options = root.join("options.txt");
-        assert!(!root.join("config").exists());
+        assert!(! root.join("config").exists());
         let dir = config_dir(&options).unwrap();
         assert_eq!(dir, root.join("config"));
         assert!(dir.is_dir());
-        assert_eq!(config_dir(&options).unwrap(), dir);
+        assert_eq!(config_dir(& options).unwrap(), dir);
         let _ = std::fs::remove_dir_all(&root);
     }
-
     /// Vanilla's F3 draws a column in each top corner (`extractLines`, left
     /// and right aligned), and its charts along the bottom.
     #[test]
     fn the_debug_screen_takes_both_top_corners_and_its_charts_corners() {
         use super::{Corner, debug_takes};
         for corner in Corner::ALL {
-            assert!(!debug_takes(corner, false, [true, true]), "{corner:?}");
+            assert!(! debug_takes(corner, false, [true, true]), "{corner:?}");
         }
         assert!(debug_takes(Corner::TopLeft, true, [false, false]));
         assert!(debug_takes(Corner::TopRight, true, [false, false]));
-        assert!(!debug_takes(Corner::BottomLeft, true, [false, false]));
-        assert!(!debug_takes(Corner::BottomRight, true, [false, false]));
+        assert!(! debug_takes(Corner::BottomLeft, true, [false, false]));
+        assert!(! debug_takes(Corner::BottomRight, true, [false, false]));
         assert!(debug_takes(Corner::BottomLeft, true, [true, false]));
-        assert!(!debug_takes(Corner::BottomRight, true, [true, false]));
+        assert!(! debug_takes(Corner::BottomRight, true, [true, false]));
         assert!(debug_takes(Corner::BottomRight, true, [false, true]));
     }
 }

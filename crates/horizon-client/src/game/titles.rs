@@ -3,16 +3,23 @@
 use super::Game;
 pub(super) use horizon_client::hud_overlays::Titles;
 use horizon_client::{
-    hud::HudBatch,
-    hud_layout,
-    hud_overlays::HeldName,
-    item_tooltip,
-    text::{self, Text},
+    hud::HudBatch, hud_layout, hud_overlays::HeldName, item_tooltip, text::{self, Text},
 };
-
 impl Game<'_> {
     /// `Hud.extractOverlayMessage` and `extractTitle`.
     pub(super) fn draw_titles(&self, batch: &mut HudBatch, bar_height: i32) {
+        {
+            fn appleskin_hud(
+                game: &crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("appleskin") {
+                    return;
+                }
+                game.appleskin_bar(batch);
+            }
+            appleskin_hud(self, &mut *batch)
+        };
         let (w, h) = (batch.width as i32, batch.height as i32);
         let partial = self.clock.fraction() as f32;
         let background = self.settings.text_background(0.0);
@@ -29,14 +36,16 @@ impl Game<'_> {
         if !self.settings.autosave_indicator {
             return;
         }
-        let draws = self.saving_indicator.draw(
-            batch.width as i32,
-            batch.height as i32,
-            self.clock.fraction() as f32,
-            &self.gui.atlas.font,
-            Text::literal(self.translate("menu.savingLevel", "Saving world")),
-            self.settings.text_background(0.0),
-        );
+        let draws = self
+            .saving_indicator
+            .draw(
+                batch.width as i32,
+                batch.height as i32,
+                self.clock.fraction() as f32,
+                &self.gui.atlas.font,
+                Text::literal(self.translate("menu.savingLevel", "Saving world")),
+                self.settings.text_background(0.0),
+            );
         hud_layout::paint(batch, &self.gui.atlas, &draws);
     }
     /// The selected stack as `Hud.tick` compares it for the name highlight.
@@ -47,9 +56,15 @@ impl Game<'_> {
         let rarity = item_tooltip::rarity(stack, &default_rarity);
         Some(HeldName {
             item: stack.item.to_string(),
-            hover_name: item_tooltip::styled_name(stack, || {
-                item_tooltip::name_line(stack, &|key| self.pack.names.display_get(key))
-            }),
+            hover_name: item_tooltip::styled_name(
+                stack,
+                || {
+                    item_tooltip::name_line(
+                        stack,
+                        &|key| self.pack.names.display_get(key),
+                    )
+                },
+            ),
             rarity_color: match rarity {
                 "uncommon" => text::YELLOW,
                 "rare" => text::AQUA,
@@ -63,7 +78,6 @@ impl Game<'_> {
     pub(super) fn tick_hud(&mut self) {
         self.titles.tick();
         self.tick_in_bed_chat();
-        // `MinecraftServer.isCurrentlySaving` of single player's server.
         let saving = self
             .integrated
             .as_ref()
@@ -74,15 +88,22 @@ impl Game<'_> {
             .tick(held, f64::from(self.settings.notification_display_time));
     }
     /// `Hud.extractSelectedItemName`.
-    pub(super) fn draw_selected_name(&self, batch: &mut HudBatch, bar_height: i32, can_hurt: bool) {
-        let draws = self.tool_highlight.draw(
-            batch.width as i32,
-            batch.height as i32,
-            bar_height,
-            can_hurt,
-            &self.gui.atlas.font,
-            self.settings.text_background(0.0),
-        );
+    pub(super) fn draw_selected_name(
+        &self,
+        batch: &mut HudBatch,
+        bar_height: i32,
+        can_hurt: bool,
+    ) {
+        let draws = self
+            .tool_highlight
+            .draw(
+                batch.width as i32,
+                batch.height as i32,
+                bar_height,
+                can_hurt,
+                &self.gui.atlas.font,
+                self.settings.text_background(0.0),
+            );
         hud_layout::paint(batch, &self.gui.atlas, &draws);
     }
 }

@@ -3,22 +3,17 @@
 use super::{Game, Screen};
 use horizon_client::{
     chat::{
-        Chat, ChatAbilities, ChatAction, ChatScreen, ChatSource, ChatVisibility, Commands,
-        SYSTEM_INDICATOR, normalize_chat_message,
+        Chat, ChatAbilities, ChatAction, ChatScreen, ChatSource, ChatVisibility,
+        Commands, SYSTEM_INDICATOR, normalize_chat_message,
     },
-    command::Registries,
-    gamerules::GameRules,
-    hud::HudBatch,
-    screen_draw::Measure,
+    command::Registries, gamerules::GameRules, hud::HudBatch, screen_draw::Measure,
     text::{ClickEvent, Style, Text},
 };
 use horizon_world::registry::{BlockRegistry, BlockStateId};
 use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
+    collections::BTreeMap, path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-
 /// The tree the chat parses and completes with: `Remote::chat_tree`, which is
 /// a server's, once it has sent one (ClientPacketListener.commands), else the
 /// game's own, plus the commands native mods own (`chat_tree_for`).
@@ -30,11 +25,7 @@ pub(super) fn chat_tree(
         None => horizon_client::command::vanilla::game_dispatcher(),
     }
 }
-use winit::{
-    event::KeyEvent,
-    keyboard::{KeyCode, PhysicalKey},
-};
-
+use winit::{event::KeyEvent, keyboard::{KeyCode, PhysicalKey}};
 /// `base` with the commands native mods own (`native_commands`) added: each a
 /// literal that takes the rest of the line as it was typed, run by
 /// `native_command` (`Dispatcher::with_mod_commands`), so the chat box colours
@@ -43,15 +34,10 @@ pub(super) fn with_native_commands(
     base: &horizon_client::command::Dispatcher,
     names: &[&str],
 ) -> horizon_client::command::Dispatcher {
-    // A name the tree already has keeps that command (colour, completion).
     base.with_mod_commands(
-        names
-            .iter()
-            .copied()
-            .filter(|name| base.find(name).is_none()),
+        names.iter().copied().filter(|name| base.find(name).is_none()),
     )
 }
-
 impl Game<'_> {
     /// The tree the chat box colours, completes and parses with for the
     /// world's connection: `base`, the tree the server sent, or the game's own
@@ -70,10 +56,8 @@ impl Game<'_> {
         with_native_commands(base, &names)
     }
 }
-
 /// The local player's name (offline single player).
 pub const PLAYER_NAME: &str = "Player";
-
 /// ServerClockManager.ServerClockInstance for the overworld clock (its
 /// total ticks are the world's day time).
 #[derive(Clone, Copy, Debug)]
@@ -132,7 +116,8 @@ pub(super) enum ChatExit {
 }
 /// `ChatScreen.shouldDiscardDraft`.
 fn should_discard_draft(reason: ChatExit, save_chat_drafts: bool) -> bool {
-    reason != ChatExit::Interrupted && (reason != ChatExit::Intentional || !save_chat_drafts)
+    reason != ChatExit::Interrupted
+        && (reason != ChatExit::Intentional || !save_chat_drafts)
 }
 /// UI and command state that lives beside the game.
 #[derive(Default)]
@@ -174,7 +159,6 @@ pub struct UiState {
     /// `LivingEntity.deathTime` of the window's player: ticks since it died.
     pub death_time: u32,
 }
-
 impl UiState {
     /// The state a window starts with: the chat remembers the commands kept
     /// in the game folder (`ChatComponent`'s constructor).
@@ -186,7 +170,6 @@ impl UiState {
         ui
     }
 }
-
 /// The ids `build_registries` lists from the prepared resources' folders.
 /// The folders don't change while the game runs, so each root is read once
 /// instead of at every world opening (thousands of files).
@@ -197,7 +180,6 @@ struct ResourceIds {
     templates: Vec<String>,
 }
 static RESOURCE_IDS: Mutex<Vec<(PathBuf, Arc<ResourceIds>)>> = Mutex::new(Vec::new());
-
 fn resource_ids(root: &Path) -> Arc<ResourceIds> {
     let mut cache = RESOURCE_IDS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, ids)) = cache.iter().find(|(cached, _)| cached == root) {
@@ -213,11 +195,11 @@ fn resource_ids(root: &Path) -> Arc<ResourceIds> {
     cache.push((root.to_owned(), ids.clone()));
     ids
 }
-
 /// Every block's properties and their values, as `/setblock` completes them.
 type BlockProperties = BTreeMap<String, Vec<(String, Vec<String>)>>;
-static BLOCK_PROPERTIES: Mutex<Vec<(usize, Arc<BlockProperties>)>> = Mutex::new(Vec::new());
-
+static BLOCK_PROPERTIES: Mutex<Vec<(usize, Arc<BlockProperties>)>> = Mutex::new(
+    Vec::new(),
+);
 /// `BlockProperties` of a block registry, listed once: a registry never
 /// changes once built, and walking its tens of thousands of states took
 /// about 30 ms of every world opening.
@@ -241,18 +223,14 @@ fn block_properties(registry: &'static BlockRegistry) -> Arc<BlockProperties> {
         }
     }
     let properties: Arc<BlockProperties> = Arc::new(
-        blocks
-            .into_iter()
-            .map(|(k, v)| (k, v.into_iter().collect()))
-            .collect(),
+        blocks.into_iter().map(|(k, v)| (k, v.into_iter().collect())).collect(),
     );
     cache.push((key, properties.clone()));
     properties
 }
-
-static COMMAND_EXPORTS: Mutex<Vec<(PathBuf, Option<Arc<serde_json::Value>>)>> =
-    Mutex::new(Vec::new());
-
+static COMMAND_EXPORTS: Mutex<Vec<(PathBuf, Option<Arc<serde_json::Value>>)>> = Mutex::new(
+    Vec::new(),
+);
 /// A folder's `command-registries.json` (vanilla's built-in registries),
 /// read once like the resource ids: parsing its 1.6 MB again took about
 /// 15 ms of every world opening.
@@ -268,12 +246,10 @@ fn command_export(dir: &Path) -> Option<Arc<serde_json::Value>> {
     cache.push((dir.to_owned(), export.clone()));
     export
 }
-
 /// The `minecraft:` ids of the `extension` files under `root`, sorted.
 fn ids_under(root: &Path, extension: &str) -> Vec<String> {
     ids_in(root, extension, "minecraft")
 }
-
 /// The templates of every namespace folder under `root` (vanilla's and the
 /// content mods'), as `namespace:path`, sorted.
 fn templates_under(root: &Path) -> Vec<String> {
@@ -288,7 +264,6 @@ fn templates_under(root: &Path) -> Vec<String> {
     out.sort();
     out
 }
-
 /// The `namespace:` ids of the `extension` files under `root`, sorted.
 fn ids_in(root: &Path, extension: &str, namespace: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -299,8 +274,6 @@ fn ids_in(root: &Path, extension: &str, namespace: &str) -> Vec<String> {
         };
         for e in entries.flatten() {
             let path = e.path();
-            // The listing's own type, without another look at each file; a
-            // link is followed, as `Path::is_dir` does.
             let is_dir = e
                 .file_type()
                 .is_ok_and(|t| t.is_dir() || (t.is_symlink() && path.is_dir()));
@@ -309,17 +282,18 @@ fn ids_in(root: &Path, extension: &str, namespace: &str) -> Vec<String> {
             } else if path.extension().and_then(|x| x.to_str()) == Some(extension)
                 && let Ok(rel) = path.strip_prefix(root)
             {
-                out.push(format!(
-                    "{namespace}:{}",
-                    rel.with_extension("").to_string_lossy().replace('\\', "/")
-                ));
+                out.push(
+                    format!(
+                        "{namespace}:{}", rel.with_extension("").to_string_lossy()
+                        .replace('\\', "/")
+                    ),
+                );
             }
         }
     }
     out.sort();
     out
 }
-
 impl Game<'_> {
     /// `PlayerList.isOp` for the single-player owner: the world's Allow Commands.
     pub(super) fn allow_commands(&self) -> bool {
@@ -384,9 +358,9 @@ impl Game<'_> {
             "tempt_range",
             "water_movement_efficiency",
         ]
-        .iter()
-        .map(|a| format!("minecraft:{a}"))
-        .collect();
+            .iter()
+            .map(|a| format!("minecraft:{a}"))
+            .collect();
         let reg = &mut self.ui.registries;
         let mut items: Vec<String> = self
             .res
@@ -413,47 +387,50 @@ impl Game<'_> {
             .map(|k| horizon_client::command::args::normalize(k))
             .collect();
         reg.block_tags.sort();
-        reg.blocks = BlockProperties::clone(&block_properties(self.pack.assets.registry));
+        reg.blocks = BlockProperties::clone(
+            &block_properties(self.pack.assets.registry),
+        );
         let mut summonable: Vec<String> = self
             .res
             .mob_types()
             .keys()
             .map(|k| horizon_client::command::args::normalize(k))
             .collect();
-        summonable.extend(
-            [
-                "minecraft:item",
-                "minecraft:experience_orb",
-                "minecraft:falling_block",
-                "minecraft:arrow",
-                "minecraft:lightning_bolt",
-                "minecraft:minecart",
-                "minecraft:chest_minecart",
-                "minecraft:hopper_minecart",
-                "minecraft:furnace_minecart",
-                "minecraft:tnt_minecart",
-            ]
-            .map(String::from),
-        );
-        // content mods' thrown types.
+        summonable
+            .extend(
+                [
+                    "minecraft:item",
+                    "minecraft:experience_orb",
+                    "minecraft:falling_block",
+                    "minecraft:arrow",
+                    "minecraft:lightning_bolt",
+                    "minecraft:minecart",
+                    "minecraft:chest_minecart",
+                    "minecraft:hopper_minecart",
+                    "minecraft:furnace_minecart",
+                    "minecraft:tnt_minecart",
+                ]
+                    .map(String::from),
+            );
         let thrown = horizon_client::projectiles::thrown_types().iter();
         summonable.extend(thrown.map(|t| t.id.to_owned()));
         summonable.sort();
         summonable.dedup();
         reg.summonable = summonable;
         let root = self.options.resources.clone();
-        let mut types: Vec<String> = serde_json::from_slice::<serde_json::Value>(
-            &std::fs::read(root.join("entity-types.json")).unwrap_or_default(),
-        )
-        .ok()
-        .and_then(|v| {
-            v.as_object().map(|o| {
-                o.keys()
-                    .map(|k| horizon_client::command::args::normalize(k))
-                    .collect()
+        let mut types: Vec<String> = serde_json::from_slice::<
+            serde_json::Value,
+        >(&std::fs::read(root.join("entity-types.json")).unwrap_or_default())
+            .ok()
+            .and_then(|v| {
+                v.as_object()
+                    .map(|o| {
+                        o.keys()
+                            .map(|k| horizon_client::command::args::normalize(k))
+                            .collect()
+                    })
             })
-        })
-        .unwrap_or_default();
+            .unwrap_or_default();
         if types.is_empty() {
             types = reg.summonable.clone();
             types.push("minecraft:player".into());
@@ -475,8 +452,6 @@ impl Game<'_> {
             out.sort();
             out
         };
-        // The mob effect registry: every effect `/effect` and the
-        // `mob_effect` resource arguments accept.
         reg.effects = horizon_client::brewing::all_effects()
             .map(|e| horizon_client::brewing::namespaced(e.id).to_owned())
             .collect();
@@ -486,22 +461,23 @@ impl Game<'_> {
         reg.biomes = list("data/minecraft/worldgen/biome");
         reg.clocks = list("data/minecraft/world_clock");
         reg.dimensions = vec![
-            "minecraft:overworld".into(),
-            "minecraft:the_nether".into(),
+            "minecraft:overworld".into(), "minecraft:the_nether".into(),
             "minecraft:the_end".into(),
         ];
         reg.players = vec![PLAYER_NAME.into()];
-        // Timelines of the overworld clock and their time markers.
         self.ui.markers.clear();
         self.ui.timelines.clear();
         for name in list("data/minecraft/timeline") {
-            let path = root.join(format!(
-                "data/minecraft/timeline/{}.json",
-                name.trim_start_matches("minecraft:")
-            ));
-            let Ok(v) = serde_json::from_slice::<serde_json::Value>(
-                &std::fs::read(path).unwrap_or_default(),
-            ) else {
+            let path = root
+                .join(
+                    format!(
+                        "data/minecraft/timeline/{}.json", name
+                        .trim_start_matches("minecraft:")
+                    ),
+                );
+            let Ok(v) = serde_json::from_slice::<
+                serde_json::Value,
+            >(&std::fs::read(path).unwrap_or_default()) else {
                 continue;
             };
             if v["clock"].as_str() != Some("minecraft:overworld") {
@@ -512,22 +488,18 @@ impl Game<'_> {
             for (marker, def) in v["time_markers"].as_object().into_iter().flatten() {
                 let (ticks, show) = match def {
                     serde_json::Value::Number(n) => (n.as_i64().unwrap_or(0), false),
-                    other => (
-                        other["ticks"].as_i64().unwrap_or(0),
-                        other["show_in_commands"].as_bool().unwrap_or(false),
-                    ),
+                    other => {
+                        (
+                            other["ticks"].as_i64().unwrap_or(0),
+                            other["show_in_commands"].as_bool().unwrap_or(false),
+                        )
+                    }
                 };
-                self.ui.markers.insert(
-                    marker.clone(),
-                    TimeMarker {
-                        ticks,
-                        period,
-                        show,
-                    },
-                );
+                self.ui
+                    .markers
+                    .insert(marker.clone(), TimeMarker { ticks, period, show });
             }
         }
-        // Vanilla's built-in registries (mob effects, components, dialogs...).
         for dir in [&self.options.resources, &self.ui.vanilla_root] {
             if let Some(export) = command_export(dir) {
                 self.ui.registries.fill_from_export(&export);
@@ -550,16 +522,14 @@ impl Game<'_> {
     /// `getAbsoluteCoordinates` read `Minecraft.hitResult` only when it is a
     /// block: an entity in front of the block leaves the `~` defaults.
     fn refresh_dynamic_registries(&mut self) {
-        let hit = if self.pick_entity_hit().is_some() {
-            None
-        } else {
-            self.pick()
-        };
+        let hit = if self.pick_entity_hit().is_some() { None } else { self.pick() };
         self.ui.registries.target_block = hit.as_ref().map(|h| h.pos);
-        self.ui.registries.target_point =
-            hit.map(|h| h.point.map(horizon_client::java_text::format_fixed2));
-        self.ui.registries.selected_entities = self.crosshair_entity_uuid().into_iter().collect();
-        // ClientPacketListener.getOnlinePlayerNames on a server.
+        self.ui.registries.target_point = hit
+            .map(|h| h.point.map(horizon_client::java_text::format_fixed2));
+        self.ui.registries.selected_entities = self
+            .crosshair_entity_uuid()
+            .into_iter()
+            .collect();
         if let Some(names) = self.remote_online_names() {
             self.ui.registries.players = names;
         }
@@ -614,8 +584,6 @@ impl Game<'_> {
         self.capture(false);
     }
     pub(super) fn close_chat(&mut self, reason: ChatExit) {
-        // InBedChatScreen.onClose: leaving the screen means getting up; the
-        // screen goes once the player has woken (`tick_in_bed_chat`).
         if self.ui.in_bed_chat && self.sleeping.is_some() {
             self.wake_up();
             return;
@@ -639,8 +607,8 @@ impl Game<'_> {
     /// sent); blank text discards the draft. A draft still shown unchanged
     /// stays as it is.
     fn keep_chat_draft(&mut self, text: &str, reason: ChatExit) {
-        let unchanged =
-            self.ui.chat_draft_shown && self.ui.chat_draft.as_ref().is_some_and(|d| d.text == text);
+        let unchanged = self.ui.chat_draft_shown
+            && self.ui.chat_draft.as_ref().is_some_and(|d| d.text == text);
         if should_discard_draft(reason, self.settings.file.bool("saveChatDrafts"))
             || text.trim().is_empty()
         {
@@ -656,8 +624,6 @@ impl Game<'_> {
     /// woken (`onPlayerWokeUp`) it closes, or turns into the plain chat
     /// screen if something was typed.
     pub(super) fn tick_in_bed_chat(&mut self) {
-        // Another screen took over the open chat (death, a container the
-        // server opened): `ChatScreen.removed` runs with the INTERRUPTED reason.
         if self.screen != Screen::Chat && self.ui.chat_screen.is_some() {
             let text = self
                 .ui
@@ -704,13 +670,10 @@ impl Game<'_> {
             capture.push(text);
             return;
         }
-        // Connected to a server (single player's own included), the chat on
-        // screen is the connection's: the game's own messages join it.
         if self.remote.is_some() {
             self.chat_line(text, ChatSource::Server);
             return;
         }
-        // The Chat option's Hidden level takes the server's messages too.
         self.local_chat_line(text, Some(SYSTEM_INDICATOR), ChatSource::Server);
     }
     /// A player's chat line on the window's own chat: a LAN guest's message
@@ -723,27 +686,23 @@ impl Game<'_> {
             capture.push(text);
             return;
         }
-        // A server's client receives the line as a packet (PlayerChat or
-        // DisguisedChat) and filters it there.
         if self.remote.is_none() {
             self.local_chat_line(text, None, ChatSource::Player);
         }
     }
     /// A line on the window's own chat when the Chat option lets `source`
     /// through.
-    fn local_chat_line(&mut self, text: Text, indicator: Option<u32>, source: ChatSource) {
+    fn local_chat_line(
+        &mut self,
+        text: Text,
+        indicator: Option<u32>,
+        source: ChatSource,
+    ) {
         if !self.ui.chat.shows(source) {
             return;
         }
         let focused = self.screen == Screen::Chat;
-        self.ui.chat.add(
-            &self.gui.atlas,
-            text,
-            indicator,
-            source,
-            self.ticks,
-            focused,
-        );
+        self.ui.chat.add(&self.gui.atlas, text, indicator, source, self.ticks, focused);
     }
     /// Keys while the chat screen is open.
     pub(super) fn chat_key(&mut self, event: &KeyEvent) {
@@ -765,24 +724,21 @@ impl Game<'_> {
     }
     /// A key (and the text it typed) while the chat screen is open.
     pub(super) fn chat_key_code(&mut self, key: KeyCode, typed_text: Option<&str>) {
-        // InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER: Cmd on macOS, Ctrl elsewhere.
         let (left, right) = if cfg!(target_os = "macos") {
             (KeyCode::SuperLeft, KeyCode::SuperRight)
         } else {
             (KeyCode::ControlLeft, KeyCode::ControlRight)
         };
         let ctrl = self.keys.contains(&left) || self.keys.contains(&right);
-        let shift =
-            self.keys.contains(&KeyCode::ShiftLeft) || self.keys.contains(&KeyCode::ShiftRight);
+        let shift = self.keys.contains(&KeyCode::ShiftLeft)
+            || self.keys.contains(&KeyCode::ShiftRight);
         match key {
-            // ChatScreen.keyPressed: the chat scrolls a page.
-            KeyCode::PageUp | KeyCode::PageDown
-                if !self
-                    .ui
-                    .chat_screen
-                    .as_ref()
-                    .is_some_and(|s| s.suggestions_visible()) =>
-            {
+            KeyCode::PageUp
+            | KeyCode::PageDown if !self
+                .ui
+                .chat_screen
+                .as_ref()
+                .is_some_and(|s| s.suggestions_visible()) => {
                 let n = self.ui.chat.lines_per_page(true) as i32 - 1;
                 self.ui
                     .chat
@@ -801,20 +757,15 @@ impl Game<'_> {
         };
         match screen.key(&m, &c, &self.ui.chat.recent, key, shift, ctrl) {
             ChatAction::Close => {
-                // Escape: the box still holds its text, which close_chat keeps as the draft.
                 self.ui.chat_screen = Some(screen);
                 self.close_chat(ChatExit::Intentional);
             }
             ChatAction::Submit(message) => {
-                // InBedChatScreen sends without closing (`closeOnSubmit` is
-                // false): the box empties and the screen stays.
                 if self.ui.in_bed_chat && self.sleeping.is_some() {
                     screen.suggest_command(&m, &c, "");
                     self.ui.chat.reset_scroll();
                     self.ui.chat_screen = Some(screen);
                 } else {
-                    // The screen is taken here, so close_chat sees no text: a sent
-                    // message discards the draft (DONE).
                     self.close_chat(ChatExit::Done);
                 }
                 if !message.is_empty() {
@@ -822,10 +773,7 @@ impl Game<'_> {
                 }
             }
             ChatAction::None => {
-                // charTyped: the text the key typed.
-                if let Some(text) = typed_text
-                    && self.types_text()
-                {
+                if let Some(text) = typed_text && self.types_text() {
                     screen.type_text(&m, &c, text);
                 }
                 self.ui.chat_screen = Some(screen);
@@ -882,8 +830,6 @@ impl Game<'_> {
             return;
         }
         self.ui.chat.add_recent(&message);
-        // On a server (single player's own included) the server runs it,
-        // unless a client mod owns the command.
         if self.remote.is_some() {
             if let Some(command) = message.strip_prefix('/')
                 && self.client_mod_command(command)
@@ -894,7 +840,6 @@ impl Game<'_> {
             return;
         }
         if let Some(command) = message.strip_prefix('/') {
-            // A native mod's command first.
             if !self.client_mod_command(command) {
                 self.run_command(command);
             }
@@ -904,22 +849,28 @@ impl Game<'_> {
                 &[self.player_display_name(), Text::literal(message.as_str())],
             );
             let focused = self.screen == Screen::Chat;
-            self.ui.chat.add(
-                &self.gui.atlas,
-                line,
-                None,
-                ChatSource::Player,
-                self.ticks,
-                focused,
-            );
+            self.ui
+                .chat
+                .add(
+                    &self.gui.atlas,
+                    line,
+                    None,
+                    ChatSource::Player,
+                    self.ticks,
+                    focused,
+                );
             self.lan_host_chat(&message);
         }
     }
     pub(super) fn chat_scroll(&mut self, amount: f32) {
         let cursor = self.cursor;
-        let height = self.renderer.as_ref().map_or(720.0, |r| {
-            HudBatch::new([r.config.width, r.config.height]).height
-        });
+        let height = self
+            .renderer
+            .as_ref()
+            .map_or(
+                720.0,
+                |r| { HudBatch::new([r.config.width, r.config.height]).height },
+            );
         let _ = height;
         let mouse = (cursor.0.floor() as i32, cursor.1.floor() as i32);
         if let Some(screen) = self.ui.chat_screen.as_mut()
@@ -927,27 +878,40 @@ impl Game<'_> {
         {
             return;
         }
-        // ChatScreen.mouseScrolled: `hasShiftDown`, either Shift key.
         let shift = self.has_shift_down();
         let amount = amount.clamp(-1.0, 1.0) * if shift { 1.0 } else { 7.0 };
         self.ui.chat.scroll_by(amount as i32, true);
     }
     pub(super) fn chat_click(&mut self) {
         let cursor = self.cursor;
-        let height = self.renderer.as_ref().map_or(720.0, |r| {
-            HudBatch::new([r.config.width, r.config.height]).height
-        });
+        let height = self
+            .renderer
+            .as_ref()
+            .map_or(
+                720.0,
+                |r| { HudBatch::new([r.config.width, r.config.height]).height },
+            );
         let m = Measure(&self.gui.atlas.font);
         let c = Commands {
             dispatcher: chat_tree(&self.remote),
             registries: &self.ui.registries,
         };
         if self.ui.in_bed_chat && self.sleeping.is_some() {
-            let width = self.renderer.as_ref().map_or(1280.0, |r| {
-                HudBatch::new([r.config.width, r.config.height]).width
-            });
+            let width = self
+                .renderer
+                .as_ref()
+                .map_or(
+                    1280.0,
+                    |r| { HudBatch::new([r.config.width, r.config.height]).width },
+                );
             let (x, y, w, h) = Self::leave_bed_button(width, height);
-            if horizon_client::screen_draw::inside((cursor.0 as i32, cursor.1 as i32), x, y, w, h) {
+            if horizon_client::screen_draw::inside(
+                (cursor.0 as i32, cursor.1 as i32),
+                x,
+                y,
+                w,
+                h,
+            ) {
                 self.wake_up();
                 return;
             }
@@ -959,16 +923,17 @@ impl Game<'_> {
         } else {
             return;
         }
-        let Some(style) = self.ui.chat.style_at(
-            &self.gui.atlas.font,
-            height as i32,
-            cursor.0 as f64,
-            cursor.1 as f64,
-        ) else {
+        let Some(style) = self
+            .ui
+            .chat
+            .style_at(
+                &self.gui.atlas.font,
+                height as i32,
+                cursor.0 as f64,
+                cursor.1 as f64,
+            ) else {
             return;
         };
-        // ChatScreen.handleComponentClicked: with Shift held only an
-        // insertion acts, else only the click event.
         if self.has_shift_down() {
             if let Some(insertion) = style.insertion
                 && let Some(screen) = self.ui.chat_screen.as_mut()
@@ -992,10 +957,7 @@ impl Game<'_> {
                 }
             }
             Some(ClickEvent::RunCommand(command)) => self.click_command(&command),
-            // Screen.defaultHandleGameClickEvent: the dialog opens over the
-            // screen, and closes back to it.
             Some(ClickEvent::ShowDialog(dialog)) => self.show_dialog_ref(&dialog),
-            // Screen.defaultHandleClickEvent: a page link means nothing in chat.
             Some(ClickEvent::ChangePage(_)) | None => {}
         }
     }
@@ -1019,10 +981,7 @@ impl Game<'_> {
         size: (f32, f32),
     ) -> horizon_client::confirm_screen::Choice {
         let warning = Text::translate("chat.link.warning", &[]).with_color(0xFF_CCCC);
-        let message = Text::literal(url)
-            .append(Text::literal("\n"))
-            .append(warning);
-        // ConfirmLinkScreen.addButtons: yes, copy and no, 100 wide each.
+        let message = Text::literal(url).append(Text::literal("\n")).append(warning);
         horizon_client::confirm_screen::Choice::new(
             &self.gui.atlas.font,
             size,
@@ -1036,8 +995,6 @@ impl Game<'_> {
         let Some(url) = &self.link_prompt else {
             return;
         };
-        // ConfirmLinkScreen: the question and the link (its warning is a
-        // widget of its own, not narrated).
         horizon_client::widgets::begin_screen(|| {
             super::screen_info::confirm(
                 "chat/confirm_link",
@@ -1053,14 +1010,11 @@ impl Game<'_> {
             Text::translate("chat.copy", &[]),
             Text::translate("gui.no", &[]),
         ];
-        self.link_prompt_layout(url, (w, h))
-            .draw(batch, atlas, self.cursor, &labels);
+        self.link_prompt_layout(url, (w, h)).draw(batch, atlas, self.cursor, &labels);
     }
     /// The prompt's answer: the link opens on yes; either way the chat is back.
     pub(super) fn answer_link_prompt(&mut self, yes: bool) {
-        if let Some(url) = self.link_prompt.take()
-            && yes
-        {
+        if let Some(url) = self.link_prompt.take() && yes {
             super::packs::open_uri(&url);
         }
     }
@@ -1074,7 +1028,6 @@ impl Game<'_> {
         if let Some(button) = pressed {
             self.audio.play_button_click();
             if button == LINK_COPY {
-                // ConfirmLinkScreen.copyToClipboard, then the callback's no.
                 use horizon_client::clipboard::Clipboard;
                 self.clipboard.set(&url);
             }
@@ -1099,20 +1052,57 @@ impl Game<'_> {
     }
     /// Chat lines over the HUD (focused while the chat screen is open).
     pub(super) fn draw_chat(&mut self, batch: &mut HudBatch) {
+        {
+            fn chatheads_mark(game: &mut crate::game::Game<'_>) {
+                if !::horizon_client_render::mod_list::native_gate("chatheads") {
+                    return;
+                }
+                crate::game::chat::native_chatheads_glue::mark(game);
+            }
+            chatheads_mark(&mut *self)
+        };
         let focused = self.screen == Screen::Chat;
         if self.ui.hide_gui && !focused {
-            return;
+            return ({
+                fn chatheads_heads(
+                    value: (),
+                    game: &mut crate::game::Game<'_>,
+                    batch: &mut horizon_client::hud::HudBatch,
+                ) {
+                    if !::horizon_client_render::mod_list::native_gate("chatheads") {
+                        return;
+                    }
+                    let _ = value;
+                    crate::game::chat::native_chatheads_glue::heads(game, batch);
+                }
+                chatheads_heads
+            })((), &mut *self, &mut *batch);
         }
-        self.ui
-            .chat
-            .draw(batch, &self.gui.atlas, self.ticks, focused);
+        self.ui.chat.draw(batch, &self.gui.atlas, self.ticks, focused);
+        ({
+            fn chatheads_heads(
+                value: (),
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("chatheads") {
+                    return;
+                }
+                let _ = value;
+                crate::game::chat::native_chatheads_glue::heads(game, batch);
+            }
+            chatheads_heads
+        })((), &mut *self, &mut *batch)
     }
     /// `HoverEvent.EntityTooltipInfo.getTooltipLines`: the name when the
     /// event has one, the entity type and the UUID.
     fn entity_tooltip_lines(entity: &serde_json::Value) -> Vec<(Text, u32)> {
         let mut lines = Vec::new();
         if let Some(name) = entity.get("name") {
-            let name = horizon_client::component::to_text(name, &mut |s| Text::literal(s));
+            let name = horizon_client::component::to_text(
+                name,
+                &mut |s| Text::literal(s),
+            );
             lines.push((name, u32::MAX));
         }
         let id = entity
@@ -1120,10 +1110,7 @@ impl Game<'_> {
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default();
         let kind = Text::translate(&format!("entity.{}", id.replace(':', ".")), &[]);
-        lines.push((
-            Text::translate("gui.entity_tooltip.type", &[kind]),
-            u32::MAX,
-        ));
+        lines.push((Text::translate("gui.entity_tooltip.type", &[kind]), u32::MAX));
         if let Some(uuid) = entity.get("uuid").and_then(Self::entity_uuid) {
             lines.push((Text::literal(uuid), u32::MAX));
         }
@@ -1146,8 +1133,6 @@ impl Game<'_> {
         let Some(mut screen) = self.ui.chat_screen.take() else {
             return;
         };
-        // ChatScreen.updateNarrationState: the restricted prompt is
-        // `displayMode.showRestrictedPrompt`, the abilities' restrictions.
         let in_bed = self.ui.in_bed_chat && self.sleeping.is_some();
         horizon_client::widgets::begin_screen(|| {
             super::screen_info::chat(
@@ -1163,26 +1148,21 @@ impl Game<'_> {
             registries: &self.ui.registries,
         };
         screen.resize(&m, &c, batch.width as i32, batch.height as i32);
-        // Options.getBackgroundColor(Integer.MIN_VALUE).
         let background = if self.settings.file.bool("backgroundForChatOnly") {
             i32::MIN
         } else {
             self.settings.text_background(0.0) as i32
         };
         let mouse = (self.cursor.0.floor() as i32, self.cursor.1.floor() as i32);
-        let blink = self
-            .ui
-            .chat_opened
-            .map_or(0, |t| t.elapsed().as_millis() as u64);
+        let blink = self.ui.chat_opened.map_or(0, |t| t.elapsed().as_millis() as u64);
         let draws = screen.draw(&m, mouse, blink, background);
         horizon_client::screen_draw::paint(batch, &self.gui.atlas, &draws);
         self.ui.chat_screen = Some(screen);
         if in_bed {
             let (x, y, w, h) = Self::leave_bed_button(batch.width, batch.height);
-            let label = Text::literal(horizon_client::lang::get_or(
-                "multiplayer.stopSleeping",
-                "Leave Bed",
-            ));
+            let label = Text::literal(
+                horizon_client::lang::get_or("multiplayer.stopSleeping", "Leave Bed"),
+            );
             let mut button = Vec::new();
             horizon_client::screen_draw::button(
                 &mut button,
@@ -1197,21 +1177,19 @@ impl Game<'_> {
             );
             horizon_client::screen_draw::paint(batch, &self.gui.atlas, &button);
         }
-        // The hovered message part's tooltip (`renderComponentHoverEffect`),
-        // or the text of the message tag under the cursor.
         let height = batch.height as i32;
         let (cx, cy) = (f64::from(self.cursor.0), f64::from(self.cursor.1));
         let wrap = (batch.width as i32 / 2).max(200);
-        // handleTagIcon: the chat-modified icons over the cursor or its message.
-        let (tag_tooltip, tag_icons) =
-            self.ui
-                .chat
-                .focused_tags(&self.gui.atlas.font, height, cx, cy);
+        let (tag_tooltip, tag_icons) = self
+            .ui
+            .chat
+            .focused_tags(&self.gui.atlas.font, height, cx, cy);
         horizon_client::hud_layout::paint(batch, &self.gui.atlas, &tag_icons);
-        if let Some(style) = self.ui.chat.style_at(&self.gui.atlas.font, height, cx, cy) {
-            // ActiveTextCollector.ClickableStyleFinder: a click event, or an
-            // insertion while Shift is held (ChatScreen.includeInsertions).
-            if style.click.is_some() || (style.insertion.is_some() && self.has_shift_down()) {
+        if let Some(style) = self.ui.chat.style_at(&self.gui.atlas.font, height, cx, cy)
+        {
+            if style.click.is_some()
+                || (style.insertion.is_some() && self.has_shift_down())
+            {
                 horizon_client::widgets::request_cursor(
                     horizon_client::widgets::Cursor::PointingHand,
                 );
@@ -1231,23 +1209,17 @@ impl Game<'_> {
                 .as_deref()
                 .filter(|_| self.settings.file.bool("advancedItemTooltips"))
             {
-                // ChatScreen: a ShowEntity tooltip only with advanced tooltips on.
                 let lines = Self::entity_tooltip_lines(entity);
                 self.draw_tooltip_lines(batch, &lines, self.cursor.0, self.cursor.1);
             }
         } else if let Some(tag) = &tag_tooltip {
-            // The message tag's text, split at 210.
             let lines = self.wrapped_rows(tag, 210);
             self.draw_tooltip_lines(batch, &lines, self.cursor.0, self.cursor.1);
         }
     }
     /// `Font.split`: a tooltip text wrapped at `width`, one white row per line.
     pub(super) fn wrapped_rows(&self, text: &Text, width: i32) -> Vec<(Text, u32)> {
-        let split = self
-            .gui
-            .atlas
-            .font
-            .split(&text.resolve_legacy(), width as f32);
+        let split = self.gui.atlas.font.split(&text.resolve_legacy(), width as f32);
         split.into_iter().map(|row| (row, u32::MAX)).collect()
     }
     /// Advance the overworld clock (ServerClockManager.tick) when
@@ -1290,14 +1262,17 @@ impl Game<'_> {
     }
     /// Apply rules mirrored in other state (natural regeneration, difficulty).
     pub(super) fn sync_rules(&mut self) {
-        self.world.health_rules.natural_regeneration =
-            self.ui.rules.bool("natural_health_regeneration");
-        // Player.isInvulnerableTo: the damage-type rules.
+        self.world.health_rules.natural_regeneration = self
+            .ui
+            .rules
+            .bool("natural_health_regeneration");
         self.world.health_rules.drowning_damage = self.ui.rules.bool("drowning_damage");
         self.world.health_rules.fall_damage = self.ui.rules.bool("fall_damage");
         self.world.health_rules.fire_damage = self.ui.rules.bool("fire_damage");
         self.world.health_rules.freeze_damage = self.ui.rules.bool("freeze_damage");
-        horizon_client::mobs::sulfur_cube::set_tnt_explodes(self.ui.rules.bool("tnt_explodes"));
+        horizon_client::mobs::sulfur_cube::set_tnt_explodes(
+            self.ui.rules.bool("tnt_explodes"),
+        );
         use horizon_world::food::Difficulty;
         self.world.health_rules.difficulty = match self.ui.difficulty {
             0 => Difficulty::Peaceful,
@@ -1310,12 +1285,16 @@ impl Game<'_> {
     pub(super) fn load_world_state(&mut self) {
         self.ui.rules = GameRules::load(&self.world_root);
         self.ui.clock = WorldClock::default();
-        // PrimaryLevelData: the difficulty comes back from level.dat's difficulty_settings.
         self.ui.difficulty = self.level.difficulty_id();
-        if let Ok(bytes) = std::fs::read(self.world_root.join("data/minecraft/world_clocks.dat"))
-            && let Ok(raw) = horizon_world::compression::Compression::Gzip.decode(&bytes, 1 << 20)
-            && let Ok((root, _)) =
-                horizon_world::nbt::read_named(&raw, horizon_world::nbt::Limits::default())
+        if let Ok(bytes) = std::fs::read(
+            self.world_root.join("data/minecraft/world_clocks.dat"),
+        )
+            && let Ok(raw) = horizon_world::compression::Compression::Gzip
+                .decode(&bytes, 1 << 20)
+            && let Ok((root, _)) = horizon_world::nbt::read_named(
+                &raw,
+                horizon_world::nbt::Limits::default(),
+            )
             && let Some(c) = root
                 .tag
                 .get("data")
@@ -1345,9 +1324,6 @@ impl Game<'_> {
         }
         use horizon_world::nbt::Tag;
         let c = self.ui.clock;
-        // The other clocks stay as saved; the overworld one keeps the fields Horizon
-        // does not model, and (like vanilla's codec) omits rate, partial tick and
-        // pause while they have their defaults.
         let path = self.world_root.join("data/minecraft/world_clocks.dat");
         let existing = horizon_client::save::read_dat(&path);
         let mut data = match existing.as_ref().and_then(|r| r.get("data")) {
@@ -1361,11 +1337,7 @@ impl Game<'_> {
         if let Tag::Compound(map) = &mut clock {
             map.insert("total_ticks".into(), Tag::Long(self.world.day_time));
             for (key, value, default) in [
-                (
-                    "partial_tick",
-                    Tag::Float(c.partial.to_bits()),
-                    c.partial == 0.0,
-                ),
+                ("partial_tick", Tag::Float(c.partial.to_bits()), c.partial == 0.0),
                 ("rate", Tag::Float(c.rate.to_bits()), c.rate == 1.0),
                 ("paused", Tag::Byte(i8::from(c.paused)), !c.paused),
             ] {
@@ -1410,19 +1382,25 @@ impl Game<'_> {
             None => self.combat_death_message(),
         };
         self.ui.death_text = Some(message.clone());
-        // ServerPlayer.die: the team's death message visibility decides who
-        // hears it, the dying player's own chat included (the death screen
-        // still shows it).
         let board = &self.score.board;
         if let Some(host) = &self.lan {
-            host.hub.system_message_to(
-                horizon_client::lan::data::component_nbt(&message.component()),
-                |other| {
-                    horizon_client::scoreboard::death_message_reaches(board, PLAYER_NAME, other)
-                },
-            );
+            host.hub
+                .system_message_to(
+                    horizon_client::lan::data::component_nbt(&message.component()),
+                    |other| {
+                        horizon_client::scoreboard::death_message_reaches(
+                            board,
+                            PLAYER_NAME,
+                            other,
+                        )
+                    },
+                );
         }
-        if horizon_client::scoreboard::death_message_reaches(board, PLAYER_NAME, PLAYER_NAME) {
+        if horizon_client::scoreboard::death_message_reaches(
+            board,
+            PLAYER_NAME,
+            PLAYER_NAME,
+        ) {
             self.system_message(message);
         }
     }
@@ -1432,9 +1410,7 @@ impl Game<'_> {
     }
     /// F2: ScreenShot.grab into `screenshots/` with vanilla's file name.
     pub(super) fn take_screenshot(&mut self) {
-        let dir = std::env::current_dir()
-            .unwrap_or_default()
-            .join("screenshots");
+        let dir = std::env::current_dir().unwrap_or_default().join("screenshots");
         if std::fs::create_dir_all(&dir).is_err() {
             return;
         }
@@ -1457,7 +1433,8 @@ impl Game<'_> {
         if repeat || self.debug_keys.modifier_down {
             return false;
         }
-        if horizon_client::keybinds::key_name(key) != Some(self.settings.keys.get("key.screenshot"))
+        if horizon_client::keybinds::key_name(key)
+            != Some(self.settings.keys.get("key.screenshot"))
         {
             return false;
         }
@@ -1465,7 +1442,10 @@ impl Game<'_> {
         true
     }
     /// After a frame: report a finished F2 screenshot in chat.
-    pub(super) fn finish_screenshot(&mut self, result: &std::result::Result<[u32; 2], String>) {
+    pub(super) fn finish_screenshot(
+        &mut self,
+        result: &std::result::Result<[u32; 2], String>,
+    ) {
         let Some(path) = self.ui.screenshot_message.take() else {
             return;
         };
@@ -1477,7 +1457,9 @@ impl Game<'_> {
                     name,
                     Style {
                         underlined: Some(true),
-                        click: Some(ClickEvent::OpenFile(path.to_string_lossy().into_owned())),
+                        click: Some(
+                            ClickEvent::OpenFile(path.to_string_lossy().into_owned()),
+                        ),
                         ..Style::default()
                     },
                 );
@@ -1486,19 +1468,20 @@ impl Game<'_> {
             Err(e) => Text::translate("screenshot.failure", &[Text::literal(e.clone())]),
         };
         let focused = self.screen == Screen::Chat;
-        self.ui.chat.add(
-            &self.gui.atlas,
-            message,
-            None,
-            ChatSource::Client,
-            self.ticks,
-            focused,
-        );
+        self.ui
+            .chat
+            .add(
+                &self.gui.atlas,
+                message,
+                None,
+                ChatSource::Client,
+                self.ticks,
+                focused,
+            );
     }
 }
 /// `yyyy-MM-dd_HH.mm.ss[_n].png` (Util.getFilenameFormattedDateTime, in local time).
 pub fn screenshot_name(dir: &std::path::Path) -> String {
-    // Util.getFilenameFormattedDateTime: the local date and time.
     let base = chrono::Local::now().format("%Y-%m-%d_%H.%M.%S").to_string();
     let mut n = 1;
     loop {
@@ -1513,34 +1496,30 @@ pub fn screenshot_name(dir: &std::path::Path) -> String {
         n += 1;
     }
 }
-
 /// `IntegratedServer.getProfilePermissions` for the owner: `OWNER` (4) when
 /// commands are allowed, else `ALL` (0).
 fn owner_permission(allow_commands: bool) -> u8 {
     if allow_commands { 4 } else { 0 }
 }
-
 /// `ConfirmLinkScreen`'s buttons, left to right: yes, copy, no.
 const LINK_YES: usize = 0;
 const LINK_COPY: usize = 1;
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
     /// `ChatScreen.shouldDiscardDraft`.
     #[test]
     fn draft_discard_follows_the_exit_reason() {
-        assert!(!should_discard_draft(ChatExit::Interrupted, false));
-        assert!(!should_discard_draft(ChatExit::Interrupted, true));
+        assert!(! should_discard_draft(ChatExit::Interrupted, false));
+        assert!(! should_discard_draft(ChatExit::Interrupted, true));
         assert!(should_discard_draft(ChatExit::Intentional, false));
-        assert!(!should_discard_draft(ChatExit::Intentional, true));
+        assert!(! should_discard_draft(ChatExit::Intentional, true));
         assert!(should_discard_draft(ChatExit::Done, true));
     }
-
     #[test]
     fn resource_ids_are_listed_once_per_root() {
-        let root = std::env::temp_dir().join(format!("horizon-ids-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-ids-{}", std::process::id()));
         let recipe = root.join("data/minecraft/recipe");
         std::fs::create_dir_all(recipe.join("sub")).unwrap();
         std::fs::write(recipe.join("b.json"), "{}").unwrap();
@@ -1550,24 +1529,24 @@ mod tests {
         assert_eq!(first.recipes, ["minecraft:b", "minecraft:sub/a"]);
         assert!(first.loot_tables.is_empty());
         std::fs::write(recipe.join("c.json"), "{}").unwrap();
-        assert!(Arc::ptr_eq(&first, &resource_ids(&root)));
+        assert!(Arc::ptr_eq(& first, & resource_ids(& root)));
         let _ = std::fs::remove_dir_all(&root);
     }
-
     /// The export is read once per folder; a folder without one stays without.
     #[test]
     fn command_exports_are_read_once_per_folder() {
-        let dir = std::env::temp_dir().join(format!("horizon-export-{}", std::process::id()));
+        let dir = std::env::temp_dir()
+            .join(format!("horizon-export-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("command-registries.json"), r#"{"effects":["a"]}"#).unwrap();
+        std::fs::write(dir.join("command-registries.json"), r#"{"effects":["a"]}"#)
+            .unwrap();
         let first = command_export(&dir).unwrap();
-        assert_eq!(first["effects"][0], "a");
+        assert_eq!(first["effects"] [0], "a");
         std::fs::write(dir.join("command-registries.json"), "{}").unwrap();
-        assert!(Arc::ptr_eq(&first, &command_export(&dir).unwrap()));
-        assert!(command_export(&dir.join("missing")).is_none());
+        assert!(Arc::ptr_eq(& first, & command_export(& dir).unwrap()));
+        assert!(command_export(& dir.join("missing")).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
-
     /// A native mod's command is in the tree the chat box uses (#456): known
     /// rather than red, and offered as it types. With no mod claiming one the
     /// tree is the game's own, as it was before the mods were asked.
@@ -1580,12 +1559,8 @@ mod tests {
         assert!(plain.find("flyspeed").is_none());
         let tree = with_native_commands(vanilla, &["flyspeed"]);
         assert!(tree.find("flyspeed").is_some());
-        // The rest of the line goes to the mod, as `native_command` gets it.
         let parse = tree.parse("flyspeed 4", &reg);
-        assert_eq!(
-            parse.executable().unwrap().1,
-            horizon_client::command::MOD_COMMAND
-        );
+        assert_eq!(parse.executable().unwrap().1, horizon_client::command::MOD_COMMAND);
         let parse = tree.parse("fly", &reg);
         let offered: Vec<String> = tree
             .client_suggestions(&parse, 3, &reg)
@@ -1593,14 +1568,251 @@ mod tests {
             .into_iter()
             .map(|s| s.text)
             .collect();
-        assert!(offered.contains(&"flyspeed".to_owned()), "{offered:?}");
-        // A name the game has keeps that command: the chat still knows it.
+        assert!(offered.contains(& "flyspeed".to_owned()), "{offered:?}");
         let shared = with_native_commands(vanilla, &["help"]);
         assert!(shared.find("help").is_some());
         assert_eq!(
-            shared.parse("help", &reg).executable().map(|e| e.1),
-            vanilla.parse("help", &reg).executable().map(|e| e.1)
+            shared.parse("help", & reg).executable().map(| e | e.1), vanilla
+            .parse("help", & reg).executable().map(| e | e.1)
         );
         assert_eq!(shared.nodes.len(), vanilla.nodes.len());
+    }
+}
+pub(crate) mod native_chatheads {
+    pub const ID: &str = "chatheads";
+    pub const NAME: &str = "ChatHeads";
+    pub const VERSION: &str = "0.1.0";
+    pub const DESCRIPTION: &str = "A player's head left of every chat line they wrote.";
+    /// The head's side and the face's corner in a player skin, in GUI pixels: a
+    /// skin is 64x64 and its face is the 8x8 at (8,8). A line's text moves right
+    /// by 10 for the head (8) and 2 of gap — `shift.rs` makes that room.
+    pub const HEAD: f32 = 8.0;
+    pub const SKIN: f32 = 64.0;
+    pub const FACE: f32 = 8.0;
+    /// The chat's own translate, from `Chat::layout`'s frame: text at 0 shows at
+    /// `scale * 4`.
+    const CHAT_X: f32 = 4.0;
+    /// The setting's key, one file in the mod's folder.
+    const KEY: &str = "heads";
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Settings {
+        pub heads: bool,
+    }
+    impl Default for Settings {
+        fn default() -> Self {
+            Self { heads: true }
+        }
+    }
+    impl Settings {
+        /// The settings `read` answers its key for: `false` turns the heads off,
+        /// anything else (or nothing) keeps them on.
+        pub fn load(read: impl Fn(&str) -> Option<String>) -> Self {
+            let mut settings = Self::default();
+            if let Some(value) = read(KEY) {
+                settings.heads = value.trim() != "false";
+            }
+            settings
+        }
+        /// The key with the value to keep.
+        pub fn saved(&self) -> [(&'static str, String); 1] {
+            [(KEY, self.heads.to_string())]
+        }
+        /// Its page's button, one click per value.
+        pub fn labels(&self) -> Vec<String> {
+            vec![format!("Chat heads: {}", if self.heads { "ON" } else { "OFF" })]
+        }
+        /// Button `button` of its page went: the next value.
+        pub fn click(&mut self, button: usize) {
+            if button == 0 {
+                self.heads = !self.heads;
+            }
+        }
+    }
+    /// The player a line is from: the `<Name>` the chat puts first, when Name is
+    /// a profile name (1-16 of `A-Z a-z 0-9 _`). A system line, a `/me` line or
+    /// a wrapped continuation has no such prefix and gets no head.
+    pub fn sender(line: &str) -> Option<&str> {
+        let name = line.strip_prefix('<')?.split_once('>')?.0;
+        let valid = !name.is_empty() && name.len() <= 16
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        valid.then_some(name)
+    }
+    /// A stable id for a name the game resolved no skin for, so a player keeps
+    /// one of the default skins (`tab_list::default_skin`).
+    pub fn seed(name: &str) -> u128 {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in name.to_ascii_lowercase().bytes() {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(0x100_0000_01b3);
+        }
+        u128::from(hash)
+    }
+    /// Where a line's head goes, in HUD pixels: in the place the line's text had
+    /// before it moved right (`text_x`, `text_y` are the layout's own, inside the
+    /// chat's scaled frame), the chat's translate and scale wrapped as
+    /// `Chat::layout` does. The third value is the head's side.
+    pub fn head(text_x: i32, text_y: i32, scale: f32) -> (f32, f32, f32) {
+        (scale * (text_x as f32 + CHAT_X), scale * text_y as f32, HEAD * scale)
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn a_player_line_names_its_sender() {
+            assert_eq!(sender("<Steve> hello"), Some("Steve"));
+            assert_eq!(sender("<a_b1> x"), Some("a_b1"));
+            assert_eq!(sender("<0123456789abcdef> x"), Some("0123456789abcdef"));
+            assert_eq!(sender("<Alex>"), Some("Alex"));
+        }
+        #[test]
+        fn system_and_broken_lines_have_none() {
+            assert_eq!(sender("[Server] restarted"), None);
+            assert_eq!(sender("Steve: hello"), None);
+            assert_eq!(sender("Saved screenshot as 2026-10-30.png"), None);
+            assert_eq!(sender(""), None);
+            assert_eq!(sender("<3 hearts"), None);
+            assert_eq!(sender("<> x"), None);
+            assert_eq!(sender("<a b> x"), None);
+            assert_eq!(sender("<0123456789abcdefg> x"), None);
+            assert_eq!(sender("and the rest of it"), None);
+            assert_eq!(sender(" <Steve> shifted"), None);
+        }
+        #[test]
+        fn the_head_sits_where_the_line_used_to_start() {
+            assert_eq!(head(0, 50, 1.0), (4.0, 50.0, 8.0));
+            assert_eq!(head(0, 50, 2.0), (8.0, 100.0, 16.0));
+            for scale in [1.0, 1.5, 2.0] {
+                let (x, _, side) = head(0, 0, scale);
+                assert_eq!(x + side + 2.0 * scale, scale * (CHAT_X + 10.0));
+            }
+        }
+        #[test]
+        fn the_setting_starts_on_and_reads_what_it_saved() {
+            let settings = Settings::default();
+            assert!(settings.heads);
+            assert_eq!(settings.labels(), vec!["Chat heads: ON"]);
+            assert_eq!(settings.saved(), [("heads", "true".to_owned())]);
+            assert_eq!(
+                Settings::load(| key | (key == "heads").then(|| "false".to_owned())),
+                Settings { heads : false }
+            );
+            assert_eq!(Settings::load(| _ | None), Settings { heads : true });
+            assert_eq!(
+                Settings::load(| _ | Some("  true ".to_owned())), Settings { heads : true
+                }
+            );
+        }
+        #[test]
+        fn a_click_turns_the_heads_off_and_back() {
+            let mut settings = Settings::default();
+            settings.click(0);
+            assert!(! settings.heads);
+            assert_eq!(settings.labels(), vec!["Chat heads: OFF"]);
+            assert_eq!(settings.saved(), [("heads", "false".to_owned())]);
+            settings.click(0);
+            assert!(settings.heads);
+            settings.click(1);
+            assert!(settings.heads);
+        }
+        #[test]
+        fn a_seed_is_steadier_than_the_name_it_is_made_from() {
+            assert_eq!(seed("Steve"), seed("steve"));
+            assert_ne!(seed("Steve"), seed("Alex"));
+        }
+    }
+}
+pub(crate) mod native_chatheads_glue {
+    use std::cell::RefCell;
+    use std::sync::atomic::Ordering;
+    use horizon_client::hud::{HudAtlas, HudBatch, Rect};
+    use crate::game::chat::native_chatheads as m;
+    use crate::game::Game;
+    use horizon_client::chat::native_chatheads_layout as layout;
+    struct State {
+        /// Read once, then only what a click writes.
+        settings: Option<m::Settings>,
+    }
+    thread_local! {
+        static STATE : RefCell < Option < State >> = const { RefCell::new(None) };
+    }
+    fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+        STATE
+            .with(|cell| {
+                f(cell.borrow_mut().get_or_insert_with(|| State { settings: None }))
+            })
+    }
+    /// The settings the player kept, read the first time.
+    pub(crate) fn settings(game: &Game<'_>) -> m::Settings {
+        with(|s| {
+            *s
+                .settings
+                .get_or_insert_with(|| m::Settings::load(|key| {
+                    game.native_setting(m::ID, key)
+                }))
+        })
+    }
+    /// A click on the mod's settings page: the next value, kept.
+    pub(crate) fn click(game: &Game<'_>, button: usize) {
+        let mut settings = settings(game);
+        settings.click(button);
+        for (key, value) in settings.saved() {
+            game.native_set_setting(m::ID, key, &value);
+        }
+        with(|s| s.settings = Some(settings));
+    }
+    /// Head of `draw_chat`: the chat's lines move right for the heads
+    /// (`shift.rs` reads this), and they are drawn once the chat is painted.
+    pub(crate) fn mark(game: &Game<'_>) {
+        layout::ON
+            .store(game.native_on(m::ID) && settings(game).heads, Ordering::Relaxed);
+        layout::clear();
+    }
+    /// Tail of `draw_chat`: a player's head left of each line they wrote, over
+    /// the chat's own background. `shift.rs` recorded the lines it moved right,
+    /// so this asks the paint it already did rather than laying the chat out
+    /// again.
+    pub(crate) fn heads(game: &Game<'_>, batch: &mut HudBatch) {
+        if !layout::ON.load(Ordering::Relaxed) {
+            return;
+        }
+        let scale = game.ui.chat.options.scale as f32;
+        for (x, y, alpha, line) in layout::lines() {
+            let Some(name) = m::sender(&line) else {
+                continue;
+            };
+            let Some(face) = face(&game.gui.atlas, name) else {
+                continue;
+            };
+            let (x, y, side) = m::head(x, y, scale);
+            batch
+                .rect_uv(
+                    x,
+                    y,
+                    side,
+                    side,
+                    face,
+                    horizon_client::hud::rgba(255, 255, 255, alpha),
+                );
+        }
+    }
+    /// The face of `name`'s skin: the skin the game resolved for that profile
+    /// (`atlas.object_skins`, as inline head components use it), else one of the
+    /// default skins. None when the atlas has neither.
+    fn face(atlas: &HudAtlas, name: &str) -> Option<Rect> {
+        let key = format!("name:{}", name.to_ascii_lowercase());
+        let skin = match atlas.object_skins.get(&key) {
+            Some(path) if atlas.sprites.contains_key(path) => path.as_str(),
+            _ => horizon_client::tab_list::default_skin(m::seed(name)),
+        };
+        let skin = *atlas.sprites.get(skin)?;
+        let (du, dv) = ((skin.u1 - skin.u0) / m::SKIN, (skin.v1 - skin.v0) / m::SKIN);
+        Some(Rect {
+            u0: skin.u0 + du * m::FACE,
+            v0: skin.v0 + dv * m::FACE,
+            u1: skin.u0 + du * (m::FACE + m::HEAD),
+            v1: skin.v0 + dv * (m::FACE + m::HEAD),
+            w: m::HEAD as u32,
+            h: m::HEAD as u32,
+        })
     }
 }

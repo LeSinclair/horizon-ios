@@ -8,11 +8,9 @@
 //! into entity vertices with the level's lighting.
 pub mod gui;
 mod special;
-
 use crate::{
     block_entity_render::{ModelPart, diffuse},
-    hud::Rect,
-    mesher::{CULL_BACK, Vertex},
+    hud::Rect, mesher::{CULL_BACK, Vertex},
 };
 use glam::{Mat3, Mat4, Vec3};
 use horizon_assets::{
@@ -22,19 +20,16 @@ use horizon_assets::{
         ClientItem, Components, Context, DisplayContext, FoilType, ItemEnv, ItemModels,
         LayerContent, LevelState, OwnerState, SpecialModel, StackView,
     },
-    model::Direction,
-    palette::PalettedPermutations,
+    model::Direction, palette::PalettedPermutations,
     resolve::{MISSING_MODEL, ModelLibrary},
 };
 use horizon_world::nbt::Tag;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashMap},
-    fs,
-    path::{Path, PathBuf},
+    fs, path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-
 /// One quad as submitted for drawing: pose-space corners, atlas UVs, the
 /// transformed unit normal, ARGB colour (tint, `-1` white) and its glint.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -117,12 +112,13 @@ pub struct GlintFrame {
 impl GlintFrame {
     /// The glint at a texturing scale, if the atlas has its sprite.
     pub fn glint(&self, scale: f32) -> Option<Glint> {
-        self.sprite.then_some(Glint {
-            speed: self.speed,
-            alpha: self.alpha,
-            millis: self.millis,
-            scale,
-        })
+        self.sprite
+            .then_some(Glint {
+                speed: self.speed,
+                alpha: self.alpha,
+                millis: self.millis,
+                scale,
+            })
     }
     /// [`Glint::scroll_ticks`] for this frame.
     pub fn scroll_ticks(&self) -> f32 {
@@ -148,7 +144,6 @@ impl ItemSink for Vec<ItemQuad> {
         self.push(quad);
     }
 }
-
 /// Data special renderers read from the game (registries, skins).
 pub trait SpecialHost {
     /// The banner atlas texture of a banner pattern (`entity/banner/<asset>`).
@@ -170,15 +165,11 @@ impl SpecialHost for NoHost {
         None
     }
 }
-
 /// The geometry of one layer.
 #[derive(Clone, Debug)]
 pub enum LayerGeometry {
     Quads(Arc<BakedItemModel>),
-    Special {
-        model: SpecialModel,
-        argument: Value,
-    },
+    Special { model: SpecialModel, argument: Value },
 }
 /// `ItemStackRenderState.LayerRenderState`.
 #[derive(Clone, Debug)]
@@ -222,11 +213,7 @@ impl ItemRenderState {
                 hi = hi.max(q);
             }
         }
-        if lo.x > hi.x {
-            (Vec3::ZERO, Vec3::ZERO)
-        } else {
-            (lo, hi)
-        }
+        if lo.x > hi.x { (Vec3::ZERO, Vec3::ZERO) } else { (lo, hi) }
     }
     /// `ItemStackRenderState.submit` under `pose`.
     pub fn submit(
@@ -243,21 +230,22 @@ impl ItemRenderState {
                 LayerGeometry::Quads(baked) => {
                     submit_quads(renderer, baked, layer, self.display, m, sprites, sink);
                 }
-                LayerGeometry::Special { model, argument } => special::submit(
-                    renderer,
-                    model,
-                    argument,
-                    layer.foil != FoilType::None,
-                    m,
-                    sprites,
-                    host,
-                    sink,
-                ),
+                LayerGeometry::Special { model, argument } => {
+                    special::submit(
+                        renderer,
+                        model,
+                        argument,
+                        layer.foil != FoilType::None,
+                        m,
+                        sprites,
+                        host,
+                        sink,
+                    )
+                }
             }
         }
     }
 }
-
 /// The atlas name of a sprite identifier (`minecraft:item/apple` -> `item/apple`).
 pub fn sprite_name(sprite: &str) -> &str {
     sprite.strip_prefix("minecraft:").unwrap_or(sprite)
@@ -282,7 +270,6 @@ pub fn transform_normal(m: Mat4, n: Vec3) -> Vec3 {
 pub fn argb(color: i32) -> u32 {
     color as u32
 }
-
 /// `ItemFeatureRenderer.prepareMainSubmit` for one cuboid layer.
 fn submit_quads(
     renderer: &ItemRenderer,
@@ -299,31 +286,22 @@ fn submit_quads(
         FoilType::Special => Foil::Special,
     };
     let _ = display;
-    // Quads of one layer mostly share a sprite: look its translucency up once.
     let mut last: Option<(&str, bool)> = None;
     for q in &baked.quads {
         let Some(r) = sprites
             .get(sprite_name(&q.material.sprite))
             .or_else(|| sprites.get("misc/missingno"))
             .or_else(|| sprites.get("horizon/missingno"))
-            .copied()
-        else {
+            .copied() else {
             continue;
         };
-        // `getLayerColorSafe`: an untinted quad, or a tint index past the
-        // tints, draws white.
         let color = if q.tint_index >= 0 {
-            layer
-                .tints
-                .get(q.tint_index as usize)
-                .copied()
-                .unwrap_or(-1)
+            layer.tints.get(q.tint_index as usize).copied().unwrap_or(-1)
         } else {
             -1
         };
         let pos = q.positions.map(|p| m.transform_point3(Vec3::from(p)));
-        let uv =
-            q.uv.map(|[u, v]| [r.u0 + (r.u1 - r.u0) * u, r.v0 + (r.v1 - r.v0) * v]);
+        let uv = q.uv.map(|[u, v]| [r.u0 + (r.u1 - r.u0) * u, r.v0 + (r.v1 - r.v0) * v]);
         let translucent = match last {
             Some((sprite, translucent)) if sprite == q.material.sprite => translucent,
             _ => {
@@ -334,13 +312,6 @@ fn submit_quads(
                 translucent
             }
         };
-        // Every item render type culls back faces: `Sheets.solidBlockSheet`
-        // (`entitySolid`), `cutoutBlockSheet` (`entityCutout`) and
-        // `translucentItemSheet` (`entityTranslucentCull`). Drawing both sides
-        // z-fights the coplanar pairs a two-sided model already carries (a
-        // calibrated sculk sensor's tendrils and amethyst planes, #4856; big
-        // dripleaf, #4855; the inside of a held hay block, #4801) and stacks a
-        // jelly shell's partial alpha until it looks opaque (#4508).
         let translucent = translucent || q.material.force_translucent;
         sink.quad(ItemQuad {
             pos,
@@ -356,11 +327,6 @@ fn submit_quads(
         });
     }
 }
-
-// ---------------------------------------------------------------------------
-// Sprites for baking
-// ---------------------------------------------------------------------------
-
 /// The alpha masks of item and block sprites, read from the texture files
 /// (every unique animation frame) and the items atlas's palette sprites.
 struct FileSprites {
@@ -373,9 +339,7 @@ struct FileSprites {
 }
 impl SpriteLookup for FileSprites {
     fn mask(&self, sprite: &str) -> Option<SpriteMask> {
-        if let Ok(cache) = self.cache.lock()
-            && let Some(hit) = cache.get(sprite)
-        {
+        if let Ok(cache) = self.cache.lock() && let Some(hit) = cache.get(sprite) {
             return hit.clone();
         }
         let mask = self.load(sprite);
@@ -395,10 +359,11 @@ fn argb_pixels(rgba: &[u8]) -> Vec<u32> {
 impl FileSprites {
     fn translucent(&self, sprite: &str) -> bool {
         let known = |this: &Self| this.translucent.lock().ok()?.get(sprite).copied();
-        known(self).unwrap_or_else(|| {
-            self.mask(sprite);
-            known(self).unwrap_or(false)
-        })
+        known(self)
+            .unwrap_or_else(|| {
+                self.mask(sprite);
+                known(self).unwrap_or(false)
+            })
     }
     fn png(&self, sprite: &str, directory: &str) -> PathBuf {
         crate::atlas_sources::texture_path(&self.root, sprite, directory)
@@ -420,7 +385,7 @@ impl FileSprites {
                 (w, h, pixels)
             }
         };
-        let translucent = argb.iter().any(|p| matches!(p >> 24, 1..=254));
+        let translucent = argb.iter().any(|p| matches!(p >> 24, 1..= 254));
         if let Ok(mut cache) = self.translucent.lock() {
             cache.insert(sprite.to_owned(), translucent);
         }
@@ -472,11 +437,6 @@ impl FileSprites {
         })
     }
 }
-
-// ---------------------------------------------------------------------------
-// The renderer
-// ---------------------------------------------------------------------------
-
 /// The baked item models and everything resolution needs.
 pub struct ItemRenderer {
     pub models: ItemModels,
@@ -494,23 +454,24 @@ pub struct ItemRenderer {
     /// `minecraft:item` registry ids (`Item.getId`).
     item_ids: HashMap<String, i32>,
 }
-
 /// Every `items/**/*.json` client item definition, by identifier.
 fn load_definitions(root: &Path) -> BTreeMap<String, ClientItem> {
-    fn walk(dir: &Path, rel: &str, namespace: &str, out: &mut BTreeMap<String, ClientItem>) {
+    fn walk(
+        dir: &Path,
+        rel: &str,
+        namespace: &str,
+        out: &mut BTreeMap<String, ClientItem>,
+    ) {
         let Ok(entries) = fs::read_dir(dir) else {
             return;
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned())
+            else {
                 continue;
             };
-            let rel = if rel.is_empty() {
-                name
-            } else {
-                format!("{rel}/{name}")
-            };
+            let rel = if rel.is_empty() { name } else { format!("{rel}/{name}") };
             if path.is_dir() {
                 walk(&path, &rel, namespace, out);
             } else if let Some(id) = rel.strip_suffix(".json")
@@ -532,7 +493,6 @@ fn load_definitions(root: &Path) -> BTreeMap<String, ClientItem> {
     }
     out
 }
-
 impl ItemRenderer {
     /// Load item definitions, item prototypes (`items.json`), every model,
     /// the special renderers' entity models and the grass colormap.
@@ -548,7 +508,9 @@ impl ItemRenderer {
         root: &Path,
         library: std::result::Result<Arc<ModelLibrary>, String>,
     ) -> crate::Result<Self> {
-        let prototypes: BTreeMap<String, Components> = horizon_world::item_defaults::read(root)?
+        let prototypes: BTreeMap<String, Components> = horizon_world::item_defaults::read(
+                root,
+            )?
             .into_iter()
             .map(|(item, components)| Ok((item, serde_json::from_value(components)?)))
             .collect::<serde_json::Result<_>>()?;
@@ -562,8 +524,12 @@ impl ItemRenderer {
                 .unwrap_or_default(),
         );
         let parts = special::load_parts(root);
-        let grass = crate::hud::decode(&root.join("assets/minecraft/textures/colormap/grass.png"))
-            .map(|(_, _, rgba)| argb_pixels(&rgba).into_iter().map(|p| p as i32).collect())
+        let grass = crate::hud::decode(
+                &root.join("assets/minecraft/textures/colormap/grass.png"),
+            )
+            .map(|(_, _, rgba)| {
+                argb_pixels(&rgba).into_iter().map(|p| p as i32).collect()
+            })
             .unwrap_or_default();
         let item_ids = horizon_protocol::registry::Builtin::find(root)
             .and_then(|p| horizon_protocol::registry::Builtin::load(&p).ok())
@@ -596,9 +562,7 @@ impl ItemRenderer {
     }
     /// `ModelBakery` item baking, cached per model.
     pub fn bake(&self, model: &str) -> Arc<BakedItemModel> {
-        if let Ok(cache) = self.baked.lock()
-            && let Some(hit) = cache.get(model)
-        {
+        if let Ok(cache) = self.baked.lock() && let Some(hit) = cache.get(model) {
             return hit.clone();
         }
         let baked = bake_item_model(&self.library, &self.sprites, model)
@@ -622,9 +586,7 @@ impl ItemRenderer {
     }
     /// `CuboidItemModelWrapper.computeExtents`: the distinct quad corners.
     fn quad_extents(&self, model: &str, baked: &BakedItemModel) -> Arc<Vec<Vec3>> {
-        if let Ok(cache) = self.extents.lock()
-            && let Some(hit) = cache.get(model)
-        {
+        if let Ok(cache) = self.extents.lock() && let Some(hit) = cache.get(model) {
             return hit.clone();
         }
         let mut out: Vec<Vec3> = Vec::new();
@@ -644,9 +606,7 @@ impl ItemRenderer {
     }
     fn special_extents(&self, model: &SpecialModel) -> Arc<Vec<Vec3>> {
         let key = model.to_json().to_string();
-        if let Ok(cache) = self.extents.lock()
-            && let Some(hit) = cache.get(&key)
-        {
+        if let Ok(cache) = self.extents.lock() && let Some(hit) = cache.get(&key) {
             return hit.clone();
         }
         let out = Arc::new(special::extents(self, model));
@@ -665,6 +625,105 @@ impl ItemRenderer {
         seed: i32,
         env: &dyn ItemEnv,
     ) -> ItemRenderState {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn official_eatinganimation_frame(
+                renderer: &crate::item_render::ItemRenderer,
+                stack: &horizon_assets::item_model::StackView,
+                display: horizon_assets::item_model::DisplayContext,
+                owner: Option<&horizon_assets::item_model::OwnerState>,
+                level: Option<&horizon_assets::item_model::LevelState>,
+                seed: i32,
+                env: &dyn horizon_assets::item_model::ItemEnv,
+            ) -> std::ops::ControlFlow<ItemRenderState> {
+                if !::horizon_client_render::mod_list::native_gate("eatinganimation") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                use crate::item_render::official_eatinganimation as ea;
+                use horizon_assets::item_bake::SpriteLookup;
+                use horizon_assets::item_model::{Context, FoilType, LayerContent};
+                use std::ops::ControlFlow::{Break, Continue};
+                let Some(in_use) = owner.filter(|o| o.using_this_item) else {
+                    return Continue(());
+                };
+                let components = renderer.models.components(stack);
+                if !ea::animates(
+                    &stack.item,
+                    components.contains_key("minecraft:food"),
+                ) {
+                    return Continue(());
+                }
+                let Some(index) = ea::stage(
+                    in_use.use_duration - in_use.use_item_remaining_ticks,
+                ) else {
+                    return Continue(());
+                };
+                let resolved = renderer
+                    .models
+                    .resolve(
+                        stack,
+                        &Context {
+                            display,
+                            owner,
+                            level,
+                            seed,
+                        },
+                        env,
+                    );
+                let Some(first) = resolved.layers.first() else {
+                    return Continue(());
+                };
+                let LayerContent::Model { model: base } = &first.content else {
+                    return Continue(());
+                };
+                let frame = ea::frame_model(&stack.item, base, index);
+                if !renderer
+                    .library
+                    .resolve(&frame)
+                    .is_ok_and(|m| m.uses_item_generator())
+                {
+                    return Continue(());
+                }
+                let mut layers = Vec::with_capacity(resolved.layers.len());
+                for (i, layer) in resolved.layers.iter().enumerate() {
+                    let model = if i == 0 {
+                        frame.as_str()
+                    } else if let LayerContent::Model { model } = &layer.content {
+                        model.as_str()
+                    } else {
+                        return Continue(());
+                    };
+                    let baked = renderer.bake(model);
+                    if i == 0
+                        && (baked.quads.is_empty()
+                            || renderer.sprites.mask(&baked.particle.sprite).is_none())
+                    {
+                        return Continue(());
+                    }
+                    layers
+                        .push(LayerRender {
+                            geometry: LayerGeometry::Quads(baked.clone()),
+                            tints: layer.tints.clone(),
+                            foil: layer.foil,
+                            matrix: glam_matrix(
+                                &baked.layer_matrix(display, &layer.transform),
+                            ),
+                            particle: sprite_name(&baked.particle.sprite).to_owned(),
+                            uses_block_light: baked.uses_block_light,
+                            extents: renderer.quad_extents(model, &baked),
+                        });
+                }
+                let animated = resolved.layers.iter().any(|l| l.foil != FoilType::None);
+                Break(ItemRenderState {
+                    display,
+                    layers,
+                    oversized_in_gui: resolved.oversized_in_gui,
+                    animated,
+                })
+            }
+            official_eatinganimation_frame(self, stack, display, owner, level, seed, env)
+        } {
+            return __horizon_mixins_return;
+        }
         let ctx = Context {
             display,
             owner,
@@ -688,14 +747,17 @@ impl ItemRenderer {
                         let extents = self.quad_extents(MISSING_MODEL, &baked);
                         (LayerGeometry::Quads(baked.clone()), baked, extents)
                     }
-                    LayerContent::Special {
-                        base,
-                        model,
-                        argument,
-                    } => {
+                    LayerContent::Special { base, model, argument } => {
                         let baked = self.bake(&base);
                         let extents = self.special_extents(&model);
-                        (LayerGeometry::Special { model, argument }, baked, extents)
+                        (
+                            LayerGeometry::Special {
+                                model,
+                                argument,
+                            },
+                            baked,
+                            extents,
+                        )
                     }
                 };
                 if layer.foil != FoilType::None {
@@ -754,11 +816,6 @@ impl ItemRenderer {
 pub fn glam_matrix(m: &horizon_assets::math::Mat4) -> Mat4 {
     Mat4::from_cols_array_2d(&m.rows()).transpose()
 }
-
-// ---------------------------------------------------------------------------
-// Stacks
-// ---------------------------------------------------------------------------
-
 /// An NBT value as the JSON its component codec reads.
 pub fn tag_json(tag: &Tag) -> Value {
     match tag {
@@ -767,19 +824,24 @@ pub fn tag_json(tag: &Tag) -> Value {
         Tag::Short(v) => Value::from(*v),
         Tag::Int(v) => Value::from(*v),
         Tag::Long(v) => Value::from(*v),
-        Tag::Float(bits) => serde_json::Number::from_f64(f64::from(f32::from_bits(*bits)))
-            .map_or(Value::Null, Value::Number),
-        Tag::Double(bits) => {
-            serde_json::Number::from_f64(f64::from_bits(*bits)).map_or(Value::Null, Value::Number)
+        Tag::Float(bits) => {
+            serde_json::Number::from_f64(f64::from(f32::from_bits(*bits)))
+                .map_or(Value::Null, Value::Number)
         }
-        Tag::ByteArray(a) => Value::Array(a.iter().map(|b| Value::from(*b as i8)).collect()),
+        Tag::Double(bits) => {
+            serde_json::Number::from_f64(f64::from_bits(*bits))
+                .map_or(Value::Null, Value::Number)
+        }
+        Tag::ByteArray(a) => {
+            Value::Array(a.iter().map(|b| Value::from(*b as i8)).collect())
+        }
         Tag::String(s) => Value::String(s.to_string_lossy()),
         Tag::List(l) => Value::Array(l.iter().map(tag_json).collect()),
-        Tag::Compound(c) => Value::Object(
-            c.iter()
-                .map(|(k, v)| (k.to_string_lossy(), tag_json(v)))
-                .collect(),
-        ),
+        Tag::Compound(c) => {
+            Value::Object(
+                c.iter().map(|(k, v)| (k.to_string_lossy(), tag_json(v))).collect(),
+            )
+        }
         Tag::IntArray(a) => Value::Array(a.iter().map(|v| Value::from(*v)).collect()),
         Tag::LongArray(a) => Value::Array(a.iter().map(|v| Value::from(*v)).collect()),
     }
@@ -788,7 +850,10 @@ pub fn tag_json(tag: &Tag) -> Value {
 pub fn stack_view(stack: &crate::items::ItemStack) -> StackView {
     let mut view = StackView::new(&stack.item, stack.count as i32);
     view.bundle_selected = stack.data().map_or(-1, |d| d.bundle_selected.0);
-    if let Some(Tag::Compound(c)) = crate::item_data::components_tag(stack.damage, stack.data()) {
+    if let Some(Tag::Compound(c)) = crate::item_data::components_tag(
+        stack.damage,
+        stack.data(),
+    ) {
         for (k, v) in &c {
             let key = k.to_string_lossy();
             match key.strip_prefix('!') {
@@ -799,11 +864,6 @@ pub fn stack_view(stack: &crate::items::ItemStack) -> StackView {
     }
     view
 }
-
-// ---------------------------------------------------------------------------
-// World drawing
-// ---------------------------------------------------------------------------
-
 /// Entity vertices for submitted quads: the `item`/`entity` shader's
 /// `minecraft_mix_light` with the level's diffuse lights on the vertex
 /// colour, the packed lightmap coordinates (raised by light emission) and
@@ -823,25 +883,19 @@ impl ItemSink for WorldSink<'_> {
         let [a, r, g, b] = q.color.to_be_bytes();
         let c = |v: u8| (f32::from(v) * brightness) as u32;
         let color = u32::from(a) << 24 | c(b) << 16 | c(g) << 8 | c(r);
-        // `LightCoordsUtil.lightCoordsWithEmission`: block light at least the emission.
         let emission = u32::from(q.light_emission) * 16;
         let light = if (self.light >> 8 & 0xFF) < emission {
             (self.light & 0xFF) | emission << 8
         } else {
             self.light
         };
-        let glint = if q.foil == Foil::None {
-            None
-        } else {
-            self.glint
-        };
+        let glint = if q.foil == Foil::None { None } else { self.glint };
         let overlay = match (glint.is_some(), q.translucent) {
             (false, true) => crate::gfx::TRANSLUCENT_ITEM_OVERLAY,
             (false, false) => 0,
             (true, true) => crate::gfx::TRANSLUCENT_GLINT_ITEM_OVERLAY,
             (true, false) => 7,
         };
-        // Only plain and foil quads: the translucent sheet's overlays are their own material.
         let oit = if q.oit && matches!(overlay, 0 | 7) {
             crate::gfx::OIT_ENTITY
         } else {
@@ -849,19 +903,19 @@ impl ItemSink for WorldSink<'_> {
         };
         for (i, (p, uv)) in q.pos.iter().zip(q.uv).enumerate() {
             let glint_uv = glint.map_or([0.0, 0.0], |glint| glint.uv(q.foil_uv[i]));
-            self.out.push(Vertex {
-                normal: if q.cull_back { CULL_BACK } else { [0; 4] },
-                pos: p.to_array(),
-                uv,
-                layer: overlay | oit,
-                color,
-                light,
-                glint_uv,
-            });
+            self.out
+                .push(Vertex {
+                    normal: if q.cull_back { CULL_BACK } else { [0; 4] },
+                    pos: p.to_array(),
+                    uv,
+                    layer: overlay | oit,
+                    color,
+                    light,
+                    glint_uv,
+                });
         }
     }
 }
-
 /// `ItemEntity.getSpin`.
 pub fn item_spin(age_in_ticks: f32, bob_offset: f32) -> f32 {
     age_in_ticks / 20.0 + bob_offset
@@ -878,7 +932,12 @@ pub fn rendered_amount(count: u32) -> u32 {
 }
 /// `ItemEntityRenderer.submitMultipleFromCount`: the poses of each copy of
 /// a stack (`seed` is `ItemClusterRenderState.getSeedForItemStack`).
-pub fn cluster_poses(state: &ItemRenderState, pose: Mat4, amount: u32, seed: i64) -> Vec<Mat4> {
+pub fn cluster_poses(
+    state: &ItemRenderState,
+    pose: Mat4,
+    amount: u32,
+    seed: i64,
+) -> Vec<Mat4> {
     use horizon_core::random::{LegacyRandom, RandomSource};
     let mut out = Vec::new();
     if amount == 0 {
@@ -897,7 +956,9 @@ pub fn cluster_poses(state: &ItemRenderState, pose: Mat4, amount: u32, seed: i64
     } else {
         let offset = depth * 1.5;
         let mut p = pose
-            * Mat4::from_translation(Vec3::new(0.0, 0.0, -(offset * (amount - 1) as f32 / 2.0)));
+            * Mat4::from_translation(
+                Vec3::new(0.0, 0.0, -(offset * (amount - 1) as f32 / 2.0)),
+            );
         out.push(p);
         p *= Mat4::from_translation(Vec3::new(0.0, 0.0, offset));
         for _ in 1..amount {
@@ -908,11 +969,9 @@ pub fn cluster_poses(state: &ItemRenderState, pose: Mat4, amount: u32, seed: i64
     }
     out
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
     /// One frame's glint is read once and shared: every item drawn from the
     /// same `GlintFrame` scrolls by the same phase, and without the atlas
     /// sprite no item gets a glint (`TextureTransform.setupGlintTexturing`
@@ -926,17 +985,13 @@ mod tests {
             sprite: true,
         };
         let world = frame.glint(0.5).expect("the atlas has the glint sprite");
-        assert_eq!(
-            (world.speed, world.alpha, world.millis),
-            (0.5, 0.75, 123_456.0)
-        );
+        assert_eq!((world.speed, world.alpha, world.millis), (0.5, 0.75, 123_456.0));
         assert_eq!(world.scale, 0.5);
         let uvs: Vec<_> = (0..1000)
             .map(|_| frame.glint(0.5).unwrap().uv([0.25, 0.75]))
             .collect();
-        assert!(uvs.iter().all(|uv| *uv == uvs[0]));
+        assert!(uvs.iter().all(| uv | * uv == uvs[0]));
         assert_eq!(frame.scroll_ticks(), Glint::scroll_ticks(123_456.0, 0.5));
-        // 123456 ms * 0.5 * 8 = 493824 ticks, modulo 330000.
         assert_eq!(frame.scroll_ticks(), 163_824.0);
         let missing = GlintFrame {
             sprite: false,
@@ -945,17 +1000,17 @@ mod tests {
         assert!(missing.glint(0.5).is_none());
         assert_eq!(missing.scroll_ticks(), frame.scroll_ticks());
     }
-
     /// A bad item model surfaces only once items.json has loaded, so a broken
     /// items.json still reports itself first.
     #[test]
     fn item_model_errors_wait_for_the_item_definitions() -> crate::Result<()> {
-        let root =
-            std::env::temp_dir().join(format!("horizon-item-model-errors-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-item-model-errors-{}", std::process::id()));
         let model = root.join("assets/horizon/models/INVALID.json");
         fs::create_dir_all(model.parent().unwrap())?;
         fs::write(model, "{}")?;
-        let library = crate::model_library::ParsedModels::load(&root).into_item_library();
+        let library = crate::model_library::ParsedModels::load(&root)
+            .into_item_library();
         assert!(library.is_err());
         fs::write(root.join("items.json"), "{")?;
         let load = || {
@@ -968,19 +1023,16 @@ mod tests {
         fs::write(root.join("items.json"), "{}")?;
         let bad_model = load();
         let _ = fs::remove_dir_all(&root);
-        assert!(!broken_items.starts_with("item models:"));
+        assert!(! broken_items.starts_with("item models:"));
         assert!(bad_model.starts_with("item models:"));
         Ok(())
     }
-
     /// Definitions live at any depth (`items/<dir>/<name>.json`), as
     /// ModelEngine's `modelengine:postman/head` does.
     #[test]
     fn item_definitions_load_from_nested_folders() -> crate::Result<()> {
-        let root = std::env::temp_dir().join(format!(
-            "horizon-item-definitions-nested-{}",
-            std::process::id()
-        ));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-item-definitions-nested-{}", std::process::id()));
         let definitions = root.join("assets/horizon/items");
         fs::create_dir_all(definitions.join("postman"))?;
         let empty = r#"{"model":{"type":"minecraft:empty"}}"#;
@@ -992,7 +1044,6 @@ mod tests {
         assert!(loaded.contains_key("horizon:postman/head"));
         Ok(())
     }
-
     #[test]
     fn rendered_amounts_follow_the_count_bands() {
         let bands: Vec<u32> = [0, 1, 2, 16, 17, 32, 33, 48, 49, 64]
@@ -1009,38 +1060,123 @@ mod tests {
             ("c", Tag::Float(1.5f32.to_bits())),
         ]);
         assert_eq!(
-            tag_json(&tag),
-            serde_json::json!({"a": 3, "b": ["x"], "c": 1.5})
+            tag_json(& tag), serde_json::json!({ "a" : 3, "b" : ["x"], "c" : 1.5 })
         );
     }
     #[test]
     fn palette_trns_partial_alpha_counts_as_translucent() {
-        // Slime/honey (and ice) are indexed PNGs with a tRNS chunk. Decode must
-        // keep that fractional alpha so FileSprites marks them translucent (#4508).
         let png: &[u8] = &[
-            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
-            0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x03, 0x00, 0x00,
-            0x00, 0x45, 0x68, 0xfd, 0x16, 0x00, 0x00, 0x00, 0x06, 0x50, 0x4c, 0x54, 0x45, 0x00,
-            0xff, 0x00, 0x00, 0x80, 0x00, 0x54, 0x80, 0xe6, 0x08, 0x00, 0x00, 0x00, 0x01, 0x74,
-            0x52, 0x4e, 0x53, 0xb4, 0x8c, 0xea, 0xaf, 0xf3, 0x00, 0x00, 0x00, 0x0e, 0x49, 0x44,
-            0x41, 0x54, 0x78, 0x9c, 0x63, 0x60, 0x60, 0x64, 0x60, 0x60, 0x04, 0x00, 0x00, 0x0b,
-            0x00, 0x03, 0x52, 0x29, 0x78, 0x8f, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44,
-            0xae, 0x42, 0x60, 0x82,
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,
+            0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x03,
+            0x00, 0x00, 0x00, 0x45, 0x68, 0xfd, 0x16, 0x00, 0x00, 0x00, 0x06, 0x50, 0x4c,
+            0x54, 0x45, 0x00, 0xff, 0x00, 0x00, 0x80, 0x00, 0x54, 0x80, 0xe6, 0x08, 0x00,
+            0x00, 0x00, 0x01, 0x74, 0x52, 0x4e, 0x53, 0xb4, 0x8c, 0xea, 0xaf, 0xf3, 0x00,
+            0x00, 0x00, 0x0e, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x60, 0x60, 0x64,
+            0x60, 0x60, 0x04, 0x00, 0x00, 0x0b, 0x00, 0x03, 0x52, 0x29, 0x78, 0x8f, 0x00,
+            0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
         ];
         let dir = std::env::temp_dir().join("horizon-trns-alpha");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("indexed.png");
         std::fs::write(&path, png).unwrap();
         let (_w, _h, rgba) = crate::hud::decode(&path).unwrap();
-        let partial = rgba.chunks(4).filter(|p| matches!(p[3], 1..=254)).count();
+        let partial = rgba.chunks(4).filter(|p| matches!(p[3], 1..= 254)).count();
         assert!(partial > 0, "tRNS alpha was stripped: {rgba:?}");
     }
-
     #[test]
     fn normals_follow_the_inverse_transpose() {
         let m = Mat4::from_scale(Vec3::new(2.0, 1.0, 1.0));
         assert_eq!(transform_normal(m, Vec3::X), Vec3::X);
         let r = Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
         assert!((transform_normal(r, Vec3::Z) - Vec3::X).length() < 1e-6);
+    }
+}
+pub(crate) mod official_eatinganimation {
+    #[allow(dead_code)]
+    pub const ID: &str = "eatinganimation";
+    #[allow(dead_code)]
+    pub const VERSION: &str = "0.1.1";
+    const TICKS_PER_STAGE: f32 = 30.0;
+    const STAGES: [f32; 3] = [0.35, 0.70, 0.90];
+    pub fn animates(item: &str, has_food: bool) -> bool {
+        has_food || matches!(item, "minecraft:potion" | "minecraft:milk_bucket")
+    }
+    pub fn stage(elapsed_ticks: i32) -> Option<usize> {
+        let progress = elapsed_ticks.max(0) as f32 / TICKS_PER_STAGE;
+        STAGES.iter().rposition(|&stage| progress >= stage)
+    }
+    pub fn frame_model(item: &str, base: &str, index: usize) -> String {
+        match item {
+            "minecraft:potion" => {
+                format!("minecraft:item/potion_overlay_drinking_{index}")
+            }
+            "minecraft:enchanted_golden_apple" => {
+                format!("minecraft:item/golden_apple_eating_{index}")
+            }
+            "minecraft:milk_bucket" | "minecraft:honey_bottle" => {
+                format!("{base}_drinking_{index}")
+            }
+            _ => format!("{base}_eating_{index}"),
+        }
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn potions_milk_and_food_animate() {
+            assert!(animates("minecraft:potion", false));
+            assert!(animates("minecraft:milk_bucket", false));
+            assert!(animates("minecraft:apple", true));
+            assert!(! animates("minecraft:stone", false));
+        }
+        #[test]
+        fn stages_start_at_the_original_thresholds() {
+            assert_eq!(stage(- 4), None);
+            assert_eq!(stage(10), None);
+            assert_eq!(stage(11), Some(0));
+            assert_eq!(stage(20), Some(0));
+            assert_eq!(stage(21), Some(1));
+            assert_eq!(stage(26), Some(1));
+            assert_eq!(stage(27), Some(2));
+            assert_eq!(stage(40), Some(2));
+        }
+        #[test]
+        fn a_meal_shows_the_three_frames_in_order() {
+            let stages: Vec<Option<usize>> = (0..=32).map(stage).collect();
+            assert!(stages.windows(2).all(| w | w[0] <= w[1]));
+            assert_eq!(stages.last(), Some(& Some(2)));
+        }
+        #[test]
+        fn frame_names_follow_the_original_override_files() {
+            assert_eq!(
+                frame_model("minecraft:apple", "minecraft:item/apple", 1),
+                "minecraft:item/apple_eating_1"
+            );
+            assert_eq!(
+                frame_model("minecraft:golden_apple", "minecraft:item/golden_apple", 0),
+                "minecraft:item/golden_apple_eating_0"
+            );
+            assert_eq!(
+                frame_model("minecraft:enchanted_golden_apple",
+                "minecraft:item/enchanted_golden_apple", 2),
+                "minecraft:item/golden_apple_eating_2"
+            );
+            assert_eq!(
+                frame_model("minecraft:milk_bucket", "minecraft:item/milk_bucket", 1),
+                "minecraft:item/milk_bucket_drinking_1"
+            );
+            assert_eq!(
+                frame_model("minecraft:honey_bottle", "minecraft:item/honey_bottle", 0),
+                "minecraft:item/honey_bottle_drinking_0"
+            );
+            assert_eq!(
+                frame_model("minecraft:potion", "minecraft:item/potion", 2),
+                "minecraft:item/potion_overlay_drinking_2"
+            );
+            assert_eq!(
+                frame_model("foodplusid:turnip", "foodplusid:item/turnip", 2),
+                "foodplusid:item/turnip_eating_2"
+            );
+        }
     }
 }
