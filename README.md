@@ -1,5 +1,9 @@
 # Horizon for iPhone and iPad (unofficial)
 
+This port is entirely AI generated. Expect issues. 
+It is also meant as a personal app so if there are 
+critical issues, that is not my fault.
+
 An unofficial iPhone and iPad port of **[Horizon](https://github.com/horizon-rust/horizon)**,
 Minecraft: Java Edition 26.3 rewritten in Rust by **Ludovic Marie and the Horizon contributors**
 (MIT License). iOS port, in-app launcher, touch controls and touch support for mods by **LeSinclair**.
