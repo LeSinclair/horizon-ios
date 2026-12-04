@@ -65,6 +65,23 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<!-- Share World's .zips open with Horizon (AirDrop, Files' share button): copied into saves,
+	     the world list unpacks them (horizon-ios files.rs, title/world_management.rs). -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Minecraft World</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.zip-archive</string>
+			</array>
+		</dict>
+	</array>
 	<!-- Controllers: the game is played with one (GameController framework). -->
 	<key>GCSupportsControllerUserInteraction</key>
 	<true/>

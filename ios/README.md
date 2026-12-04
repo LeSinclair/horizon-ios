@@ -135,7 +135,20 @@ calls `crates/horizon-ios/src/imp/perf.rs`):
   opacity), **Haptics** (`touchHaptics`, default on: light for button presses/swings/places,
   selection tick for hotbar picks, medium for broken blocks, heavy for damage;
   `horizon_ios::haptic`), **Gyro Aim** (`touchGyro`, 0 = off, 50 % = 1:1; Core Motion device
-  motion, yaw about gravity + pitch, phone-as-a-window; `game/feel.rs`, `Motion::look`).
+  motion, yaw about gravity + pitch, phone-as-a-window; `game/feel.rs`, `Motion::look`),
+  **Gyro Only While Aiming** (`touchGyroAim`: only while using a bow, crossbow, trident or
+  spyglass). Rounded buttons use Horizon's palette (`horizon_theme::DARK`: violet accent when
+  held); the margin preview too. Sliding a finger along the hotbar selects the slot under it
+  (quick swipe; a slide never drops).
+- **Share World** (Edit World, replaces Open World Folder on iOS): Make Backup's .zip, then the
+  share sheet (`horizon_ios::share_file`, UIActivityViewController). **Import**: a world .zip
+  opened with Horizon (Info.plist `CFBundleDocumentTypes` public.zip-archive; a runtime
+  `HorizonAppDelegate` with `application:openURL:options:`, as winit sets no delegate) is copied
+  into saves; the world list unpacks every .zip in saves and `Inbox` (`import_zips`: the
+  level.dat nearest the top marks the world; non-worlds → `.zip.failed`). Files: drop a .zip
+  into Horizon › saves works too.
+- Live Activity: not built (needs a SwiftUI widget extension + a Swift ActivityKit bridge in the
+  Rust binary, an extra App ID per sideload, and nothing to test it on without a Mac).
 - Two presets, separate (`gamepad::PadPreset`, `gamepad::TouchPreset`), not stored: matching
   values name the preset, anything else is Custom.
   - **Speed Preset** (Settings > Controller and > Touch): Default, Precise, Fast, Relaxed set the

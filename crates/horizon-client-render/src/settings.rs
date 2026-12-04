@@ -842,6 +842,7 @@ pub enum Opt {
     TouchStyle,
     TouchHaptics,
     TouchGyro,
+    TouchGyroAim,
     /// `options.modelPart.*`: one skin layer (index into `options_file::MODEL_PARTS`).
     ModelPart(usize),
     MainHand,

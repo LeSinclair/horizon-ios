@@ -113,6 +113,11 @@ pub(super) fn open_folder(path: &Path) -> crate::Result<()> {
 }
 
 pub fn backup(saves: &Path, folder: &str) -> crate::Result<u64> {
+    backup_file(saves, folder).map(|(_, bytes)| bytes)
+}
+
+/// [`backup`], with the .zip it made.
+pub fn backup_file(saves: &Path, folder: &str) -> crate::Result<(PathBuf, u64)> {
     let world = world_path(saves, folder)?;
     let backups = backups_path(saves);
     fs::create_dir_all(&backups)?;
@@ -144,10 +149,113 @@ pub fn backup(saves: &Path, folder: &str) -> crate::Result<u64> {
         write_tree(&mut zip, &world, &world, folder)?;
         Ok(zip.finish()?.metadata()?.len())
     })();
-    if result.is_err() {
-        let _ = fs::remove_file(path);
+    match result {
+        Ok(bytes) => Ok((path, bytes)),
+        Err(e) => {
+            let _ = fs::remove_file(path);
+            Err(e)
+        }
     }
-    result
+}
+
+/// Unpacks the world .zips in `saves` (and the app's `Inbox` beside it, where iOS leaves
+/// AirDropped files): each becomes a world folder and its .zip goes. One that holds no world
+/// is renamed `.zip.failed` so it isn't tried again. The folders made.
+pub fn import_zips(saves: &Path) -> Vec<String> {
+    let inbox = saves.parent().map(|p| p.join("Inbox"));
+    let mut made = Vec::new();
+    for dir in std::iter::once(saves.to_path_buf()).chain(inbox) {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let zip = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+            if !zip || !path.is_file() {
+                continue;
+            }
+            match import_zip(saves, &path) {
+                Ok(folder) => {
+                    let _ = fs::remove_file(&path);
+                    log::info!("imported world {folder} from {}", path.display());
+                    made.push(folder);
+                }
+                Err(e) => {
+                    log::warn!("importing {} failed: {e}", path.display());
+                    let _ = fs::rename(&path, path.with_extension("zip.failed"));
+                }
+            }
+        }
+    }
+    made
+}
+
+/// One world .zip (Make Backup's layout, `<folder>/level.dat`, or level.dat at the top) into a
+/// new folder in `saves`, named after its own folder (or the .zip) and not taken yet.
+pub fn import_zip(saves: &Path, zip: &Path) -> crate::Result<String> {
+    let mut archive = zip::ZipArchive::new(fs::File::open(zip)?)?;
+    let names: Vec<PathBuf> = (0..archive.len())
+        .filter_map(|i| archive.by_index(i).ok()?.enclosed_name())
+        .collect();
+    // The level.dat nearest the top says where the world starts.
+    let level = names
+        .iter()
+        .filter(|n| n.file_name().is_some_and(|f| f == "level.dat"))
+        .min_by_key(|n| n.components().count())
+        .ok_or("No world in this .zip (no level.dat)")?;
+    let root = level.parent().unwrap_or(Path::new("")).to_path_buf();
+    let base = root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .or_else(|| zip.file_stem().and_then(|n| n.to_str()))
+        .unwrap_or("World")
+        .trim()
+        .to_owned();
+    let base: String = base
+        .chars()
+        .map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c })
+        .collect();
+    let base = if base.is_empty() || base.starts_with('.') { format!("World{base}") } else { base };
+    fs::create_dir_all(saves)?;
+    let mut index = 0;
+    let (folder, target) = loop {
+        let folder = if index == 0 { base.clone() } else { format!("{base} ({index})") };
+        let target = saves.join(&folder);
+        match fs::create_dir(&target) {
+            Ok(()) => break (folder, target),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => index += 1,
+            Err(e) => return Err(e.into()),
+        }
+    };
+    let result = (|| -> crate::Result<()> {
+        for i in 0..archive.len() {
+            let mut file = archive.by_index(i)?;
+            let Some(name) = file.enclosed_name() else {
+                continue;
+            };
+            let Ok(relative) = name.strip_prefix(&root) else {
+                continue;
+            };
+            if relative.as_os_str().is_empty() || relative.file_name().is_some_and(|f| f == "session.lock") {
+                continue;
+            }
+            let out = target.join(relative);
+            if file.is_dir() {
+                fs::create_dir_all(&out)?;
+            } else {
+                if let Some(parent) = out.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                io::copy(&mut file, &mut fs::File::create(&out)?)?;
+            }
+        }
+        Ok(())
+    })();
+    if let Err(e) = result {
+        let _ = fs::remove_dir_all(&target);
+        return Err(e);
+    }
+    Ok(folder)
 }
 
 fn write_tree(

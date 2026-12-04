@@ -813,12 +813,15 @@ fn draw_button(
             label(batch, atlas, control.label(), centre, ink);
         }
         ButtonStyle::Rounded => {
+            // Horizon's own colours (horizon_theme::DARK, as the game's menus): violet when held.
+            use horizon_theme::DARK as P;
             let r = (w.min(h) * 0.3).min(7.0);
             let (edge, fill) = if lit {
-                (rgba(0xD9, 0x77, 0x57, alpha(220)), rgba(0xD9, 0x77, 0x57, alpha(110)))
+                (horizon(P.accent, alpha(230)), horizon(P.accent, alpha(120)))
             } else {
-                (white(110), rgba(0x26, 0x26, 0x24, alpha(120)))
+                (horizon(P.ink_soft, alpha(90)), horizon(P.page, alpha(150)))
             };
+            let ink = horizon(P.ink, alpha(235).max(195));
             rounded(batch, atlas, (x, y, w, h), r, edge);
             rounded(batch, atlas, (x + 1.0, y + 1.0, w - 2.0, h - 2.0), (r - 1.0).max(0.0), fill);
             if !icon(batch, atlas, control, centre, w.min(h), ink) {
@@ -1029,4 +1032,9 @@ enum ChatButton {
     Send,
     Older,
     Newer,
+}
+
+/// A `horizon_theme` colour (`0xRRGGBB`) in the HUD's encoding.
+pub(super) fn horizon(c: u32, a: u8) -> u32 {
+    rgba((c >> 16) as u8, (c >> 8) as u8, c as u8, a)
 }

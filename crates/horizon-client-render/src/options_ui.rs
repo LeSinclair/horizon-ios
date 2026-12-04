@@ -299,6 +299,7 @@ impl Opt {
             Opt::TouchStyle => "horizon.options.touch_style",
             Opt::TouchHaptics => "horizon.options.touch_haptics",
             Opt::TouchGyro => "horizon.options.touch_gyro",
+            Opt::TouchGyroAim => "horizon.options.touch_gyro_aim",
             Opt::ModelPart(i) => [
                 "options.modelPart.cape",
                 "options.modelPart.jacket",
@@ -852,6 +853,7 @@ impl Opt {
             Opt::TouchSwapJumpSneak => on_off(s.controller.touch_swap_jump_sneak),
             Opt::TouchInvertY => on_off(s.controller.touch_invert_y),
             Opt::TouchHaptics => on_off(s.controller.touch_haptics),
+            Opt::TouchGyroAim => on_off(s.controller.touch_gyro_aim),
             Opt::TouchStyle => tr(match s.controller.touch_style {
                 ButtonStyle::Classic => "horizon.options.touch_style.classic",
                 ButtonStyle::Rounded => "horizon.options.touch_style.rounded",
@@ -1167,6 +1169,7 @@ impl Opt {
             }
             Opt::TouchInvertY => s.controller.touch_invert_y = !s.controller.touch_invert_y,
             Opt::TouchHaptics => s.controller.touch_haptics = !s.controller.touch_haptics,
+            Opt::TouchGyroAim => s.controller.touch_gyro_aim = !s.controller.touch_gyro_aim,
             Opt::TouchStyle => {
                 let all = ButtonStyle::ALL;
                 let i = all
@@ -2773,6 +2776,7 @@ impl OptionsUi {
                 Opt::TouchStyle,
                 Opt::TouchHaptics,
                 Opt::TouchGyro,
+                Opt::TouchGyroAim,
                 Opt::PadToggleSneak,
                 Opt::AutoJump,
             ]))
@@ -7089,6 +7093,7 @@ mod tests {
             Opt::TouchStyle,
             Opt::TouchHaptics,
             Opt::TouchGyro,
+            Opt::TouchGyroAim,
             Opt::AutoJump,
         ] {
             assert!(opts.contains(&opt), "{opt:?} missing");

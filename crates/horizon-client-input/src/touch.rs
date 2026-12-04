@@ -71,7 +71,11 @@ pub enum ButtonStyle {
 }
 
 impl ButtonStyle {
-    pub const ALL: [ButtonStyle; 3] = [ButtonStyle::Classic, ButtonStyle::Rounded, ButtonStyle::Blocky];
+    pub const ALL: [ButtonStyle; 3] = [
+        ButtonStyle::Classic,
+        ButtonStyle::Rounded,
+        ButtonStyle::Blocky,
+    ];
     pub fn name(self) -> &'static str {
         match self {
             ButtonStyle::Classic => "classic",
@@ -136,8 +140,11 @@ pub enum CrosshairMode {
     Scheme,
 }
 impl CrosshairMode {
-    pub const ALL: [CrosshairMode; 3] =
-        [CrosshairMode::Servers, CrosshairMode::Always, CrosshairMode::Scheme];
+    pub const ALL: [CrosshairMode; 3] = [
+        CrosshairMode::Servers,
+        CrosshairMode::Always,
+        CrosshairMode::Scheme,
+    ];
     pub fn name(self) -> &'static str {
         match self {
             CrosshairMode::Servers => "servers",
@@ -681,7 +688,13 @@ impl Layout {
 
     fn moved_in(&self, situation: Situation, piece: Piece, half: (f32, f32)) -> Option<(f32, f32)> {
         let (fx, fy) = self.config.layouts.at(situation, piece)?;
-        let clamp = |v: f32, h: f32, max: f32| if max > 2.0 * h { v.clamp(h, max - h) } else { max / 2.0 };
+        let clamp = |v: f32, h: f32, max: f32| {
+            if max > 2.0 * h {
+                v.clamp(h, max - h)
+            } else {
+                max / 2.0
+            }
+        };
         Some((
             clamp(fx * self.width, half.0, self.width),
             clamp(fy * self.height, half.1, self.height),
@@ -893,7 +906,9 @@ impl Layout {
             let c = area.center();
             area.w *= k;
             area.h *= k;
-            let c = self.moved_to(piece, (area.w / 2.0, area.h / 2.0)).unwrap_or(c);
+            let c = self
+                .moved_to(piece, (area.w / 2.0, area.h / 2.0))
+                .unwrap_or(c);
             area.x = c.0 - area.w / 2.0;
             area.y = c.1 - area.h / 2.0;
         }
@@ -944,8 +959,15 @@ impl Layout {
                 h: TOP_H,
             });
         let k = self.size_of(Piece::Mods);
-        let (w, h) = (TOP_W * self.scale().min(1.2) * k, TOP_H * self.scale().min(1.2) * k);
-        let view_moved = self.config.layouts.at(self.situation(), Piece::View).is_some()
+        let (w, h) = (
+            TOP_W * self.scale().min(1.2) * k,
+            TOP_H * self.scale().min(1.2) * k,
+        );
+        let view_moved = self
+            .config
+            .layouts
+            .at(self.situation(), Piece::View)
+            .is_some()
             || (self.size_of(Piece::View) - 1.0).abs() > 0.001;
         let (x, y) = match self.moved_to(Piece::Mods, (w / 2.0, h / 2.0)) {
             Some(c) => (c.0 - w / 2.0, c.1 - h / 2.0),
@@ -972,7 +994,10 @@ impl Layout {
     /// keys; for inventories, their close button and the pinned keys.
     pub fn pieces(&self) -> Vec<(Piece, Area)> {
         if self.situation() == Situation::Inventory {
-            return vec![(Piece::Close, self.close_button()), (Piece::Pins, self.pins_first(true))];
+            return vec![
+                (Piece::Close, self.close_button()),
+                (Piece::Pins, self.pins_first(true)),
+            ];
         }
         let shown = Layout {
             config: Config {
@@ -1080,7 +1105,10 @@ impl LayoutEditor {
     fn pieces(&self, layout: &Layout) -> Vec<(Piece, Area)> {
         let shown = self.layout(layout);
         if self.situation == Situation::Inventory {
-            return vec![(Piece::Close, shown.close_button()), (Piece::Pins, shown.pins_first(true))];
+            return vec![
+                (Piece::Close, shown.close_button()),
+                (Piece::Pins, shown.pins_first(true)),
+            ];
         }
         shown.pieces()
     }
@@ -1099,7 +1127,10 @@ impl LayoutEditor {
         // The topmost (last drawn) first, with a little room around small buttons.
         let hit = pieces.iter().rev().find(|(_, a)| {
             let pad = if a.w < 30.0 { 4.0 } else { 0.0 };
-            at.0 >= a.x - pad && at.0 < a.x + a.w + pad && at.1 >= a.y - pad && at.1 < a.y + a.h + pad
+            at.0 >= a.x - pad
+                && at.0 < a.x + a.w + pad
+                && at.1 >= a.y - pad
+                && at.1 < a.y + a.h + pad
         });
         let Some(&(piece, area)) = hit else {
             return false;
@@ -1210,7 +1241,10 @@ enum Role {
     Button(Control),
     /// On the D-pad: the arrow under the finger now (it may slide between them).
     Arrow(Control),
+    /// On the hotbar: sliding along it selects the slot under the finger (a quick swipe
+    /// scrolls through them); a slide never drops.
     Slot {
+        slot: usize,
         since: Instant,
         dropped: bool,
     },
@@ -1331,6 +1365,7 @@ impl TouchControls {
         } else if let Some(slot) = layout.hotbar_slot_at(at) {
             out.push(Play::Hotbar(slot));
             Role::Slot {
+                slot,
                 since: now,
                 dropped: false,
             }
@@ -1400,7 +1435,14 @@ impl TouchControls {
                         *arrow = c;
                     }
                 }
-                Role::Slot { .. } | Role::Button(_) => {}
+                Role::Slot { slot, dropped, .. } => {
+                    if let Some(under) = layout.hotbar_slot_at(at).filter(|s| s != slot) {
+                        *slot = under;
+                        *dropped = true;
+                        out.push(Play::Hotbar(under));
+                    }
+                }
+                Role::Button(_) => {}
             }
         }
         out.extend(self.end_dpad_sprint());
@@ -1419,7 +1461,9 @@ impl TouchControls {
         let mut out = match finger.role {
             // The latch, not the finger, holds the sprint.
             Role::Button(Control::Sprint) => Vec::new(),
-            Role::Stick { sprinting: true, .. } if self.sprint_latched => Vec::new(),
+            Role::Stick {
+                sprinting: true, ..
+            } if self.sprint_latched => Vec::new(),
             _ => Self::release(finger, Some(now)),
         };
         // Stopped moving: the latched sprint ends too.
@@ -1435,14 +1479,22 @@ impl TouchControls {
 
     /// A D-pad arrow is held.
     fn moving_arrow(&self) -> bool {
-        self.fingers.iter().any(|f| matches!(f.role, Role::Arrow(_)))
+        self.fingers
+            .iter()
+            .any(|f| matches!(f.role, Role::Arrow(_)))
     }
 
     /// The stick is pushed past its ring.
     fn stick_sprinting(&self) -> bool {
-        self.fingers
-            .iter()
-            .any(|f| matches!(f.role, Role::Stick { sprinting: true, .. }))
+        self.fingers.iter().any(|f| {
+            matches!(
+                f.role,
+                Role::Stick {
+                    sprinting: true,
+                    ..
+                }
+            )
+        })
     }
 
     /// The D-pad's sprint ends when forward is let go.
@@ -1473,7 +1525,7 @@ impl TouchControls {
                     *holding = Some(action);
                     out.push(Play::Action(action, true));
                 }
-                Role::Slot { since, dropped }
+                Role::Slot { since, dropped, .. }
                     if !*dropped && now.duration_since(*since) >= HOLD_TO_DROP =>
                 {
                     *dropped = true;
@@ -1552,10 +1604,15 @@ impl TouchControls {
     pub fn sprinting(&self) -> bool {
         self.sprint_latched
             || self.dpad_sprint
-            || self
-                .fingers
-                .iter()
-                .any(|f| matches!(f.role, Role::Stick { sprinting: true, .. }))
+            || self.fingers.iter().any(|f| {
+                matches!(
+                    f.role,
+                    Role::Stick {
+                        sprinting: true,
+                        ..
+                    }
+                )
+            })
     }
 
     /// Where the finger aims on the world (tap interact): the first finger on the world.
@@ -1684,7 +1741,11 @@ impl TouchControls {
 
     /// The menu finger `id` just landed on a slider whose middle row is `y` (GUI px).
     pub fn menu_on_slider(&mut self, id: u64, y: f32) {
-        if let Some(finger) = self.menu.as_mut().filter(|f| f.id == id && f.bar_x.is_none()) {
+        if let Some(finger) = self
+            .menu
+            .as_mut()
+            .filter(|f| f.id == id && f.bar_x.is_none())
+        {
             finger.slider_y = Some(y);
         }
     }
@@ -1694,7 +1755,11 @@ impl TouchControls {
     /// right-clicks, and a slide presses where it landed and drags over the slots, as the mouse
     /// splits a stack evenly.
     pub fn menu_slide_drags(&mut self, id: u64) {
-        if let Some(finger) = self.menu.as_mut().filter(|f| f.id == id && f.bar_x.is_none()) {
+        if let Some(finger) = self
+            .menu
+            .as_mut()
+            .filter(|f| f.id == id && f.bar_x.is_none())
+        {
             finger.slide_drags = true;
         }
     }
@@ -1901,8 +1966,14 @@ mod tests {
         assert_eq!(m.scheme(Scheme::Joystick, true), Scheme::Crosshair);
         assert_eq!(m.scheme(Scheme::Joystick, false), Scheme::Joystick);
         assert_eq!(m.scheme(Scheme::DPad, true), Scheme::Crosshair);
-        assert_eq!(CrosshairMode::Always.scheme(Scheme::DPad, false), Scheme::Crosshair);
-        assert_eq!(CrosshairMode::Scheme.scheme(Scheme::Joystick, true), Scheme::Joystick);
+        assert_eq!(
+            CrosshairMode::Always.scheme(Scheme::DPad, false),
+            Scheme::Crosshair
+        );
+        assert_eq!(
+            CrosshairMode::Scheme.scheme(Scheme::Joystick, true),
+            Scheme::Joystick
+        );
         for m in CrosshairMode::ALL {
             assert_eq!(CrosshairMode::parse(m.name()), m);
         }
@@ -1935,7 +2006,10 @@ mod tests {
                         .find(|(c, _)| *c == Control::Sprint)
                         .map(|(_, a)| *a)
                         .expect("a sprint button");
-                    assert!(sprint.x >= 0.0 && sprint.y >= 0.0, "{scheme:?} {size} {w}x{h}");
+                    assert!(
+                        sprint.x >= 0.0 && sprint.y >= 0.0,
+                        "{scheme:?} {size} {w}x{h}"
+                    );
                     for (c, a) in &controls {
                         assert!(
                             *c == Control::Sprint || !overlap(&sprint, a),
@@ -1963,7 +2037,10 @@ mod tests {
         let mut t = TouchControls::default();
         let now = Instant::now();
         // A tap turns sprinting on and it stays on after the finger lifts (Bedrock's button)…
-        assert_eq!(t.down(&l, 1, at, now), vec![Play::Action("key.sprint", true)]);
+        assert_eq!(
+            t.down(&l, 1, at, now),
+            vec![Play::Action("key.sprint", true)]
+        );
         assert!(t.up(1, now).is_empty());
         assert!(t.sprinting());
         // …the stick pushed and eased back keeps it…
@@ -1978,7 +2055,10 @@ mod tests {
         // A second tap turns it off again.
         t.down(&l, 3, at, now);
         t.up(3, now);
-        assert_eq!(t.down(&l, 4, at, now), vec![Play::Action("key.sprint", false)]);
+        assert_eq!(
+            t.down(&l, 4, at, now),
+            vec![Play::Action("key.sprint", false)]
+        );
         assert!(!t.sprinting());
     }
 
@@ -1998,7 +2078,10 @@ mod tests {
                 Menu::Move(110.0, 50.0)
             ]
         );
-        assert_eq!(t.menu_moved(1, (140.0, 70.0), now), vec![Menu::Move(140.0, 50.0)]);
+        assert_eq!(
+            t.menu_moved(1, (140.0, 70.0), now),
+            vec![Menu::Move(140.0, 50.0)]
+        );
         assert_eq!(t.menu_up(1, now, false), vec![Menu::Release(false)]);
     }
 
@@ -2108,7 +2191,12 @@ mod tests {
                 ..Context::default()
             },
         ];
-        for (w, h) in [(560.0, 280.0), (320.0, 240.0), (854.0, 480.0), (427.0, 240.0)] {
+        for (w, h) in [
+            (560.0, 280.0),
+            (320.0, 240.0),
+            (854.0, 480.0),
+            (427.0, 240.0),
+        ] {
             for scheme in Scheme::ALL {
                 for size in [0.0, 0.5, 1.0] {
                     for swap in [false, true] {
@@ -2152,7 +2240,10 @@ mod tests {
                                     assert!(apart(a, &stick), "{label}: {c:?} under the joystick");
                                 }
                                 for s in 0..9 {
-                                    assert!(apart(&stick, &l.slot(s)), "{label}: joystick on slot {s}");
+                                    assert!(
+                                        apart(&stick, &l.slot(s)),
+                                        "{label}: joystick on slot {s}"
+                                    );
                                 }
                             }
                         }
@@ -2164,9 +2255,8 @@ mod tests {
 
     #[test]
     fn the_context_changes_the_thumb_buttons_like_bedrock() {
-        let shown = |l: &Layout| -> Vec<Control> {
-            l.controls(false).into_iter().map(|c| c.0).collect()
-        };
+        let shown =
+            |l: &Layout| -> Vec<Control> { l.controls(false).into_iter().map(|c| c.0).collect() };
         let mut l = layout(Scheme::Joystick);
         assert!(shown(&l).contains(&Control::Jump) && shown(&l).contains(&Control::Sneak));
         l.context.flying = true;
@@ -2231,7 +2321,10 @@ mod tests {
             t.moved(&l, 1, (cx, cy - r * 0.5)),
             vec![Play::Action("key.sprint", false)]
         );
-        assert!(t.moved(&l, 1, (cx + r * 2.0, cy)).is_empty(), "sideways doesn't sprint");
+        assert!(
+            t.moved(&l, 1, (cx + r * 2.0, cy)).is_empty(),
+            "sideways doesn't sprint"
+        );
         assert!(t.up(1, ms(now, 900)).is_empty());
         assert_eq!(t.move_vector(&l), None);
     }
@@ -2278,10 +2371,7 @@ mod tests {
             t.frame(&l, ms(now, 310)),
             vec![Play::Action("key.use", true)]
         );
-        assert_eq!(
-            t.up(9, ms(now, 2000)),
-            vec![Play::Action("key.use", false)]
-        );
+        assert_eq!(t.up(9, ms(now, 2000)), vec![Play::Action("key.use", false)]);
     }
 
     #[test]
@@ -2335,7 +2425,11 @@ mod tests {
         let l = layout(Scheme::DPad);
         let mut t = TouchControls::default();
         let now = Instant::now();
-        assert!(!l.controls(false).iter().any(|c| c.0 == Control::ForwardLeft));
+        assert!(
+            !l.controls(false)
+                .iter()
+                .any(|c| c.0 == Control::ForwardLeft)
+        );
         t.down(&l, 1, at(&l, Control::Forward, false), now);
         assert_eq!(t.move_vector(&l), Some([0.0, 1.0]));
         assert!(t.diagonals());
@@ -2380,8 +2474,30 @@ mod tests {
         assert!(t.frame(&l, ms(now, 300)).is_empty());
         assert_eq!(
             t.frame(&l, ms(now, 520)),
-            vec![Play::Action("key.drop", true), Play::Action("key.drop", false)]
+            vec![
+                Play::Action("key.drop", true),
+                Play::Action("key.drop", false)
+            ]
         );
+        assert!(t.frame(&l, ms(now, 900)).is_empty());
+        assert!(t.up(1, ms(now, 950)).is_empty());
+    }
+
+    #[test]
+    fn a_swipe_along_the_hotbar_selects_each_slot_and_never_drops() {
+        let l = layout(Scheme::Joystick);
+        let mut t = TouchControls::default();
+        let now = Instant::now();
+        assert_eq!(
+            t.down(&l, 1, l.slot(2).center(), now),
+            vec![Play::Hotbar(2)]
+        );
+        assert!(t.moved(&l, 1, l.slot(2).center()).is_empty());
+        assert_eq!(t.moved(&l, 1, l.slot(3).center()), vec![Play::Hotbar(3)]);
+        assert_eq!(t.moved(&l, 1, l.slot(5).center()), vec![Play::Hotbar(5)]);
+        // Off the bar's end the last slot stays.
+        let (x, y) = l.slot(8).center();
+        assert!(t.moved(&l, 1, (x + 200.0, y)).is_empty());
         assert!(t.frame(&l, ms(now, 900)).is_empty());
         assert!(t.up(1, ms(now, 950)).is_empty());
     }
@@ -2438,7 +2554,11 @@ mod tests {
         assert!(t.menu_frame(ms(now, 80)).is_empty());
         assert_eq!(
             t.menu_up(1, ms(now, 100), false),
-            vec![Menu::Move(50.0, 60.0), Menu::Press(false), Menu::Release(false)]
+            vec![
+                Menu::Move(50.0, 60.0),
+                Menu::Press(false),
+                Menu::Release(false)
+            ]
         );
         t.menu_down(2, (50.0, 60.0), now, None);
         assert_eq!(
@@ -2477,23 +2597,39 @@ mod tests {
         // A slide at once (no hold first) presses where the finger landed, then follows it.
         assert_eq!(
             t.menu_moved(1, (70.0, 60.0), ms(now, 30)),
-            vec![Menu::Move(50.0, 60.0), Menu::Press(false), Menu::Move(70.0, 60.0)]
+            vec![
+                Menu::Move(50.0, 60.0),
+                Menu::Press(false),
+                Menu::Move(70.0, 60.0)
+            ]
         );
-        assert_eq!(t.menu_moved(1, (90.0, 62.0), ms(now, 60)), vec![Menu::Move(90.0, 62.0)]);
+        assert_eq!(
+            t.menu_moved(1, (90.0, 62.0), ms(now, 60)),
+            vec![Menu::Move(90.0, 62.0)]
+        );
         assert_eq!(t.menu_up(1, ms(now, 90), false), vec![Menu::Release(false)]);
         // A tap is still a click.
         t.menu_down(2, (50.0, 60.0), now, None);
         t.menu_slide_drags(2);
         assert_eq!(
             t.menu_up(2, ms(now, 100), false),
-            vec![Menu::Move(50.0, 60.0), Menu::Press(false), Menu::Release(false)]
+            vec![
+                Menu::Move(50.0, 60.0),
+                Menu::Press(false),
+                Menu::Release(false)
+            ]
         );
     }
 
     #[test]
     fn moved_buttons_go_where_they_were_dragged_and_stay_on_screen() {
         let plain = layout(Scheme::Joystick);
-        let jump = plain.controls(false).into_iter().find(|(c, _)| *c == Control::Jump).unwrap().1;
+        let jump = plain
+            .controls(false)
+            .into_iter()
+            .find(|(c, _)| *c == Control::Jump)
+            .unwrap()
+            .1;
         let mut editor = LayoutEditor::new(Layouts::default());
         // Take Jump by its middle and drag it to the top left quarter.
         assert!(editor.down(&plain, 7, jump.center()));
@@ -2501,22 +2637,43 @@ mod tests {
         editor.moved(&plain, 7, (120.0, 90.0));
         editor.up(7);
         let moved = editor.layout(&plain);
-        let jump = moved.controls(false).into_iter().find(|(c, _)| *c == Control::Jump).unwrap().1;
+        let jump = moved
+            .controls(false)
+            .into_iter()
+            .find(|(c, _)| *c == Control::Jump)
+            .unwrap()
+            .1;
         assert_eq!(jump.center(), (120.0, 90.0));
         // Flying (no layout of its own yet), Up takes walking's Jump place.
         let flying = Layout {
-            context: Context { flying: true, ..Context::default() },
+            context: Context {
+                flying: true,
+                ..Context::default()
+            },
             ..moved
         };
-        let up = flying.controls(false).into_iter().find(|(c, _)| *c == Control::Up).unwrap().1;
+        let up = flying
+            .controls(false)
+            .into_iter()
+            .find(|(c, _)| *c == Control::Up)
+            .unwrap()
+            .1;
         assert_eq!(up.center(), (120.0, 90.0));
         // Off the screen's edge: kept on it.
         editor.down(&moved, 8, (120.0, 90.0));
         editor.moved(&moved, 8, (-50.0, 5000.0));
         editor.up(8);
         let edge = editor.layout(&plain);
-        let jump = edge.controls(false).into_iter().find(|(c, _)| *c == Control::Jump).unwrap().1;
-        assert!(jump.x >= 0.0 && jump.y + jump.h <= edge.height + 0.01, "{jump:?}");
+        let jump = edge
+            .controls(false)
+            .into_iter()
+            .find(|(c, _)| *c == Control::Jump)
+            .unwrap()
+            .1;
+        assert!(
+            jump.x >= 0.0 && jump.y + jump.h <= edge.height + 0.01,
+            "{jump:?}"
+        );
         // The joystick moves with its ring, the Mods button on its own.
         editor.down(&plain, 9, plain.stick_home());
         editor.moved(&plain, 9, (300.0, 200.0));
@@ -2528,8 +2685,17 @@ mod tests {
         assert_eq!(editor.selected, Some(Piece::Mods));
         // Reset puts the selected one back, then (nothing selected) all of them.
         editor.reset();
-        assert_eq!(editor.layouts.get(Situation::Walking).get(Piece::Mods), None);
-        assert!(editor.layouts.get(Situation::Walking).get(Piece::Jump).is_some());
+        assert_eq!(
+            editor.layouts.get(Situation::Walking).get(Piece::Mods),
+            None
+        );
+        assert!(
+            editor
+                .layouts
+                .get(Situation::Walking)
+                .get(Piece::Jump)
+                .is_some()
+        );
         editor.selected = None;
         editor.reset();
         assert!(editor.layouts.is_empty());
@@ -2541,7 +2707,12 @@ mod tests {
         let mut editor = LayoutEditor::new(Layouts::default());
         editor.switch_to(Situation::Swimming);
         let shown = editor.layout(&plain);
-        let up = shown.controls(false).into_iter().find(|(c, _)| *c == Control::Up).unwrap().1;
+        let up = shown
+            .controls(false)
+            .into_iter()
+            .find(|(c, _)| *c == Control::Up)
+            .unwrap()
+            .1;
         // Make Up bigger and move it, swimming only.
         assert!(editor.down(&plain, 1, up.center()));
         editor.up(1);
@@ -2551,12 +2722,25 @@ mod tests {
         editor.moved(&plain, 2, (200.0, 100.0));
         editor.up(2);
         let swim = editor.layout(&plain);
-        let up2 = swim.controls(false).into_iter().find(|(c, _)| *c == Control::Up).unwrap().1;
+        let up2 = swim
+            .controls(false)
+            .into_iter()
+            .find(|(c, _)| *c == Control::Up)
+            .unwrap()
+            .1;
         assert_eq!(up2.center(), (200.0, 100.0));
         assert!((up2.w - up.w * 1.5).abs() < 0.01);
         // Flying keeps the default place and size.
-        let fly = Layout { context: Situation::Flying.context(), ..swim };
-        let up3 = fly.controls(false).into_iter().find(|(c, _)| *c == Control::Up).unwrap().1;
+        let fly = Layout {
+            context: Situation::Flying.context(),
+            ..swim
+        };
+        let up3 = fly
+            .controls(false)
+            .into_iter()
+            .find(|(c, _)| *c == Control::Up)
+            .unwrap()
+            .1;
         assert_eq!(up3, up);
         // Sizes stop at 50 % and 200 %.
         for _ in 0..10 {
@@ -2566,9 +2750,20 @@ mod tests {
         // The inventory layout: its close button and the pinned keys.
         editor.switch_to(Situation::Inventory);
         let pieces = editor.shown(&plain);
-        assert_eq!(pieces.iter().map(|p| p.0).collect::<Vec<_>>(), vec![Piece::Close, Piece::Pins]);
+        assert_eq!(
+            pieces.iter().map(|p| p.0).collect::<Vec<_>>(),
+            vec![Piece::Close, Piece::Pins]
+        );
         let close = pieces[0].1;
-        assert_eq!(close, Area { x: plain.width - 24.0, y: 4.0, w: 20.0, h: 20.0 });
+        assert_eq!(
+            close,
+            Area {
+                x: plain.width - 24.0,
+                y: 4.0,
+                w: 20.0,
+                h: 20.0
+            }
+        );
         editor.down(&plain, 3, close.center());
         editor.moved(&plain, 3, (30.0, 30.0));
         editor.up(3);
@@ -2589,9 +2784,15 @@ mod tests {
         p.set_size(Piece::Mods, Some(1.3));
         p.set_size(Piece::View, Some(0.7));
         let text = p.text();
-        assert_eq!(text, "jump=0.9000,0.8000;view=-,-,0.70;mods=0.5000,0.0500,1.30");
+        assert_eq!(
+            text,
+            "jump=0.9000,0.8000;view=-,-,0.70;mods=0.5000,0.0500,1.30"
+        );
         assert_eq!(Positions::parse(&text), p);
-        assert_eq!(Positions::parse("bogus=1,2;stick=x,1;"), Positions::default());
+        assert_eq!(
+            Positions::parse("bogus=1,2;stick=x,1;"),
+            Positions::default()
+        );
     }
 
     #[test]
@@ -2603,7 +2804,11 @@ mod tests {
         assert!(t.menu_frame(ms(now, 200)).is_empty());
         assert_eq!(
             t.menu_up(2, ms(now, 150), false),
-            vec![Menu::Move(70.0, 80.0), Menu::Press(true), Menu::Release(true)]
+            vec![
+                Menu::Move(70.0, 80.0),
+                Menu::Press(true),
+                Menu::Release(true)
+            ]
         );
         assert!(t.menu_up(1, ms(now, 180), false).is_empty());
     }

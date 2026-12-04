@@ -1821,3 +1821,29 @@ fn a_finished_optimization_stamps_the_level_data() {
     let version = root.get("Data").and_then(|d| d.get("DataVersion"));
     assert!(matches!(version, Some(Tag::Int(v)) if *v == horizon_world::DATA_VERSION));
 }
+
+#[test]
+fn a_shared_world_zip_imports_as_a_new_world_and_a_zip_without_one_is_set_aside() {
+    let mut f = Fixture::new();
+    f.world("World", "World");
+    let world = f.title.saves.join("World");
+    fs::create_dir_all(world.join("region")).unwrap();
+    fs::write(world.join("region/r.0.0.mca"), b"chunk bytes").unwrap();
+    let (zip, _) = world_management::backup_file(&f.title.saves, "World").unwrap();
+    // Dropped into saves (Files) or opened with Horizon: the list unpacks it beside the original.
+    fs::copy(&zip, f.title.saves.join("shared.zip")).unwrap();
+    assert_eq!(world_management::import_zips(&f.title.saves), vec!["World (1)".to_string()]);
+    let copy = f.title.saves.join("World (1)");
+    assert_eq!(fs::read(copy.join("level.dat")).unwrap(), fs::read(world.join("level.dat")).unwrap());
+    assert_eq!(fs::read(copy.join("region/r.0.0.mca")).unwrap(), b"chunk bytes");
+    assert!(!f.title.saves.join("shared.zip").exists());
+    // Not a world: renamed so it isn't tried again, and no folder left behind.
+    let mut writer = zip::ZipWriter::new(fs::File::create(f.title.saves.join("notes.zip")).unwrap());
+    writer.start_file("notes.txt", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut writer, b"hi").unwrap();
+    writer.finish().unwrap();
+    assert!(world_management::import_zips(&f.title.saves).is_empty());
+    assert!(f.title.saves.join("notes.zip.failed").exists());
+    assert!(!f.title.saves.join("notes").exists());
+    let _ = &mut f;
+}

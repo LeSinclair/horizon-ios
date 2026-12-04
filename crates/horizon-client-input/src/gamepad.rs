@@ -470,14 +470,15 @@ impl PadPreset {
         Self::ALL
             .into_iter()
             .find(|p| {
-                p.values().is_some_and(|(look, swipe, mv, lk, trigger, sneak)| {
-                    near(s.look_sensitivity, look)
-                        && near(s.touch_sensitivity, swipe)
-                        && near(s.move_deadzone, mv)
-                        && near(s.look_deadzone, lk)
-                        && near(s.trigger_threshold, trigger)
-                        && s.toggle_sneak == sneak
-                })
+                p.values()
+                    .is_some_and(|(look, swipe, mv, lk, trigger, sneak)| {
+                        near(s.look_sensitivity, look)
+                            && near(s.touch_sensitivity, swipe)
+                            && near(s.move_deadzone, mv)
+                            && near(s.look_deadzone, lk)
+                            && near(s.trigger_threshold, trigger)
+                            && s.toggle_sneak == sneak
+                    })
             })
             .unwrap_or(Self::Custom)
     }
@@ -535,8 +536,13 @@ struct TouchValues {
     layouts: crate::touch::Layouts,
 }
 impl TouchPreset {
-    pub const ALL: [TouchPreset; 5] =
-        [Self::Default, Self::Precise, Self::Fast, Self::Big, Self::Raised];
+    pub const ALL: [TouchPreset; 5] = [
+        Self::Default,
+        Self::Precise,
+        Self::Fast,
+        Self::Big,
+        Self::Raised,
+    ];
     fn values(self) -> Option<TouchValues> {
         use crate::touch::{Layouts, Piece, Scheme, Situation};
         // The walking layout: (piece, centre as fractions of the GUI, size).
@@ -674,6 +680,8 @@ pub struct PadSettings {
     pub touch_haptics: bool,
     /// Gyro aiming, 0..1: 0 off, 0.5 the phone's turn 1:1, 1 twice that.
     pub touch_gyro: f32,
+    /// Gyro aiming only while using an aimed item (bow, crossbow, trident, spyglass).
+    pub touch_gyro_aim: bool,
     /// Action name -> button, `None` for unbound; missing means the default.
     bindings: BTreeMap<&'static str, Option<Button>>,
 }
@@ -708,6 +716,7 @@ impl Default for PadSettings {
             touch_style: crate::touch::ButtonStyle::Classic,
             touch_haptics: true,
             touch_gyro: 0.0,
+            touch_gyro_aim: false,
             bindings: BTreeMap::new(),
         }
     }
@@ -774,13 +783,16 @@ impl PadSettings {
                 "touchSwapJumpSneak" => s.touch_swap_jump_sneak = flag(s.touch_swap_jump_sneak),
                 "touchFloatingStick" => s.touch_floating_stick = flag(s.touch_floating_stick),
                 "touchSize" => s.touch_size = unit(s.touch_size),
-                k if let Some(situation) = crate::touch::Situation::ALL.iter().find(|s| s.key() == k) => {
+                k if let Some(situation) =
+                    crate::touch::Situation::ALL.iter().find(|s| s.key() == k) =>
+                {
                     *s.touch_layouts.get_mut(*situation) = crate::touch::Positions::parse(value);
                 }
                 "touchOpacity" => s.touch_opacity = unit(s.touch_opacity),
                 "touchStyle" => s.touch_style = crate::touch::ButtonStyle::parse(value),
                 "touchHaptics" => s.touch_haptics = flag(s.touch_haptics),
                 "touchGyro" => s.touch_gyro = unit(s.touch_gyro),
+                "touchGyroAim" => s.touch_gyro_aim = flag(s.touch_gyro_aim),
                 other => {
                     if let Some(action) = other.strip_prefix("bind_") {
                         let button = if value == "none" {
@@ -824,8 +836,12 @@ impl PadSettings {
         }
         // The touch settings too, only once changed.
         let d = Self::default();
-        let touch: [(&str, String, bool); 11] = [
-            ("touchScheme", self.touch_scheme.name().into(), self.touch_scheme != d.touch_scheme),
+        let touch: [(&str, String, bool); 12] = [
+            (
+                "touchScheme",
+                self.touch_scheme.name().into(),
+                self.touch_scheme != d.touch_scheme,
+            ),
             (
                 "touchCrosshair",
                 self.touch_crosshair.name().into(),
@@ -851,15 +867,36 @@ impl PadSettings {
                 bool_text(self.touch_floating_stick).into(),
                 self.touch_floating_stick != d.touch_floating_stick,
             ),
-            ("touchSize", self.touch_size.to_string(), self.touch_size != d.touch_size),
-            ("touchOpacity", self.touch_opacity.to_string(), self.touch_opacity != d.touch_opacity),
-            ("touchStyle", self.touch_style.name().into(), self.touch_style != d.touch_style),
+            (
+                "touchSize",
+                self.touch_size.to_string(),
+                self.touch_size != d.touch_size,
+            ),
+            (
+                "touchOpacity",
+                self.touch_opacity.to_string(),
+                self.touch_opacity != d.touch_opacity,
+            ),
+            (
+                "touchStyle",
+                self.touch_style.name().into(),
+                self.touch_style != d.touch_style,
+            ),
             (
                 "touchHaptics",
                 bool_text(self.touch_haptics).into(),
                 self.touch_haptics != d.touch_haptics,
             ),
-            ("touchGyro", self.touch_gyro.to_string(), self.touch_gyro != d.touch_gyro),
+            (
+                "touchGyro",
+                self.touch_gyro.to_string(),
+                self.touch_gyro != d.touch_gyro,
+            ),
+            (
+                "touchGyroAim",
+                bool_text(self.touch_gyro_aim).into(),
+                self.touch_gyro_aim != d.touch_gyro_aim,
+            ),
         ];
         for situation in crate::touch::Situation::ALL {
             let layout = self.touch_layouts.get(situation);
@@ -1536,7 +1573,10 @@ mod tests {
     fn preset_layouts_keep_the_buttons_on_screen_and_apart() {
         use crate::touch::{Area, Context, Control, Layout};
         let overlap = |a: &Area, b: &Area| {
-            a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5
+            a.x < b.x + b.w - 0.5
+                && b.x < a.x + a.w - 0.5
+                && a.y < b.y + b.h - 0.5
+                && b.y < a.y + a.h - 0.5
         };
         // An iPhone 13 Pro Max's GUI on its side, a smaller phone's, an iPad's.
         for (w, h) in [(500.0, 245.0), (427.0, 240.0), (400.0, 300.0)] {
@@ -1545,7 +1585,12 @@ mod tests {
                 preset.apply(&mut s);
                 let layout = Layout::new(w, h, s.touch_config(), Context::default());
                 let (c, r) = (layout.stick_home(), layout.stick_radius());
-                let stick = Area { x: c.0 - r, y: c.1 - r, w: 2.0 * r, h: 2.0 * r };
+                let stick = Area {
+                    x: c.0 - r,
+                    y: c.1 - r,
+                    w: 2.0 * r,
+                    h: 2.0 * r,
+                };
                 let mut areas: Vec<(Control, Area)> = layout
                     .controls(false)
                     .into_iter()
@@ -1560,7 +1605,10 @@ mod tests {
                         "{preset:?} {w}x{h}: {ca:?} off screen {a:?}"
                     );
                     for (cb, b) in &areas[i + 1..] {
-                        assert!(!overlap(a, b), "{preset:?} {w}x{h}: {ca:?} {a:?} on {cb:?} {b:?}");
+                        assert!(
+                            !overlap(a, b),
+                            "{preset:?} {w}x{h}: {ca:?} {a:?} on {cb:?} {b:?}"
+                        );
                     }
                 }
             }
@@ -1569,7 +1617,10 @@ mod tests {
     #[test]
     fn controller_and_touch_presets_are_separate() {
         let mut s = PadSettings::default();
-        assert_eq!((PadPreset::of(&s), TouchPreset::of(&s)), (PadPreset::Default, TouchPreset::Default));
+        assert_eq!(
+            (PadPreset::of(&s), TouchPreset::of(&s)),
+            (PadPreset::Default, TouchPreset::Default)
+        );
         for preset in PadPreset::ALL {
             preset.apply(&mut s);
             assert_eq!(PadPreset::of(&s), preset);
@@ -1595,12 +1646,20 @@ mod tests {
         PadPreset::Fast.apply(&mut s);
         assert_eq!(s.touch_sensitivity, 0.65);
         TouchPreset::Big.apply(&mut s);
-        assert_eq!((s.touch_sensitivity, PadPreset::of(&s)), (0.65, PadPreset::Fast));
+        assert_eq!(
+            (s.touch_sensitivity, PadPreset::of(&s)),
+            (0.65, PadPreset::Fast)
+        );
         s.touch_sensitivity = 0.9;
-        assert_eq!((PadPreset::of(&s), TouchPreset::of(&s)), (PadPreset::Custom, TouchPreset::Big));
+        assert_eq!(
+            (PadPreset::of(&s), TouchPreset::of(&s)),
+            (PadPreset::Custom, TouchPreset::Big)
+        );
         // Moving a button by hand makes the touch preset Custom.
         TouchPreset::Fast.apply(&mut s);
-        let jump = s.touch_layouts.size(crate::touch::Situation::Walking, crate::touch::Piece::Jump);
+        let jump = s
+            .touch_layouts
+            .size(crate::touch::Situation::Walking, crate::touch::Piece::Jump);
         assert_eq!(jump, 1.25);
         s.touch_layouts
             .get_mut(crate::touch::Situation::Walking)
@@ -2058,6 +2117,7 @@ mod tests {
             touch_style: crate::touch::ButtonStyle::Rounded,
             touch_haptics: false,
             touch_gyro: 0.75,
+            touch_gyro_aim: true,
             touch_layouts: {
                 let mut l = crate::touch::Layouts::default();
                 *l.get_mut(crate::touch::Situation::Swimming) =

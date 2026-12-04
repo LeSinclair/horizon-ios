@@ -233,6 +233,22 @@ pub fn motion() -> Option<Motion> {
 
 /// MetalFX's spatial upscaler: the world, rendered smaller, upscaled to the screen's size by
 /// Apple's own scaler (sharper than stretching it). Keeps its scaler between frames.
+/// The share sheet (AirDrop, Files, Messages...) for the file at `path`. On the main thread.
+pub fn share_file(path: &std::path::Path) -> bool {
+    imp::share_file(path)
+}
+
+/// From now on, .zip files opened with Horizon (AirDrop, Files' share button) are copied into
+/// `saves`. On the main thread.
+pub fn watch_opened_files(saves: &std::path::Path) {
+    imp::watch_opened_files(saves)
+}
+
+/// Whether a file was opened with Horizon since the last call (the world list unpacks it).
+pub fn take_opened() -> bool {
+    imp::take_opened()
+}
+
 pub struct MetalFx(imp::MetalFx);
 
 impl Default for MetalFx {
@@ -268,6 +284,13 @@ impl MetalFx {
 #[cfg(not(target_os = "ios"))]
 mod imp {
     pub fn haptic(_kind: super::Haptic) {}
+    pub fn share_file(_path: &std::path::Path) -> bool {
+        false
+    }
+    pub fn watch_opened_files(_saves: &std::path::Path) {}
+    pub fn take_opened() -> bool {
+        false
+    }
     pub fn set_gyro(_on: bool) -> bool {
         false
     }
@@ -328,6 +351,8 @@ mod imp {
     pub use perf::{MetalFx, device_state, set_diagnostics, set_frame_rate, set_metal_hud};
     mod feel;
     pub use feel::{haptic, motion, set_gyro};
+    mod files;
+    pub use files::{share_file, take_opened, watch_opened_files};
 
     /// The display link `request_high_frame_rate` made (null before), whose frame rate range
     /// `set_frame_rate` changes. Only touched on the main thread.
@@ -359,9 +384,8 @@ mod imp {
         let _one = RESOLVER.lock().unwrap_or_else(|e| e.into_inner());
         // Safety: a NUL-terminated name and a buffer of the length given; class IN (1), type
         // SRV (33).
-        let len = unsafe {
-            res_9_query(name.as_ptr(), 1, 33, answer.as_mut_ptr(), answer.len() as _)
-        };
+        let len =
+            unsafe { res_9_query(name.as_ptr(), 1, 33, answer.as_mut_ptr(), answer.len() as _) };
         if len <= 0 {
             return None;
         }
@@ -415,16 +439,14 @@ mod imp {
         let class = match AnyClass::get(c"HorizonFrameRateTarget") {
             Some(class) => class,
             None => {
-                let Some(mut builder) = ClassBuilder::new(c"HorizonFrameRateTarget", NSObject::class())
+                let Some(mut builder) =
+                    ClassBuilder::new(c"HorizonFrameRateTarget", NSObject::class())
                 else {
                     return;
                 };
                 // Safety: the method's signature matches the selector (`tick:` takes the link).
                 unsafe {
-                    builder.add_method(
-                        sel!(tick:),
-                        tick as extern "C-unwind" fn(_, _, _),
-                    );
+                    builder.add_method(sel!(tick:), tick as extern "C-unwind" fn(_, _, _));
                 }
                 builder.register()
             }
@@ -481,7 +503,10 @@ mod imp {
             0
         }
         let class = class as *const AnyClass as *mut AnyClass;
-        let methods: [(&std::ffi::CStr, extern "C-unwind" fn(&AnyObject, Sel) -> isize); 6] = [
+        let methods: [(
+            &std::ffi::CStr,
+            extern "C-unwind" fn(&AnyObject, Sel) -> isize,
+        ); 6] = [
             (c"autocorrectionType", no),
             (c"spellCheckingType", no),
             (c"smartQuotesType", no),
@@ -493,10 +518,8 @@ mod imp {
             // Safety: NSInteger getters with no arguments ("q@:"), as UITextInputTraits declares
             // these properties; adding them to winit's view class before its keyboard shows.
             unsafe {
-                let imp: Imp = std::mem::transmute::<
-                    extern "C-unwind" fn(&AnyObject, Sel) -> isize,
-                    Imp,
-                >(imp);
+                let imp: Imp =
+                    std::mem::transmute::<extern "C-unwind" fn(&AnyObject, Sel) -> isize, Imp>(imp);
                 objc2::ffi::class_replaceMethod(class, Sel::register(name), imp, c"q@:".as_ptr());
             }
         }
@@ -628,7 +651,10 @@ mod tests {
     #[test]
     fn gyro_turns_with_the_phone_in_either_landscape_side() {
         // Upright in landscape, the portrait right edge up (gravity along -x).
-        let upright = |rate| Motion { rate, gravity: [-1.0, 0.0, 0.0] };
+        let upright = |rate| Motion {
+            rate,
+            gravity: [-1.0, 0.0, 0.0],
+        };
         let side = upright([0.0; 3]).side().unwrap();
         assert_eq!(side, 1.0);
         // Turning left about the vertical (+x here) turns the view left.
@@ -636,12 +662,18 @@ mod tests {
         // The top edge (+x) tipping away (positive about y) looks down.
         assert!(upright([0.0, 1.0, 0.0]).look(side)[1] > 0.0);
         // The other way round: gravity along +x, both still the same way for the player.
-        let flipped = |rate| Motion { rate, gravity: [1.0, 0.0, 0.0] };
+        let flipped = |rate| Motion {
+            rate,
+            gravity: [1.0, 0.0, 0.0],
+        };
         let side = flipped([0.0; 3]).side().unwrap();
         assert!(flipped([-1.0, 0.0, 0.0]).look(side)[0] < 0.0);
         assert!(flipped([0.0, -1.0, 0.0]).look(side)[1] > 0.0);
         // Lying flat: turning about z (now vertical) still turns; the side can't be told.
-        let flat = Motion { rate: [0.0, 0.0, 1.0], gravity: [0.0, 0.0, -1.0] };
+        let flat = Motion {
+            rate: [0.0, 0.0, 1.0],
+            gravity: [0.0, 0.0, -1.0],
+        };
         assert_eq!(flat.side(), None);
         assert!(flat.look(1.0)[0] < 0.0);
     }

@@ -40,7 +40,8 @@ pub fn device_state() -> DeviceState {
         DeviceState {
             thermal,
             low_power,
-            free_memory_mib: (free > 0).then(|| (free / (1024 * 1024)).min(u32::MAX as usize) as u32),
+            free_memory_mib: (free > 0)
+                .then(|| (free / (1024 * 1024)).min(u32::MAX as usize) as u32),
             battery_percent,
             charging,
         }
@@ -97,8 +98,7 @@ pub fn set_metal_hud(surface: &wgpu::Surface<'_>, on: bool) -> bool {
         };
         let layer = hal.render_layer().lock();
         let layer = &**layer as *const _ as *const AnyObject;
-        let settable: Bool =
-            msg_send![layer, respondsToSelector: sel!(setDeveloperHUDProperties:)];
+        let settable: Bool = msg_send![layer, respondsToSelector: sel!(setDeveloperHUDProperties:)];
         if !settable.as_bool() {
             return false;
         }
@@ -290,7 +290,8 @@ impl MetalFx {
     fn give_up(&mut self, why: &str) -> bool {
         log::warn!("MetalFX is off for this run: {why}");
         self.failed = true;
-        self.retired.extend(self.scalers.drain(..).map(|(_, s)| (4, s)));
+        self.retired
+            .extend(self.scalers.drain(..).map(|(_, s)| (4, s)));
         false
     }
 
@@ -310,9 +311,13 @@ impl MetalFx {
         });
         // Safety: the Metal objects under wgpu's, retained here so they outlive the guards.
         let objects = unsafe {
-            let device = device.as_hal::<Metal>().and_then(|d| retain(&**d.raw_device()));
+            let device = device
+                .as_hal::<Metal>()
+                .and_then(|d| retain(&**d.raw_device()));
             let input = input.as_hal::<Metal>().and_then(|t| retain(t.raw_handle()));
-            let output = output.as_hal::<Metal>().and_then(|t| retain(t.raw_handle()));
+            let output = output
+                .as_hal::<Metal>()
+                .and_then(|t| retain(t.raw_handle()));
             device.zip(input).zip(output)
         };
         let Some(((raw_device, input_tex), output_tex)) = objects else {
@@ -327,7 +332,10 @@ impl MetalFx {
             };
             let format = |t: &AnyObject| -> usize { msg_send![t, pixelFormat] };
             let (i, o) = (size(&input_tex), size(&output_tex));
-            ([i[0], i[1], o[0], o[1]], [format(&input_tex), format(&output_tex)])
+            (
+                [i[0], i[1], o[0], o[1]],
+                [format(&input_tex), format(&output_tex)],
+            )
         };
         match self.scalers.iter().position(|(made, _)| *made == key) {
             Some(i) => {
@@ -376,8 +384,7 @@ fn make_scaler(
     input: &AnyObject,
     output: &AnyObject,
 ) -> Result<Id, &'static str> {
-    let class =
-        AnyClass::get(c"MTLFXSpatialScalerDescriptor").ok_or("MetalFX needs iOS 16")?;
+    let class = AnyClass::get(c"MTLFXSpatialScalerDescriptor").ok_or("MetalFX needs iOS 16")?;
     let ([in_w, in_h, out_w, out_h], [in_format, out_format]) = key;
     // Safety: MetalFX's documented descriptor and scaler API (iOS 16); usages are
     // MTLTextureUsage bit sets.

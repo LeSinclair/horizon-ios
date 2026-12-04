@@ -189,7 +189,7 @@ impl Game<'_> {
         batch.fill(atlas, x, y, 4.0, 4.0, color);
     }
 
-    /// Right after a Screen Margin change: the margin tinted terracotta, fading out, with a
+    /// Right after a Screen Margin change: the margin tinted in Horizon's violet accent, fading out, with a
     /// line where the GUI now ends (fills at the GUI's edges run out over the margin).
     pub(super) fn draw_margin_preview(&self, batch: &mut HudBatch) {
         let a = horizon_client::hud::margin_preview();
@@ -197,7 +197,7 @@ impl Game<'_> {
             return;
         }
         let atlas = &self.gui.atlas;
-        let tint = horizon_client::hud::rgba(0xD9, 0x77, 0x57, (a * 110.0) as u8);
+        let tint = super::touch::horizon(horizon_theme::DARK.accent, (a * 110.0) as u8);
         let (w, h) = (batch.width, batch.height);
         // Each strip at an edge bleeds out over the margin beside it.
         let edges = [
@@ -210,7 +210,7 @@ impl Game<'_> {
             batch.fill(atlas, x, y, sw, sh, tint);
         }
         // A brighter line just inside, clear of the edges so it stays 1 px.
-        let line = horizon_client::hud::rgba(0xD9, 0x77, 0x57, (a * 230.0) as u8);
+        let line = super::touch::horizon(horizon_theme::DARK.accent, (a * 230.0) as u8);
         let lines = [
             (1.0, 1.0, 1.0, h - 2.0),
             (w - 2.0, 1.0, 1.0, h - 2.0),

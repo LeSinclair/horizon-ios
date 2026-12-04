@@ -409,7 +409,9 @@ pub struct Title {
     ban_queue: std::collections::VecDeque<crate::ban_notice::Notice>,
     /// A ban notice's three buttons as last drawn (`ConfirmLinkScreen`'s row).
     ban_buttons: Cell<[(f32, f32); 3]>,
-    backup: Option<mpsc::Receiver<Result<u64, String>>>,
+    backup: Option<mpsc::Receiver<Result<(PathBuf, u64), String>>>,
+    /// The backup Share World asked for goes to the share sheet when done (iPhone and iPad).
+    share_after_backup: bool,
     backup_shown: Cell<bool>,
     /// The backup a `BackupBeforeUpgrade` asked for opens its world when done; whether it
     /// was the question about customized or experimental settings, the last one asked.
@@ -475,6 +477,11 @@ pub fn parse_seed(text: &str) -> Option<i64> {
     }))
 }
 pub fn list_worlds(saves: &Path) -> Vec<WorldEntry> {
+    // iPhone and iPad: world .zips copied into saves (Files) or opened with Horizon (AirDrop)
+    // become worlds first.
+    if cfg!(target_os = "ios") {
+        world_management::import_zips(saves);
+    }
     let mut worlds: Vec<WorldEntry> = std::fs::read_dir(saves)
         .into_iter()
         .flatten()
@@ -689,6 +696,7 @@ impl Title {
             ban_queue: Default::default(),
             ban_buttons: Cell::new([(0.0, 0.0); 3]),
             backup: None,
+            share_after_backup: false,
             backup_shown: Cell::new(false),
             backup_then_open: None,
             optimize_after_backup: None,
@@ -1103,8 +1111,14 @@ impl Title {
             {
                 self.open_request = Some(folder);
             }
+            let share = std::mem::take(&mut self.share_after_backup);
             let toast = match result {
-                Ok(bytes) => WorldToast::Created { folder, bytes },
+                Ok((path, bytes)) => {
+                    if share && !crate::phone::ios::share_file(&path) {
+                        log::warn!("the share sheet didn't open for {}", path.display());
+                    }
+                    WorldToast::Created { folder, bytes }
+                }
                 Err(error) => WorldToast::Failed(error),
             };
             self.toast = Some((crate::toasts::Slide::default(), toast));
@@ -1426,7 +1440,7 @@ impl Title {
         let saves = self.saves.clone();
         let folder = world.folder.clone();
         std::thread::spawn(move || {
-            let _ = send.send(world_management::backup(&saves, &folder).map_err(|e| e.to_string()));
+            let _ = send.send(world_management::backup_file(&saves, &folder).map_err(|e| e.to_string()));
         });
         self.backup_shown.set(false);
         self.backup = Some(receive);
@@ -1721,7 +1735,11 @@ impl Title {
                         x,
                         top + 89.0,
                         200.0,
-                        &lang::get_or("selectWorld.edit.openFolder", "Open World Folder"),
+                        &if cfg!(target_os = "ios") {
+                            lang::get_or("horizon.world.share", "Share World...")
+                        } else {
+                            lang::get_or("selectWorld.edit.openFolder", "Open World Folder")
+                        },
                         true,
                         31,
                     ),
@@ -3394,6 +3412,12 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 let name = name.clone();
                 let result = match id {
                     30 => world_management::reset_icon(&self.saves, &world.folder),
+                    // iPhone and iPad: Share World (a backup, then the share sheet).
+                    31 if cfg!(target_os = "ios") => {
+                        self.share_after_backup = true;
+                        self.start_backup(world);
+                        return Action::None;
+                    }
                     31 => world_management::open_folder(&self.saves.join(&world.folder)),
                     32 => {
                         self.start_backup(world);

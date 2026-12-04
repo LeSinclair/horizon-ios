@@ -38,6 +38,15 @@ impl Game<'_> {
         self.gyro_look(dt);
     }
 
+    /// Using an aimed item: a bow or crossbow drawn, a trident readied, a spyglass up.
+    fn aiming(&self) -> bool {
+        const AIMED: [&str; 4] =
+            ["minecraft:bow", "minecraft:crossbow", "minecraft:trident", "minecraft:spyglass"];
+        self.using
+            .and_then(|(slot, _)| self.stack_in(slot))
+            .is_some_and(|s| AIMED.contains(&&*s.item))
+    }
+
     /// Gyro Aim: the phone's turn adds to the swipes while playing (not in menus, paused or
     /// in the background), at the slider's strength; slower through a spyglass.
     fn gyro_look(&mut self, dt: f32) {
@@ -47,6 +56,7 @@ impl Game<'_> {
             && !self.pad_in_menu()
             && !self.pause
             && self.player.is_some()
+            && (!self.settings.controller.touch_gyro_aim || self.aiming())
             && !super::WINDOW_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
         if want != self.feel.gyro_on {
             self.feel.gyro_on = want && ios::set_gyro(true);

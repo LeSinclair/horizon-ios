@@ -2,9 +2,9 @@
 //! motion for gyro aiming.
 
 use crate::{Haptic, Motion};
+use objc2::msg_send;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, Bool};
-use objc2::msg_send;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 #[link(name = "CoreMotion", kind = "framework")]

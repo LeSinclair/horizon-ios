@@ -7941,6 +7941,9 @@ impl Game<'_> {
         }
         if let Some(title) = &mut self.title {
             title.poll_backup();
+            if horizon_client::phone::ios::take_opened() {
+                title.worlds_changed();
+            }
             if std::mem::take(&mut title.onboarding_finished) {
                 // Options.onboardingAccessibilityFinished.
                 self.settings.file.set(
@@ -15893,7 +15896,13 @@ impl ApplicationHandler for Game<'_> {
             Ok(w) => {
                 // iPhone and iPad: 120 Hz and a plain keyboard.
                 #[cfg(target_os = "ios")]
-                horizon_ios::window_ready();
+                {
+                    horizon_ios::window_ready();
+                    // World .zips opened with Horizon land in saves (the world list unpacks them).
+                    if let Ok(dir) = std::env::current_dir() {
+                        horizon_ios::watch_opened_files(&dir.join("saves"));
+                    }
+                }
                 Arc::new(w)
             }
             Err(e) => {

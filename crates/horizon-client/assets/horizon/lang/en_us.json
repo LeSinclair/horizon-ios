@@ -260,6 +260,9 @@
   "horizon.options.touch_haptics.tooltip": "A short vibration when you press a touch button, swing, break a block, pick a hotbar slot or take damage.",
   "horizon.options.touch_gyro": "Gyro Aim",
   "horizon.options.touch_gyro.tooltip": "Turning and tilting the phone fine-tunes your aim while playing, on top of swiping. 100%: the view turns as much as the phone.",
+  "horizon.world.share": "Share World...",
+  "horizon.options.touch_gyro_aim": "Gyro Only While Aiming",
+  "horizon.options.touch_gyro_aim.tooltip": "Gyro Aim works only while you draw a bow or crossbow, ready a trident or look through a spyglass, so walking around stays steady.",
   "horizon.pages.touch": "Touch Controls",
   "horizon.pages.open.touch": "Touch Controls...",
   "horizon.pages.touch.tooltip": "Touch controls laid out like Minecraft: Bedrock Edition's: control scheme, joystick, buttons and look sensitivity."

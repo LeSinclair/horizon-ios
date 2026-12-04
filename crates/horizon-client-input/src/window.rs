@@ -602,7 +602,9 @@ pub fn with_start_size(
 /// iPhone and iPad: no status bar, the home indicator fades out while playing, and swipes from
 /// the edges need a second swipe (so a stray one doesn't leave the game).
 #[cfg(target_os = "ios")]
-pub fn ios_attributes(attributes: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+pub fn ios_attributes(
+    attributes: winit::window::WindowAttributes,
+) -> winit::window::WindowAttributes {
     use winit::platform::ios::{ScreenEdge, WindowAttributesExtIOS};
     attributes
         .with_prefers_status_bar_hidden(true)
