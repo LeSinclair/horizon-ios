@@ -159,6 +159,24 @@ pub fn nine_slice(
     h: f32,
     color: u32,
 ) {
+    if crate::ui_style::widget(batch, atlas, sprite, [x, y, w, h], color) {
+        return;
+    }
+    nine_slice_vanilla(batch, atlas, sprite, x, y, w, h, color);
+}
+/// [`nine_slice`] always with the sprite, whatever the UI Style (the in-game touch buttons
+/// have their own style setting).
+#[allow(clippy::too_many_arguments)]
+pub fn nine_slice_vanilla(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    sprite: &str,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    color: u32,
+) {
     if let Some(r) = atlas.sprites.get(sprite) {
         draw_nine_slice(batch, *r, scaling(sprite, r), [x, y, w, h], color);
     }
@@ -176,6 +194,9 @@ pub fn blit_sprite(
     h: f32,
     color: u32,
 ) {
+    if crate::ui_style::widget(batch, atlas, sprite, [x, y, w, h], color) {
+        return;
+    }
     if let Some(r) = atlas.sprites.get(sprite) {
         draw_sprite(batch, *r, nine_slice_metadata(sprite), [x, y, w, h], color);
     }
@@ -394,11 +415,11 @@ pub fn button_as(
         "gui/sprites/widget/button"
     };
     nine_slice(batch, atlas, sprite, x, y, w, h, u32::MAX);
-    let color = if active {
+    let color = crate::ui_style::button_text(active, hover).unwrap_or(if active {
         rgba(255, 255, 255, 255)
     } else {
         rgba(160, 160, 160, 255)
-    };
+    });
     centered_text(
         batch,
         atlas,
@@ -457,22 +478,26 @@ pub fn slider_ext(
         crate::widgets::target_as([x, y, w, 20.0], kind);
     }
     let (track, handle) = slider_sprites_ext(hover, active, focused, can_change_value, dragging);
-    nine_slice(batch, atlas, track, x, y, w, 20.0, u32::MAX);
-    nine_slice(
-        batch,
-        atlas,
-        handle,
-        x + (value.clamp(0.0, 1.0) * (w - 8.0)).floor(),
-        y,
-        8.0,
-        20.0,
-        u32::MAX,
-    );
-    let color = if active {
+    let lit = active && (hover || can_change_value || dragging);
+    if crate::ui_style::slider(batch, atlas, [x, y, w, 20.0], value, lit) {
+    } else {
+        nine_slice(batch, atlas, track, x, y, w, 20.0, u32::MAX);
+        nine_slice(
+            batch,
+            atlas,
+            handle,
+            x + (value.clamp(0.0, 1.0) * (w - 8.0)).floor(),
+            y,
+            8.0,
+            20.0,
+            u32::MAX,
+        );
+    }
+    let color = crate::ui_style::button_text(active, false).unwrap_or(if active {
         u32::MAX
     } else {
         rgba(160, 160, 160, 255)
-    };
+    });
     centered_text(batch, atlas, label, x + 2.0, y + 6.0, w - 4.0, color);
 }
 #[cfg(test)]
@@ -516,6 +541,9 @@ pub fn menu_background(
     h: f32,
     in_world: bool,
 ) {
+    if crate::ui_style::menu_background(batch, atlas, [x, y, w, h], in_world) {
+        return;
+    }
     let sprite = if in_world {
         "gui/inworld_menu_background"
     } else {
@@ -535,6 +563,9 @@ pub fn separators(
     footer_top: f32,
     in_world: bool,
 ) {
+    if crate::ui_style::separators(batch, atlas, header_bottom, footer_top) {
+        return;
+    }
     let (header, footer) = if in_world {
         (
             "gui/inworld_header_separator",
@@ -575,6 +606,14 @@ pub fn list_background(
     bottom: f32,
     in_world: bool,
 ) {
+    if crate::ui_style::list_background(
+        batch,
+        atlas,
+        [0.0, top, batch.width, bottom - top],
+        in_world,
+    ) {
+        return;
+    }
     let sprite = if in_world {
         "gui/inworld_menu_list_background"
     } else {

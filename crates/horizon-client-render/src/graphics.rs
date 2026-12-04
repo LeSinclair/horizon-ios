@@ -352,6 +352,8 @@ impl Graphics {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Graphics {
     pub preset: Preset,
+    /// How the menus look (Options › Horizon › UI Style).
+    pub ui_style: crate::ui_style::UiStyle,
     /// Distant surface terrain range, in chunks; 0 disables LODs.
     pub lod_distance: u32,
     /// How finely far terrain is drawn; Full unless the player picks Reduced.
@@ -434,6 +436,7 @@ impl Default for Graphics {
     fn default() -> Self {
         Self {
             preset: Preset::Custom,
+            ui_style: crate::ui_style::UiStyle::Minecraft,
             lod_distance: 0,
             far_detail: FarDetail::Full,
             cave_culling: true,
@@ -529,6 +532,9 @@ impl Graphics {
                 "workers" => g.workers = number(g.workers).min(64),
                 "resolutionScale" => g.resolution_scale = number(g.resolution_scale).clamp(50, 200),
                 "fxaa" => g.fxaa = flag(g.fxaa),
+                "uiStyle" => {
+                    g.ui_style = crate::ui_style::UiStyle::from_key(value).unwrap_or(g.ui_style)
+                }
                 "taa" => g.taa = flag(g.taa),
                 "upscaling" => g.upscaling = Upscaling::parse(value),
                 "screenshotQuality" => {
@@ -581,7 +587,7 @@ impl Graphics {
     }
     pub fn serialize(&self) -> String {
         format!(
-            "preset:{}\nlodDistance:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\nfxaa:{}\ntaa:{}\nupscaling:{}\nscreenshotQuality:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiBrightness:{}\nhdrKey:{}\nbatteryMode:{}\nshadowCache:{}\nshaderShadowQuality:{}\nmaxShadowRenderDistance:{}\ngraphicsApi:{}\npickedShaderPack:{}\n",
+            "preset:{}\nlodDistance:{}\nfarDetail:{}\ncaveCulling:{}\nentityCulling:{}\nchunkUpdates:{}\nuploadBudgetKiB:{}\ntextureBudgetMiB:{}\nsky:{}\nfog:{}\nweather:{}\nanimatedTextures:{}\nditherCutoutMips:{}\npresentMode:{}\nframePacing:{}\nworkers:{}\noverlay:{}\nresolutionScale:{}\nfxaa:{}\ntaa:{}\nupscaling:{}\nscreenshotQuality:{}\nhdr:{}\nhdrPaperWhite:{}\nhdrPeak:{}\nhdrBlackLevel:{}\nhdrUiBrightness:{}\nhdrKey:{}\nbatteryMode:{}\nshadowCache:{}\nshaderShadowQuality:{}\nmaxShadowRenderDistance:{}\ngraphicsApi:{}\npickedShaderPack:{}\nuiStyle:{}\n",
             self.preset.name(),
             self.lod_distance,
             self.far_detail.name(),
@@ -623,6 +629,7 @@ impl Graphics {
             self.shader_shadow_distance,
             self.api.name(),
             self.shader_pack,
+            self.ui_style.key(),
         )
     }
     /// Binds Horizon's graphics key `name` (`HDR_KEY`); false for another name.
@@ -740,6 +747,7 @@ mod tests {
     fn round_trips() {
         let g = Graphics {
             preset: Preset::Balanced,
+            ui_style: crate::ui_style::UiStyle::Iphone,
             lod_distance: 256,
             far_detail: FarDetail::Reduced,
             cave_culling: false,

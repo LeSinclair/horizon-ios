@@ -1440,7 +1440,8 @@ impl Title {
         let saves = self.saves.clone();
         let folder = world.folder.clone();
         std::thread::spawn(move || {
-            let _ = send.send(world_management::backup_file(&saves, &folder).map_err(|e| e.to_string()));
+            let _ = send
+                .send(world_management::backup_file(&saves, &folder).map_err(|e| e.to_string()));
         });
         self.backup_shown.set(false);
         self.backup = Some(receive);
@@ -2984,7 +2985,8 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 "gui/sprites/widget/button"
             };
             // Nine-slice approximation: left and right halves of the 200-wide sprite.
-            if let Some(r) = atlas.sprites.get(sprite).copied() {
+            if crate::ui_style::widget(batch, atlas, sprite, [b.x, b.y, b.w, 20.0], u32::MAX) {
+            } else if let Some(r) = atlas.sprites.get(sprite).copied() {
                 let half = b.w / 2.0;
                 let mut left = r;
                 left.u1 = r.u0 + (r.u1 - r.u0) * (half / r.w as f32);
@@ -2993,11 +2995,11 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 right.u0 = r.u1 - (r.u1 - r.u0) * (half / r.w as f32);
                 batch.rect_uv(b.x + half, b.y, half, 20.0, right, u32::MAX);
             }
-            let color = if b.enabled {
+            let color = crate::ui_style::button_text(b.enabled, hover).unwrap_or(if b.enabled {
                 u32::MAX
             } else {
                 rgba(160, 160, 160, 255)
-            };
+            });
             if let Some((icon, size)) = b.icon {
                 // CenteredIcon divides the button and sprite sizes separately:
                 // a 15px icon in a 20px button starts at 10 - 7 = 3, not 2.

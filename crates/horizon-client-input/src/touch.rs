@@ -1221,6 +1221,8 @@ pub enum Menu {
     /// Scroll lines, positive up (as a wheel turned away): fractions of one while a finger
     /// drags a list, so it follows smoothly.
     Wheel(f32),
+    /// A shift-click there (an inventory's quick move to the other side).
+    QuickMove(f32, f32),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1958,6 +1960,215 @@ impl TouchControls {
     }
 }
 
+/// Held still this long on an inventory slot: half the stack picked up (a right click), or with
+/// a stack carried, one item put down (and a slide then puts one in each slot, as the right
+/// mouse button's drag).
+pub const HOLD_TO_SPLIT: Duration = Duration::from_millis(350);
+
+/// Where an inventory finger landed, as the game sees it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SlotTouch {
+    pub slot: usize,
+    /// A stack was on the cursor.
+    pub carrying: bool,
+    /// The slot held something.
+    pub has_item: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SlotMode {
+    /// Down, not yet a tap, a drag or a hold.
+    Pending,
+    /// Carrying the stack it picked up from its slot to another (drag and drop).
+    Moving,
+    /// A carried stack spread over the slots with the button down (the mouse's drag: the left
+    /// button evenly, the right one an item each).
+    Spreading { right: bool },
+    /// Held still: half the stack picked up; a slide to another slot puts it there.
+    Held,
+    /// Lifting does nothing more.
+    Done,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct SlotFinger {
+    id: u64,
+    touch: SlotTouch,
+    start: (f32, f32),
+    at: (f32, f32),
+    since: Instant,
+    mode: SlotMode,
+}
+
+/// A finger on an inventory's slots, made for touch (where the mouse's gestures are clumsy):
+/// - tap: a click (pick up, put down, swap);
+/// - double tap: the stack the first tap picked up goes back and quick-moves (shift-click) to
+///   the other side;
+/// - slide from a stack: drag and drop it to the slot it is let go over (back where it was if
+///   that is no slot);
+/// - hold: half the stack (a right click), then a slide puts it in another slot;
+/// - with a stack carried, slide: spread it evenly; hold, then slide: one item in each slot;
+/// - a second finger's tap: a right click where the first is.
+#[derive(Clone, Debug, Default)]
+pub struct InventoryTouch {
+    finger: Option<SlotFinger>,
+    second: Option<(u64, Instant)>,
+    /// The last tap that picked a stack up: its slot and when.
+    picked: Option<(usize, Instant)>,
+}
+
+fn click((x, y): (f32, f32), right: bool) -> Vec<Menu> {
+    vec![Menu::Move(x, y), Menu::Press(right), Menu::Release(right)]
+}
+
+impl InventoryTouch {
+    /// A finger is down on the slots (or a second one beside it).
+    pub fn active(&self) -> bool {
+        self.finger.is_some() || self.second.is_some()
+    }
+
+    /// Finger `id` is one of these.
+    pub fn owns(&self, id: u64) -> bool {
+        self.finger.is_some_and(|f| f.id == id) || self.second.is_some_and(|(s, _)| s == id)
+    }
+
+    /// The carried stack follows a finger here (drawn above it, so it can be seen).
+    pub fn dragging(&self) -> bool {
+        self.finger.is_some_and(|f| f.mode != SlotMode::Pending)
+    }
+
+    /// A finger lands on slot `touch.slot` (or, with one down already, a second finger).
+    pub fn down(&mut self, id: u64, at: (f32, f32), now: Instant, touch: SlotTouch) -> Vec<Menu> {
+        if self.finger.is_some() {
+            if self.second.is_none() {
+                self.second = Some((id, now));
+            }
+            return Vec::new();
+        }
+        self.finger = Some(SlotFinger {
+            id,
+            touch,
+            start: at,
+            at,
+            since: now,
+            mode: SlotMode::Pending,
+        });
+        vec![Menu::Move(at.0, at.1)]
+    }
+
+    pub fn moved(&mut self, id: u64, at: (f32, f32)) -> Vec<Menu> {
+        let second = self.second.is_some();
+        let Some(f) = self.finger.as_mut().filter(|f| f.id == id) else {
+            return Vec::new();
+        };
+        f.at = at;
+        let mut out = Vec::new();
+        if f.mode == SlotMode::Pending {
+            if second || distance(f.start, at) <= SLOP {
+                return out;
+            }
+            f.mode = if f.touch.carrying {
+                out.push(Menu::Move(f.start.0, f.start.1));
+                out.push(Menu::Press(false));
+                SlotMode::Spreading { right: false }
+            } else if f.touch.has_item {
+                out.extend(click(f.start, false));
+                SlotMode::Moving
+            } else {
+                SlotMode::Done
+            };
+        }
+        out.push(Menu::Move(at.0, at.1));
+        out
+    }
+
+    /// A finger lifts; `under`: the slot under it now.
+    pub fn up(
+        &mut self,
+        id: u64,
+        now: Instant,
+        under: Option<usize>,
+        cancelled: bool,
+    ) -> Vec<Menu> {
+        if let Some((second, since)) = self.second
+            && second == id
+        {
+            self.second = None;
+            if let Some(f) = self.finger.as_mut()
+                && !cancelled
+                && f.mode == SlotMode::Pending
+                && now.duration_since(since) < TAP
+            {
+                f.mode = SlotMode::Done;
+                return click(f.at, true);
+            }
+            return Vec::new();
+        }
+        let Some(f) = self.finger.filter(|f| f.id == id) else {
+            return Vec::new();
+        };
+        self.finger = None;
+        match f.mode {
+            SlotMode::Spreading { right } => vec![Menu::Release(right)],
+            // Let go over no slot (or cancelled): the stack goes back.
+            SlotMode::Moving if cancelled || under.is_none() => click(f.start, false),
+            SlotMode::Moving => click(f.at, false),
+            _ if cancelled => Vec::new(),
+            SlotMode::Pending => {
+                let double = self.picked.is_some_and(|(slot, at)| {
+                    slot == f.touch.slot && now.duration_since(at) <= DOUBLE_TAP
+                });
+                if double && f.touch.carrying {
+                    self.picked = None;
+                    let mut out = click(f.at, false);
+                    out.push(Menu::QuickMove(f.at.0, f.at.1));
+                    out
+                } else {
+                    self.picked =
+                        (!f.touch.carrying && f.touch.has_item).then_some((f.touch.slot, now));
+                    click(f.at, false)
+                }
+            }
+            SlotMode::Held => match under {
+                Some(slot) if slot != f.touch.slot => click(f.at, false),
+                _ => Vec::new(),
+            },
+            SlotMode::Done => Vec::new(),
+        }
+    }
+
+    /// Once a frame: a finger held still long enough splits.
+    pub fn frame(&mut self, now: Instant) -> Vec<Menu> {
+        if self.second.is_some() {
+            return Vec::new();
+        }
+        let Some(f) = self.finger.as_mut().filter(|f| {
+            f.mode == SlotMode::Pending && now.duration_since(f.since) >= HOLD_TO_SPLIT
+        }) else {
+            return Vec::new();
+        };
+        if f.touch.carrying {
+            f.mode = SlotMode::Spreading { right: true };
+            vec![Menu::Move(f.start.0, f.start.1), Menu::Press(true)]
+        } else if f.touch.has_item {
+            f.mode = SlotMode::Held;
+            click(f.start, true)
+        } else {
+            f.mode = SlotMode::Done;
+            Vec::new()
+        }
+    }
+
+    /// The screen closed under the fingers: whatever is held lets go.
+    pub fn release_all(&mut self) -> Vec<Menu> {
+        self.second = None;
+        match self.finger.take().map(|f| f.mode) {
+            Some(SlotMode::Spreading { right }) => vec![Menu::Release(right)],
+            _ => Vec::new(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2481,6 +2692,106 @@ mod tests {
         );
         assert!(t.frame(&l, ms(now, 900)).is_empty());
         assert!(t.up(1, ms(now, 950)).is_empty());
+    }
+
+    fn slot(slot: usize, carrying: bool, has_item: bool) -> SlotTouch {
+        SlotTouch {
+            slot,
+            carrying,
+            has_item,
+        }
+    }
+
+    #[test]
+    fn inventory_tap_clicks_and_a_double_tap_quick_moves() {
+        let mut t = InventoryTouch::default();
+        let now = Instant::now();
+        let a = (10.0, 10.0);
+        assert_eq!(
+            t.down(1, a, now, slot(3, false, true)),
+            vec![Menu::Move(10.0, 10.0)]
+        );
+        assert_eq!(t.up(1, ms(now, 80), Some(3), false), click(a, false));
+        // The first tap picked the stack up: the second puts it back and shift-clicks it.
+        t.down(2, a, ms(now, 150), slot(3, true, false));
+        let mut want = click(a, false);
+        want.push(Menu::QuickMove(10.0, 10.0));
+        assert_eq!(t.up(2, ms(now, 200), Some(3), false), want);
+        // Too late for a double tap: a plain click.
+        t.down(3, a, ms(now, 1000), slot(3, false, true));
+        t.up(3, ms(now, 1050), Some(3), false);
+        t.down(4, a, ms(now, 1600), slot(3, true, false));
+        assert_eq!(t.up(4, ms(now, 1650), Some(3), false), click(a, false));
+    }
+
+    #[test]
+    fn inventory_drag_and_drop_moves_a_stack_and_puts_it_back_off_the_slots() {
+        let mut t = InventoryTouch::default();
+        let now = Instant::now();
+        t.down(1, (10.0, 10.0), now, slot(3, false, true));
+        let mut want = click((10.0, 10.0), false);
+        want.push(Menu::Move(30.0, 10.0));
+        assert_eq!(t.moved(1, (30.0, 10.0)), want);
+        assert!(t.dragging());
+        assert_eq!(
+            t.up(1, ms(now, 300), Some(4), false),
+            click((30.0, 10.0), false)
+        );
+        // Let go over no slot: back where it came from.
+        t.down(1, (10.0, 10.0), now, slot(3, false, true));
+        t.moved(1, (90.0, 90.0));
+        assert_eq!(
+            t.up(1, ms(now, 300), None, false),
+            click((10.0, 10.0), false)
+        );
+        // An empty slot has nothing to drag.
+        t.down(1, (10.0, 10.0), now, slot(3, false, false));
+        assert_eq!(t.moved(1, (30.0, 10.0)), vec![Menu::Move(30.0, 10.0)]);
+        assert!(t.up(1, ms(now, 300), Some(4), false).is_empty());
+    }
+
+    #[test]
+    fn inventory_hold_splits_and_carried_stacks_spread() {
+        let mut t = InventoryTouch::default();
+        let now = Instant::now();
+        let a = (10.0, 10.0);
+        t.down(1, a, now, slot(3, false, true));
+        assert!(t.frame(ms(now, 200)).is_empty());
+        assert_eq!(t.frame(ms(now, 400)), click(a, true));
+        t.moved(1, (30.0, 10.0));
+        assert_eq!(
+            t.up(1, ms(now, 600), Some(4), false),
+            click((30.0, 10.0), false)
+        );
+        // Carrying: a slide spreads with the left button, a hold first with the right one.
+        t.down(1, a, now, slot(3, true, false));
+        assert_eq!(
+            t.moved(1, (30.0, 10.0)),
+            vec![
+                Menu::Move(10.0, 10.0),
+                Menu::Press(false),
+                Menu::Move(30.0, 10.0)
+            ]
+        );
+        assert_eq!(
+            t.up(1, ms(now, 300), Some(4), false),
+            vec![Menu::Release(false)]
+        );
+        t.down(1, a, now, slot(3, true, false));
+        assert_eq!(
+            t.frame(ms(now, 400)),
+            vec![Menu::Move(10.0, 10.0), Menu::Press(true)]
+        );
+        assert_eq!(
+            t.up(1, ms(now, 500), Some(3), false),
+            vec![Menu::Release(true)]
+        );
+        // A second finger's tap: a right click where the first is.
+        t.down(1, a, now, slot(3, false, true));
+        t.down(2, (50.0, 50.0), ms(now, 20), slot(9, false, false));
+        assert_eq!(t.up(2, ms(now, 100), Some(9), false), click(a, true));
+        assert!(t.up(1, ms(now, 150), Some(3), false).is_empty());
+        assert!(!t.active());
     }
 
     #[test]

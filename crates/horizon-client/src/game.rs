@@ -121,6 +121,7 @@ mod explosion;
 mod extras;
 mod falling_damage;
 mod fangs;
+mod feel;
 mod fireworks;
 mod fishing;
 mod fov;
@@ -165,6 +166,7 @@ mod lan_trading;
 mod lan_vehicles;
 mod lan_waypoints;
 mod launch_api;
+mod launcher_app;
 mod leads;
 mod level_particles;
 mod levels;
@@ -181,7 +183,6 @@ mod mob_gear;
 mod mob_looting;
 mod mob_sounds;
 mod mod_touch;
-mod stick_keys;
 mod mods;
 mod mount_menu;
 mod mounts;
@@ -189,8 +190,6 @@ mod moving_pistons;
 mod music;
 mod names;
 mod narrator;
-mod phone;
-mod feel;
 mod native_biome_colors;
 mod native_block_entity_draw;
 mod native_components;
@@ -215,20 +214,18 @@ mod natural_spawning;
 mod nautili;
 mod net_harness;
 mod nether_portal;
-mod launcher_app;
 mod no_resources;
 mod ominous_item_spawner;
 mod options;
 mod packs;
 mod pad;
 mod pad_menu;
-mod touch;
-mod touch_editor;
 mod paintings;
 mod pandas;
 mod passengers;
 mod persist;
 mod perspective;
+mod phone;
 mod pick_entity;
 mod pickups;
 mod piglins;
@@ -284,6 +281,7 @@ mod station_control;
 mod stations;
 mod stats;
 mod stats_screen;
+mod stick_keys;
 mod storage;
 mod structure_blocks;
 mod structure_edit;
@@ -300,6 +298,8 @@ mod text_displays;
 mod titles;
 mod tnt;
 mod totem;
+mod touch;
+mod touch_editor;
 mod trading;
 mod transient_blocks;
 mod trial_spawner;
@@ -3068,7 +3068,10 @@ impl Game<'_> {
             ));
         }
         // Touch controls' tap interact: through the point under the finger (`game/touch.rs`).
-        let dir = self.touch.aim.unwrap_or_else(|| view_vector(self.yaw, self.pitch));
+        let dir = self
+            .touch
+            .aim
+            .unwrap_or_else(|| view_vector(self.yaw, self.pitch));
         Some((self.eye_position()?, dir))
     }
     /// `Player.blockInteractionRange`: the block pick's and mining's reach.
@@ -7402,8 +7405,8 @@ impl Game<'_> {
             // A controller or the touch controls hold it without the keyboard's modifier: the
             // Sprint button and the stick's push send the sprint key, which this used to let go
             // of on the next frame (so touch sprinting never stuck).
-            let held_elsewhere = self.pad.holds_action(&self.settings.controller, mapping)
-                || self.touch_holds(slot);
+            let held_elsewhere =
+                self.pad.holds_action(&self.settings.controller, mapping) || self.touch_holds(slot);
             if !held && !held_elsewhere {
                 self.toggles.0[slot].set_down(false, needs_toggle);
                 self.sync_toggle(slot);
@@ -7780,7 +7783,18 @@ impl Game<'_> {
             }
             stack.count = left;
         }
-        self.draw_item(batch, &stack, self.cursor.0 - 8.0, self.cursor.1 - 8.0);
+        // A finger dragging it would hide it: it rides above the fingertip.
+        let lift = if self.touch.inventory.dragging() {
+            14.0
+        } else {
+            0.0
+        };
+        self.draw_item(
+            batch,
+            &stack,
+            self.cursor.0 - 8.0,
+            self.cursor.1 - 8.0 - lift,
+        );
     }
     /// The quick craft drag in progress, as the menu engine previews it.
     fn drag_view(&mut self) -> Option<DragView> {
@@ -11058,6 +11072,10 @@ impl Game<'_> {
             None => horizon_client::mobs::Damage::of(horizon_client::mobs::DamageKind::Generic),
         };
         let landed = self.hurt_by_player(index, amount, source);
+        if landed {
+            // A hit that landed taps the phone (a miss or a blocked one doesn't).
+            self.haptic(horizon_client::phone::ios::Haptic::Medium);
+        }
         if landed && old_health > 0.0 && !self.mobs[index].alive() {
             self.native_kill_event(index);
         }
@@ -16213,7 +16231,9 @@ impl Game<'_> {
                     }
                     // A phone's notch and home indicator (zero elsewhere): the GUI keeps clear.
                     if let Some(w) = &self.window {
-                        horizon_client::hud::set_safe_area(horizon_client::window::safe_area_insets(w));
+                        horizon_client::hud::set_safe_area(
+                            horizon_client::window::safe_area_insets(w),
+                        );
                     }
                 }
                 WindowEvent::RedrawRequested => {
@@ -16357,7 +16377,9 @@ impl Game<'_> {
                     }
                     // A phone's notch and home indicator (zero elsewhere): the GUI keeps clear.
                     if let Some(w) = &self.window {
-                        horizon_client::hud::set_safe_area(horizon_client::window::safe_area_insets(w));
+                        horizon_client::hud::set_safe_area(
+                            horizon_client::window::safe_area_insets(w),
+                        );
                     }
                     self.observe_fullscreen();
                 }
@@ -17207,7 +17229,10 @@ impl Game<'_> {
                             );
                         }
                     }
-                    let gpu = self.renderer.as_ref().and_then(|r| r.gpu_times.last().copied());
+                    let gpu = self
+                        .renderer
+                        .as_ref()
+                        .and_then(|r| r.gpu_times.last().copied());
                     self.phone_frame(elapsed, now.elapsed(), gpu.filter(|_| rendered));
                     if let Some(r) = self.renderer.as_mut() {
                         let cpu = now.elapsed().saturating_sub(r.last_wait);
@@ -19259,6 +19284,7 @@ fn start_game<'a>(
     if let Some(d) = options.distance_override {
         settings.render_distance = d;
     }
+    horizon_client::ui_style::set(settings.horizon.ui_style);
     let mut game = Game::new(res, pack, gui, options, settings, audio, prepared)?;
     game.rest_loader = rest_loader;
     game.ui.vanilla_root = vanilla_root;

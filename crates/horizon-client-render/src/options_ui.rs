@@ -8,12 +8,12 @@ pub use crate::settings::Opt;
 
 use crate::{
     gamepad::{self, GlyphStyle},
-    touch::{ButtonStyle, CrosshairMode, Scheme, TouchMode},
     hud::{HudAtlas, HudBatch, rgba},
     keybinds::{self, CATEGORIES, KeyBinds, MAPPINGS},
     lang::{self, LanguageInfo},
     settings::{SOUND_SOURCES, Settings},
     text::{self, Style, Text},
+    touch::{ButtonStyle, CrosshairMode, Scheme, TouchMode},
     ui,
 };
 
@@ -297,6 +297,7 @@ impl Opt {
             Opt::TouchSize => "horizon.options.touch_size",
             Opt::TouchOpacity => "horizon.options.touch_opacity",
             Opt::TouchStyle => "horizon.options.touch_style",
+            Opt::UiStyle => "horizon.options.ui_style",
             Opt::TouchHaptics => "horizon.options.touch_haptics",
             Opt::TouchGyro => "horizon.options.touch_gyro",
             Opt::TouchGyroAim => "horizon.options.touch_gyro_aim",
@@ -859,6 +860,11 @@ impl Opt {
                 ButtonStyle::Rounded => "horizon.options.touch_style.rounded",
                 ButtonStyle::Blocky => "horizon.options.touch_style.blocky",
             }),
+            Opt::UiStyle => tr(match s.horizon.ui_style {
+                crate::ui_style::UiStyle::Minecraft => "horizon.options.ui_style.minecraft",
+                crate::ui_style::UiStyle::Horizon => "horizon.options.ui_style.horizon",
+                crate::ui_style::UiStyle::Iphone => "horizon.options.ui_style.iphone",
+            }),
             Opt::PadKeyboard => tr(match s.controller.keyboard {
                 gamepad::TextKeyboard::Auto => "horizon.options.keyboard.auto",
                 gamepad::TextKeyboard::Horizon => "horizon.options.keyboard.horizon",
@@ -1142,7 +1148,10 @@ impl Opt {
             Opt::PadToggleSneak => s.controller.toggle_sneak = !s.controller.toggle_sneak,
             Opt::TouchMode => {
                 let all = TouchMode::ALL;
-                let i = all.iter().position(|m| *m == s.controller.touch).unwrap_or(0) as u8;
+                let i = all
+                    .iter()
+                    .position(|m| *m == s.controller.touch)
+                    .unwrap_or(0) as u8;
                 s.controller.touch = all[usize::from(next(i, 3))];
             }
             Opt::TouchScheme => {
@@ -1177,6 +1186,10 @@ impl Opt {
                     .position(|m| *m == s.controller.touch_style)
                     .unwrap_or(0) as u8;
                 s.controller.touch_style = all[usize::from(next(i, 3))];
+            }
+            Opt::UiStyle => {
+                s.horizon.ui_style = s.horizon.ui_style.next();
+                crate::ui_style::set(s.horizon.ui_style);
             }
             Opt::PadPreset => gamepad::PadPreset::next(&s.controller).apply(&mut s.controller),
             Opt::TouchPreset => gamepad::TouchPreset::next(&s.controller).apply(&mut s.controller),
@@ -2261,7 +2274,11 @@ impl OptionsUi {
         }
     }
     /// What the graphics screens' and Video Settings' actions do here.
-    fn graphics_events(&mut self, s: &mut Settings, actions: Vec<crate::graphics_ui::Action>) -> Vec<Event> {
+    fn graphics_events(
+        &mut self,
+        s: &mut Settings,
+        actions: Vec<crate::graphics_ui::Action>,
+    ) -> Vec<Event> {
         use crate::graphics_ui::Action;
         let mut events = Vec::new();
         for action in actions {
@@ -2537,53 +2554,53 @@ impl OptionsUi {
                 // buttons; each opens a page built from vanilla's widgets.
                 let open =
                     |key: &str, page: Page| button(0.0, 0.0, 150.0, tr(key), Act::Push(page));
-                let rows: Vec<Row> = vec![
-                    Row::Buttons(
-                        open("horizon.pages.open.graphics", Page::Graphics),
-                        Some(open(
-                            "horizon.pages.open.graphics_advanced",
-                            Page::GraphicsAdvanced,
-                        )),
-                    ),
-                    Row::Buttons(
-                        open("horizon.pages.open.shader_packs", Page::ShaderPacks),
-                        Some(open("horizon.pages.open.controller", Page::Controller)),
-                    ),
-                    Row::Buttons(
-                        open("horizon.pages.open.extras", Page::Extras),
-                        Some(open("horizon.pages.open.mods", Page::Mods)),
-                    ),
-                    Row::Buttons(
-                        open(
-                            "horizon.pages.open.split_setup",
-                            if self.split_guest {
-                                Page::SplitProfiles
-                            } else {
-                                Page::SplitSetup
-                            },
+                let rows: Vec<Row> =
+                    vec![
+                        Row::Big(Opt::UiStyle),
+                        Row::Buttons(
+                            open("horizon.pages.open.graphics", Page::Graphics),
+                            Some(open(
+                                "horizon.pages.open.graphics_advanced",
+                                Page::GraphicsAdvanced,
+                            )),
                         ),
-                        None,
-                    ),
-                    // No AI hides the AI Agent page and everything AI.
-                    Row::Buttons(
-                        self.extra_button(s, crate::extras::Item::DiscordPresence),
-                        Some(if s.extras.no_ai {
-                            self.extra_button(s, crate::extras::Item::NoAi)
-                        } else {
-                            open("horizon.pages.open.agent", Page::Agent)
-                        }),
-                    ),
-                ]
-                .into_iter()
-                .chain(
-                    (!s.extras.no_ai).then(|| {
+                        Row::Buttons(
+                            open("horizon.pages.open.shader_packs", Page::ShaderPacks),
+                            Some(open("horizon.pages.open.controller", Page::Controller)),
+                        ),
+                        Row::Buttons(
+                            open("horizon.pages.open.extras", Page::Extras),
+                            Some(open("horizon.pages.open.mods", Page::Mods)),
+                        ),
+                        Row::Buttons(
+                            open(
+                                "horizon.pages.open.split_setup",
+                                if self.split_guest {
+                                    Page::SplitProfiles
+                                } else {
+                                    Page::SplitSetup
+                                },
+                            ),
+                            None,
+                        ),
+                        // No AI hides the AI Agent page and everything AI.
+                        Row::Buttons(
+                            self.extra_button(s, crate::extras::Item::DiscordPresence),
+                            Some(if s.extras.no_ai {
+                                self.extra_button(s, crate::extras::Item::NoAi)
+                            } else {
+                                open("horizon.pages.open.agent", Page::Agent)
+                            }),
+                        ),
+                    ]
+                    .into_iter()
+                    .chain((!s.extras.no_ai).then(|| {
                         Row::Buttons(self.extra_button(s, crate::extras::Item::NoAi), None)
-                    }),
-                )
-                .collect();
+                    }))
+                    .collect();
                 // A phone or tablet has no Discord app to show presence in and no agent socket.
                 if cfg!(any(target_os = "ios", target_os = "android")) {
-                    rows.into_iter().take(4).collect()
+                    rows.into_iter().take(5).collect()
                 } else {
                     rows
                 }
@@ -2758,7 +2775,13 @@ impl OptionsUi {
             }
             // Bedrock's Settings › Touch, in its order, after the layout editor's button.
             Page::Touch => std::iter::once(Row::Buttons(
-                button(0.0, 0.0, 310.0, tr("horizon.options.touch_layout"), Act::TouchLayout),
+                button(
+                    0.0,
+                    0.0,
+                    310.0,
+                    tr("horizon.options.touch_layout"),
+                    Act::TouchLayout,
+                ),
                 None,
             ))
             .chain(pairs(&[
@@ -2774,6 +2797,7 @@ impl OptionsUi {
                 Opt::TouchSize,
                 Opt::TouchOpacity,
                 Opt::TouchStyle,
+                Opt::UiStyle,
                 Opt::TouchHaptics,
                 Opt::TouchGyro,
                 Opt::TouchGyroAim,
@@ -7112,6 +7136,11 @@ mod tests {
         assert_eq!(s.controller.touch_size, 1.0);
         Opt::TouchStyle.cycle(&mut s, false, [854, 480]);
         assert_eq!(s.controller.touch_style, ButtonStyle::Rounded);
+        // UI Style is its own setting: the touch buttons keep theirs.
+        Opt::UiStyle.cycle(&mut s, false, [854, 480]);
+        assert_eq!(s.horizon.ui_style, crate::ui_style::UiStyle::Horizon);
+        assert_eq!(s.controller.touch_style, ButtonStyle::Rounded);
+        crate::ui_style::set(crate::ui_style::UiStyle::Minecraft);
         let off = Opt::TouchGyro.label(&s).plain();
         Opt::TouchGyro.set_slider(&mut s, 0.5);
         assert_eq!(s.controller.touch_gyro, 0.5);

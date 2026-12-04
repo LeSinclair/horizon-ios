@@ -8,19 +8,22 @@
 //! picks (`Game::aim`) run through the point under it instead of the middle of the screen, and
 //! the crosshair is hidden. On by default on iPhone and iPad while no controller plays
 //! (Options › Controls › Touch Controls, stored in horizon-controller.txt).
-use horizon_client::phone::ios::Haptic;
 use super::event_loop::EventLoopCtl;
 use super::{Game, Screen};
 use horizon_client::{
     hud::{HudAtlas, HudBatch, rgba},
     keybinds::{KeyBinds, key_code},
     keymapping::SNEAK,
-    touch::{ButtonStyle, Context, Control, Layout, Menu, Play, SPRINT_PUSH, Scheme, TouchControls},
+    touch::{
+        ButtonStyle, Context, Control, Layout, Menu, Play, SPRINT_PUSH, Scheme, TouchControls,
+    },
 };
 use std::time::Instant;
 use winit::{
     dpi::PhysicalPosition,
-    event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent},
+    event::{
+        DeviceId, ElementState, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent,
+    },
 };
 
 /// Degrees the view turns per point (a 1/160 inch on a phone) of swipe at the default
@@ -52,6 +55,8 @@ pub(super) struct TouchState {
     wheel_carry: f32,
     /// Touch Controls › Customize Layout is open (`touch_editor`).
     pub(super) editor: Option<horizon_client::touch::LayoutEditor>,
+    /// Fingers on an inventory's slots: tap, double tap, drag and drop, hold to split.
+    pub(super) inventory: horizon_client::touch::InventoryTouch,
 }
 
 impl Game<'_> {
@@ -69,7 +74,8 @@ impl Game<'_> {
     /// setting turns it on (on servers, by default).
     pub(super) fn touch_scheme(&self) -> horizon_client::touch::Scheme {
         let c = &self.settings.controller;
-        c.touch_crosshair.scheme(c.touch_scheme, self.external_server())
+        c.touch_crosshair
+            .scheme(c.touch_scheme, self.external_server())
     }
 
     /// The layout for this GUI, with the buttons the player's state calls for (Up and Down
@@ -143,7 +149,9 @@ impl Game<'_> {
                 TouchPhase::Ended | TouchPhase::Cancelled if self.mod_touch_release(id) => {
                     Vec::new()
                 }
-                TouchPhase::Started if let Some(button) = self.touch_chat_button_hit(&batch, at) => {
+                TouchPhase::Started
+                    if let Some(button) = self.touch_chat_button_hit(&batch, at) =>
+                {
                     self.touch_chat_button(button);
                     Vec::new()
                 }
@@ -153,13 +161,30 @@ impl Game<'_> {
                     }
                     Vec::new()
                 }
+                TouchPhase::Started
+                    if let Some(out) = self.inventory_touch_down(&batch, id, at, now) =>
+                {
+                    out
+                }
+                TouchPhase::Moved if self.touch.inventory.owns(id) => {
+                    self.touch.inventory.moved(id, at)
+                }
+                TouchPhase::Ended | TouchPhase::Cancelled if self.touch.inventory.owns(id) => {
+                    let under = self.slot_at(&batch, at.0, at.1);
+                    let cancelled = touch.phase == TouchPhase::Cancelled;
+                    self.touch.inventory.up(id, now, under, cancelled)
+                }
                 TouchPhase::Started => {
                     self.touch_keyboard(at);
                     // A scroll bar under the fingertip (8 GUI px either side of it) is taken
                     // hold of, as by the mouse.
                     let bar = horizon_client::ui::scrollbar_near(at, 8.0);
                     // A fingertip just beside a button (in the gaps between rows) presses it.
-                    let at = if bar.is_none() { snap_to_target(at) } else { at };
+                    let at = if bar.is_none() {
+                        snap_to_target(at)
+                    } else {
+                        at
+                    };
                     let out = self.touch.controls.menu_down(id, at, now, bar);
                     // On a slider (last frame's targets): sliding sideways moves it at once.
                     if let Some(row) = slider_row(at) {
@@ -244,6 +269,12 @@ impl Game<'_> {
         let now = Instant::now();
         if self.touch.in_menu {
             let out = self.touch.controls.menu_frame(now);
+            self.touch_menu(event_loop, &batch, out);
+            let out = if self.screen == Screen::Inventory && self.title.is_none() {
+                self.touch.inventory.frame(now)
+            } else {
+                self.touch.inventory.release_all()
+            };
             self.touch_menu(event_loop, &batch, out);
         } else {
             let layout = self.touch_layout(&batch);
@@ -364,15 +395,11 @@ impl Game<'_> {
                 Play::Descend(down) => (DESCEND, down),
                 Play::Hotbar(slot) => {
                     if self.screen == Screen::Playing && self.title.is_none() {
-                        if self.selected != slot {
-                            self.haptic(Haptic::Selection);
-                        }
                         self.selected = slot;
                     }
                     continue;
                 }
                 Play::Back => {
-                    self.haptic(Haptic::Light);
                     if let Err(e) = self.pad_back() {
                         log::warn!("Horizon: touch pause: {e}");
                     }
@@ -396,10 +423,6 @@ impl Game<'_> {
                     continue;
                 }
             };
-            // A button pressed (holds on the world break or use: those swing instead).
-            if down && !matches!(action, "key.use" | "key.attack") {
-                self.haptic(Haptic::Light);
-            }
             if down {
                 // Pressed again before its held-back release went out.
                 if let Some(i) = self.touch.late_releases.iter().position(|a| *a == action) {
@@ -455,6 +478,7 @@ impl Game<'_> {
             }
         };
         let lifted = out.iter().any(|m| matches!(m, Menu::Release(_)));
+        let lifted = lifted && !self.touch.inventory.active();
         for menu in out {
             let event = match menu {
                 Menu::Move(x, y) => WindowEvent::CursorMoved {
@@ -474,6 +498,39 @@ impl Game<'_> {
                     state: ElementState::Released,
                     button: button(right),
                 },
+                Menu::QuickMove(x, y) => {
+                    // A shift-click: Shift held for just this click.
+                    let shift = winit::keyboard::ModifiersState::SHIFT;
+                    let had = self.modifiers.contains(shift);
+                    self.modifiers.insert(shift);
+                    let position = PhysicalPosition::new(
+                        f64::from(x * batch.scale + batch.offset[0]),
+                        f64::from(y * batch.scale + batch.offset[1]),
+                    );
+                    let events = [
+                        WindowEvent::CursorMoved {
+                            device_id: DeviceId::dummy(),
+                            position,
+                        },
+                        WindowEvent::MouseInput {
+                            device_id: DeviceId::dummy(),
+                            state: ElementState::Pressed,
+                            button: MouseButton::Left,
+                        },
+                        WindowEvent::MouseInput {
+                            device_id: DeviceId::dummy(),
+                            state: ElementState::Released,
+                            button: MouseButton::Left,
+                        },
+                    ];
+                    for event in events {
+                        self.handle_window_event(event_loop, id, event);
+                    }
+                    if !had {
+                        self.modifiers.remove(shift);
+                    }
+                    continue;
+                }
                 Menu::Wheel(lines) => {
                     // Lists that scroll by any amount follow the finger smoothly; the others
                     // still get whole lines.
@@ -495,9 +552,11 @@ impl Game<'_> {
                         phase: TouchPhase::Moved,
                     };
                     // The list scrolls; whatever control is under the finger stays as it is.
-                    horizon_client::ui::TOUCH_SCROLL.store(true, std::sync::atomic::Ordering::Relaxed);
+                    horizon_client::ui::TOUCH_SCROLL
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
                     self.handle_window_event(event_loop, id, event);
-                    horizon_client::ui::TOUCH_SCROLL.store(false, std::sync::atomic::Ordering::Relaxed);
+                    horizon_client::ui::TOUCH_SCROLL
+                        .store(false, std::sync::atomic::Ordering::Relaxed);
                     continue;
                 }
             };
@@ -513,6 +572,78 @@ impl Game<'_> {
             };
             self.handle_window_event(event_loop, id, event);
         }
+    }
+
+    /// A finger lands on an inventory: on a slot it is the inventory gestures'
+    /// (`InventoryTouch`), as is a second finger beside one; a tap outside the window with
+    /// nothing carried closes it, as iOS sheets do. `None`: the menu's usual gestures take it.
+    fn inventory_touch_down(
+        &mut self,
+        batch: &HudBatch,
+        id: u64,
+        at: (f32, f32),
+        now: Instant,
+    ) -> Option<Vec<Menu>> {
+        if self.screen != Screen::Inventory
+            || self.title.is_some()
+            || self.touch.controls.menu_fingers()
+        {
+            return None;
+        }
+        let carrying = self.carried.is_some();
+        let Some(slot) = self.slot_at(batch, at.0, at.1) else {
+            if self.touch.inventory.active() {
+                return Some(self.touch.inventory.down(
+                    id,
+                    at,
+                    now,
+                    horizon_client::touch::SlotTouch {
+                        slot: usize::MAX,
+                        carrying,
+                        has_item: false,
+                    },
+                ));
+            }
+            if !carrying && self.touch_outside_inventory(batch, at) {
+                self.touch.controls.ignore(id);
+                if let Err(e) = self.pad_back() {
+                    log::warn!("Horizon: touch close: {e}");
+                }
+                return Some(Vec::new());
+            }
+            return None;
+        };
+        let has_item = self.slot_view(slot).is_some();
+        let touch = horizon_client::touch::SlotTouch {
+            slot,
+            carrying,
+            has_item,
+        };
+        Some(self.touch.inventory.down(id, at, now, touch))
+    }
+
+    /// `at` is outside the inventory's window and its recipe book, on no widget.
+    fn touch_outside_inventory(&self, batch: &HudBatch, at: (f32, f32)) -> bool {
+        use horizon_client::container_screen::{Book, clicked_outside};
+        let on_widget = horizon_client::widgets::last_targets().iter().any(|t| {
+            let [x, y, w, h] = t.rect;
+            at.0 >= x - 2.0 && at.0 < x + w + 2.0 && at.1 >= y - 2.0 && at.1 < y + h + 2.0
+        });
+        if on_widget {
+            return false;
+        }
+        let book = self
+            .recipe_book_area(batch)
+            .map(|(visible, tab_hovered)| Book {
+                visible,
+                selected_tab_hovered: tab_hovered,
+            });
+        clicked_outside(
+            f64::from(at.0),
+            f64::from(at.1),
+            self.container_image(batch),
+            book,
+        )
     }
 
     /// An inventory (a container's, the creative one) with a stack on the cursor.
@@ -533,10 +664,14 @@ impl Game<'_> {
         {
             return matches!(
                 title.mode,
-                horizon_client::title::Mode::Select { .. } | horizon_client::title::Mode::Multiplayer(_)
+                horizon_client::title::Mode::Select { .. }
+                    | horizon_client::title::Mode::Multiplayer(_)
             );
         }
-        matches!(self.screen, Screen::Options | Screen::Creative | Screen::Stats)
+        matches!(
+            self.screen,
+            Screen::Options | Screen::Creative | Screen::Stats
+        )
     }
 
     /// A finger lands on a menu: on a text box (the last frame's targets) the on-screen keyboard
@@ -678,12 +813,26 @@ impl Game<'_> {
                 rgba(255, 255, 255, if usable { 170 } else { 90 })
             };
             batch.fill(atlas, x, y, w, h, edge);
-            batch.fill(atlas, x + 1.0, y + 1.0, w - 2.0, h - 2.0, rgba(0, 0, 0, 170));
+            batch.fill(
+                atlas,
+                x + 1.0,
+                y + 1.0,
+                w - 2.0,
+                h - 2.0,
+                rgba(0, 0, 0, 170),
+            );
             let (cx, cy) = (x + w / 2.0, y + h / 2.0);
             if button == ChatButton::Send {
                 let label = horizon_client::text::Text::literal("Send");
                 let tw = atlas.font.width_text(&label);
-                batch.text_styled(atlas, &label, (cx - tw / 2.0).round(), (cy - 4.0).round(), u32::MAX, true);
+                batch.text_styled(
+                    atlas,
+                    &label,
+                    (cx - tw / 2.0).round(),
+                    (cy - 4.0).round(),
+                    u32::MAX,
+                    true,
+                );
                 continue;
             }
             let (r, tall) = (w * 0.28, h * 0.26);
@@ -708,7 +857,14 @@ impl Game<'_> {
         };
         let atlas = &self.gui.atlas;
         batch.fill(atlas, x, y, w, h, rgba(255, 255, 255, 170));
-        batch.fill(atlas, x + 1.0, y + 1.0, w - 2.0, h - 2.0, rgba(0, 0, 0, 170));
+        batch.fill(
+            atlas,
+            x + 1.0,
+            y + 1.0,
+            w - 2.0,
+            h - 2.0,
+            rgba(0, 0, 0, 170),
+        );
         // Two crossed bars.
         let (cx, cy) = (x + w / 2.0, y + h / 2.0);
         let (r, t) = (w * 0.28, 1.1);
@@ -754,7 +910,14 @@ impl Game<'_> {
                 (home, home, false)
             });
             let held = controls.stick(&layout).is_some();
-            ring(batch, atlas, origin, r, 2.0, white(if held { 140 } else { 90 }));
+            ring(
+                batch,
+                atlas,
+                origin,
+                r,
+                2.0,
+                white(if held { 140 } else { 90 }),
+            );
             disc(batch, atlas, origin, r - 2.0, rgba(0, 0, 0, alpha(55)));
             // The sprint mark above the ring, lit while sprinting (push past the ring for it).
             let mark = (origin.0, origin.1 - r * SPRINT_PUSH);
@@ -781,7 +944,15 @@ impl Game<'_> {
                 || (control == Control::Sneak && self.toggles.is_down(SNEAK))
                 || (matches!(control, Control::Forward | Control::Sprint) && controls.sprinting());
             let rect = (area.x, area.y, area.w, area.h);
-            draw_button(batch, atlas, self.settings.controller.touch_style, control, rect, lit, opacity);
+            draw_button(
+                batch,
+                atlas,
+                self.settings.controller.touch_style,
+                control,
+                rect,
+                lit,
+                opacity,
+            );
         }
     }
 }
@@ -823,7 +994,13 @@ fn draw_button(
             };
             let ink = horizon(P.ink, alpha(235).max(195));
             rounded(batch, atlas, (x, y, w, h), r, edge);
-            rounded(batch, atlas, (x + 1.0, y + 1.0, w - 2.0, h - 2.0), (r - 1.0).max(0.0), fill);
+            rounded(
+                batch,
+                atlas,
+                (x + 1.0, y + 1.0, w - 2.0, h - 2.0),
+                (r - 1.0).max(0.0),
+                fill,
+            );
             if !icon(batch, atlas, control, centre, w.min(h), ink) {
                 label(batch, atlas, control.label(), centre, ink);
             }
@@ -835,8 +1012,12 @@ fn draw_button(
                 "gui/sprites/widget/button"
             };
             let tint = rgba(255, 255, 255, alpha(200).max(60));
-            horizon_client::ui::nine_slice(batch, atlas, sprite, x, y, w, h, tint);
-            let text = if lit { rgba(255, 255, 160, 255) } else { rgba(255, 255, 255, 255) };
+            horizon_client::ui::nine_slice_vanilla(batch, atlas, sprite, x, y, w, h, tint);
+            let text = if lit {
+                rgba(255, 255, 160, 255)
+            } else {
+                rgba(255, 255, 255, 255)
+            };
             label(batch, atlas, control.label(), centre, text);
         }
     }
@@ -845,12 +1026,25 @@ fn draw_button(
 /// A label centred on `c`, with a shadow.
 fn label(batch: &mut HudBatch, atlas: &HudAtlas, text: &str, c: (f32, f32), colour: u32) {
     let w = HudBatch::text_width(atlas, text);
-    batch.text(atlas, text, (c.0 - w / 2.0).round(), (c.1 - 4.0).round(), colour, true);
+    batch.text(
+        atlas,
+        text,
+        (c.0 - w / 2.0).round(),
+        (c.1 - 4.0).round(),
+        colour,
+        true,
+    );
 }
 
 /// A rectangle with rounded corners of radius `r`: three bands and four quarter circles, none
 /// overlapping (a translucent colour stays even).
-fn rounded(batch: &mut HudBatch, atlas: &HudAtlas, (x, y, w, h): (f32, f32, f32, f32), r: f32, colour: u32) {
+fn rounded(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    (x, y, w, h): (f32, f32, f32, f32),
+    r: f32,
+    colour: u32,
+) {
     let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
     batch.fill(atlas, x + r, y, w - 2.0 * r, h, colour);
     if r <= 0.0 {
@@ -879,7 +1073,14 @@ fn rounded(batch: &mut HudBatch, atlas: &HudAtlas, (x, y, w, h): (f32, f32, f32,
 /// The Rounded style's symbol for a button, where one says it better than a word: chevrons
 /// for jump and sneak, arrows for the D-pad, bars for pause, dots for the inventory. False:
 /// the button keeps its text.
-fn icon(batch: &mut HudBatch, atlas: &HudAtlas, control: Control, c: (f32, f32), size: f32, colour: u32) -> bool {
+fn icon(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    control: Control,
+    c: (f32, f32),
+    size: f32,
+    colour: u32,
+) -> bool {
     let s = (size * 0.38).clamp(5.0, 12.0);
     let t = (s * 0.28).max(1.5);
     let up = (0.0, -1.0);
@@ -917,9 +1118,22 @@ fn icon(batch: &mut HudBatch, atlas: &HudAtlas, control: Control, c: (f32, f32),
 }
 
 /// A chevron pointing along `dir` (a unit vector), `s` across and `t` thick.
-fn chevron(batch: &mut HudBatch, atlas: &HudAtlas, c: (f32, f32), s: f32, t: f32, dir: (f32, f32), colour: u32) {
+fn chevron(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    c: (f32, f32),
+    s: f32,
+    t: f32,
+    dir: (f32, f32),
+    colour: u32,
+) {
     let perp = (-dir.1, dir.0);
-    let at = |along: f32, side: f32| (c.0 + dir.0 * along + perp.0 * side, c.1 + dir.1 * along + perp.1 * side);
+    let at = |along: f32, side: f32| {
+        (
+            c.0 + dir.0 * along + perp.0 * side,
+            c.1 + dir.1 * along + perp.1 * side,
+        )
+    };
     let tip = at(s * 0.25, 0.0);
     for side in [-1.0, 1.0] {
         stroke(batch, atlas, at(-s * 0.25, side * s / 2.0), tip, t, colour);
@@ -927,22 +1141,50 @@ fn chevron(batch: &mut HudBatch, atlas: &HudAtlas, c: (f32, f32), s: f32, t: f32
 }
 
 /// A line from `a` to `b`, `t` thick.
-fn stroke(batch: &mut HudBatch, atlas: &HudAtlas, a: (f32, f32), b: (f32, f32), t: f32, colour: u32) {
+fn stroke(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    a: (f32, f32),
+    b: (f32, f32),
+    t: f32,
+    colour: u32,
+) {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let len = dx.hypot(dy).max(0.001);
     let (nx, ny) = (-dy / len * t / 2.0, dx / len * t / 2.0);
     batch.fill_quad(
         atlas,
-        [[a.0 + nx, a.1 + ny], [b.0 + nx, b.1 + ny], [b.0 - nx, b.1 - ny], [a.0 - nx, a.1 - ny]],
+        [
+            [a.0 + nx, a.1 + ny],
+            [b.0 + nx, b.1 + ny],
+            [b.0 - nx, b.1 - ny],
+            [a.0 - nx, a.1 - ny],
+        ],
         colour,
     );
 }
 
 /// A solid triangle pointing along `dir`, `s` across.
-fn arrow(batch: &mut HudBatch, atlas: &HudAtlas, c: (f32, f32), s: f32, dir: (f32, f32), colour: u32) {
+fn arrow(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    c: (f32, f32),
+    s: f32,
+    dir: (f32, f32),
+    colour: u32,
+) {
     let perp = (-dir.1, dir.0);
-    let at = |along: f32, side: f32| [c.0 + dir.0 * along + perp.0 * side, c.1 + dir.1 * along + perp.1 * side];
-    let (tip, l, r) = (at(s * 0.45, 0.0), at(-s * 0.35, -s / 2.0), at(-s * 0.35, s / 2.0));
+    let at = |along: f32, side: f32| {
+        [
+            c.0 + dir.0 * along + perp.0 * side,
+            c.1 + dir.1 * along + perp.1 * side,
+        ]
+    };
+    let (tip, l, r) = (
+        at(s * 0.45, 0.0),
+        at(-s * 0.35, -s / 2.0),
+        at(-s * 0.35, s / 2.0),
+    );
     batch.fill_quad(atlas, [tip, l, r, r], colour);
 }
 
@@ -968,27 +1210,39 @@ fn snap_to_target(at: (f32, f32)) -> (f32, f32) {
         .filter(|(d, _)| *d <= REACH)
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map_or(at, |(_, [x, y, w, h])| {
-            (at.0.clamp(x + 1.0, x + w - 1.0), at.1.clamp(y + 1.0, y + h - 1.0))
+            (
+                at.0.clamp(x + 1.0, x + w - 1.0),
+                at.1.clamp(y + 1.0, y + h - 1.0),
+            )
         })
 }
 
 fn slider_row(at: (f32, f32)) -> Option<f32> {
-    horizon_client::widgets::last_targets().iter().find_map(|t| {
-        let [x, y, w, h] = t.rect;
-        (matches!(t.kind, horizon_client::widgets::Kind::Slider { .. })
-            && at.0 >= x
-            && at.0 < x + w
-            && at.1 >= y - 3.0
-            && at.1 < y + h + 3.0)
-            .then_some(y + h / 2.0)
-    })
+    horizon_client::widgets::last_targets()
+        .iter()
+        .find_map(|t| {
+            let [x, y, w, h] = t.rect;
+            (matches!(t.kind, horizon_client::widgets::Kind::Slider { .. })
+                && at.0 >= x
+                && at.0 < x + w
+                && at.1 >= y - 3.0
+                && at.1 < y + h + 3.0)
+                .then_some(y + h / 2.0)
+        })
 }
 
 /// [`disc`] and [`ring`] for the layout editor.
 pub(super) fn disc_at(batch: &mut HudBatch, atlas: &HudAtlas, c: (f32, f32), r: f32, colour: u32) {
     disc(batch, atlas, c, r, colour);
 }
-pub(super) fn ring_at(batch: &mut HudBatch, atlas: &HudAtlas, c: (f32, f32), r: f32, width: f32, colour: u32) {
+pub(super) fn ring_at(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    c: (f32, f32),
+    r: f32,
+    width: f32,
+    colour: u32,
+) {
     ring(batch, atlas, c, r, width, colour);
 }
 

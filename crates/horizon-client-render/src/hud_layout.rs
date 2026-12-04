@@ -833,6 +833,18 @@ pub fn paint(batch: &mut crate::hud::HudBatch, atlas: &crate::hud::HudAtlas, dra
                     true => atlas.sprite_or_missing(&name),
                     false => atlas.sprites.get(name.as_str()).copied(),
                 };
+                if region.is_none()
+                    && !effect
+                    && crate::ui_style::widget(
+                        batch,
+                        atlas,
+                        &name,
+                        [*x as f32, *y as f32, *w as f32, *h as f32],
+                        abgr(*color),
+                    )
+                {
+                    continue;
+                }
                 let Some(mut r) = found else {
                     continue;
                 };

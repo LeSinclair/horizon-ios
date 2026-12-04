@@ -856,7 +856,8 @@ pub static GUI_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU3
 /// The window's safe area (left, top, right, bottom insets in physical pixels): the notch or
 /// Dynamic Island and the home indicator of a phone. The GUI is laid out inside it and the world
 /// still fills the window. Zero (the whole window) on computers.
-static SAFE_AREA: [std::sync::atomic::AtomicU32; 4] = [const { std::sync::atomic::AtomicU32::new(0) }; 4];
+static SAFE_AREA: [std::sync::atomic::AtomicU32; 4] =
+    [const { std::sync::atomic::AtomicU32::new(0) }; 4];
 pub fn set_safe_area(insets: [u32; 4]) {
     for (cell, v) in SAFE_AREA.iter().zip(insets) {
         cell.store(v, std::sync::atomic::Ordering::Relaxed);
@@ -887,7 +888,8 @@ pub fn set_screen_margin(x: u32, y: u32) {
 }
 
 /// When the Screen Margin last changed (`Some(None)`: set, never changed).
-static MARGIN_PREVIEW: std::sync::Mutex<Option<Option<std::time::Instant>>> = std::sync::Mutex::new(None);
+static MARGIN_PREVIEW: std::sync::Mutex<Option<Option<std::time::Instant>>> =
+    std::sync::Mutex::new(None);
 
 /// How strongly to show the margin's area now, 1 just after a Screen Margin change, fading out
 /// over a second and a half (0 otherwise), so dragging the slider shows where the GUI ends.
@@ -897,7 +899,11 @@ pub fn margin_preview() -> f32 {
         return 0.0;
     };
     let t = at.elapsed().as_secs_f32();
-    if t < 1.0 { 1.0 } else { (1.0 - (t - 1.0) / 0.5).max(0.0) }
+    if t < 1.0 {
+        1.0
+    } else {
+        (1.0 - (t - 1.0) / 0.5).max(0.0)
+    }
 }
 /// The GUI's insets (left, top, right, bottom, physical pixels) in a `window`: the safe area,
 /// widened to Screen Margin.
@@ -1239,6 +1245,11 @@ impl HudBatch {
         h: f32,
         color: u32,
     ) {
+        if name.starts_with("gui/sprites/")
+            && crate::ui_style::widget(self, atlas, name, [x, y, w, h], color)
+        {
+            return;
+        }
         if let Some(r) = atlas.sprites.get(name).copied() {
             self.rect_uv(x, y, w, h, r, color);
         }
@@ -1836,7 +1847,11 @@ impl HudRenderer {
         });
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("HUD size"),
-            contents: bytemuck::bytes_of(&HudUniform::new([1.0; 4], EndPortalFill::default(), [0.0; 2])),
+            contents: bytemuck::bytes_of(&HudUniform::new(
+                [1.0; 4],
+                EndPortalFill::default(),
+                [0.0; 2],
+            )),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -2317,10 +2332,19 @@ mod tests {
         let safe = [141, 0, 141, 63];
         assert_eq!(margin_insets(safe, [2778, 1284], [0, 0]), safe);
         // 5% of 1284 is 64: the top and bottom get it, the notch sides keep theirs.
-        assert_eq!(margin_insets(safe, [2778, 1284], [5, 5]), [141, 64, 141, 64]);
+        assert_eq!(
+            margin_insets(safe, [2778, 1284], [5, 5]),
+            [141, 64, 141, 64]
+        );
         // X and Y apart: 15% of 1284 is 192 at the sides, the top and bottom keep theirs.
-        assert_eq!(margin_insets(safe, [2778, 1284], [15, 0]), [192, 0, 192, 63]);
-        assert_eq!(margin_insets([0; 4], [1920, 1080], [10, 0]), [108, 0, 108, 0]);
+        assert_eq!(
+            margin_insets(safe, [2778, 1284], [15, 0]),
+            [192, 0, 192, 63]
+        );
+        assert_eq!(
+            margin_insets([0; 4], [1920, 1080], [10, 0]),
+            [108, 0, 108, 0]
+        );
     }
     #[test]
     fn backgrounds_cover_the_margin_and_the_gui_moves_in() {
@@ -2337,12 +2361,24 @@ mod tests {
         // A button stays put.
         let button = [[10.0, 10.0], [210.0, 10.0], [210.0, 30.0], [10.0, 30.0]];
         assert_eq!(batch.bleed_quad(button), button);
-        assert_eq!(batch.bleed_rect((0.0, 0.0, 600.0, 300.0)), (-34.0, -17.0, 668.0, 334.0));
+        assert_eq!(
+            batch.bleed_rect((0.0, 0.0, 600.0, 300.0)),
+            (-34.0, -17.0, 668.0, 334.0)
+        );
         // A header strip runs out at the top and sides, a list background in the middle only
         // at the sides.
-        assert_eq!(batch.bleed_rect((0.0, 0.0, 600.0, 40.0)), (-34.0, -17.0, 668.0, 57.0));
-        assert_eq!(batch.bleed_rect((0.0, 40.0, 600.0, 200.0)), (-34.0, 40.0, 668.0, 200.0));
-        assert_eq!(batch.bleed_rect((10.0, 40.0, 100.0, 20.0)), (10.0, 40.0, 100.0, 20.0));
+        assert_eq!(
+            batch.bleed_rect((0.0, 0.0, 600.0, 40.0)),
+            (-34.0, -17.0, 668.0, 57.0)
+        );
+        assert_eq!(
+            batch.bleed_rect((0.0, 40.0, 600.0, 200.0)),
+            (-34.0, 40.0, 668.0, 200.0)
+        );
+        assert_eq!(
+            batch.bleed_rect((10.0, 40.0, 100.0, 20.0)),
+            (10.0, 40.0, 100.0, 20.0)
+        );
         // A plain fill at the left edge runs out; a textured one (a sprite) doesn't.
         let mut batch = batch;
         let edge = [[0.0, 100.0], [50.0, 100.0], [50.0, 120.0], [0.0, 120.0]];

@@ -8034,6 +8034,13 @@ impl Game<'_> {
             self.send(S::Attack(play::Attack {
                 id: self.mobs[i].id as i32,
             }));
+            // On a server the hit is the server's to judge: a living target hit at the
+            // attack's full charge taps the phone.
+            if self.mobs[i].alive()
+                && self.hand_strength.scale(0.5, self.main_hand_attack_speed()) > 0.9
+            {
+                self.haptic(horizon_client::phone::ios::Haptic::Medium);
+            }
             self.remote_player_attack(i);
             self.reset_attack_strength();
         } else if !self.entity_targeted()
@@ -8981,15 +8988,14 @@ impl Game<'_> {
     /// joined through `ConnectScreen`), until the login is done.
     fn connect_cancel(&self, (w, h): (f32, f32)) -> Option<(f32, f32)> {
         let r = self.remote.as_ref()?;
-        (self.player.is_none() && !r.joined && self.integrated.is_none())
-            .then(|| {
-                // Under Horizon's loading screen's words, low on the screen.
-                if horizon_client::loading_screen::enabled() {
-                    ((w / 2.0).trunc() - 100.0, (h * 0.8).trunc())
-                } else {
-                    horizon_client::level_loading::connect_cancel(w, h)
-                }
-            })
+        (self.player.is_none() && !r.joined && self.integrated.is_none()).then(|| {
+            // Under Horizon's loading screen's words, low on the screen.
+            if horizon_client::loading_screen::enabled() {
+                ((w / 2.0).trunc() - 100.0, (h * 0.8).trunc())
+            } else {
+                horizon_client::level_loading::connect_cancel(w, h)
+            }
+        })
     }
     /// A click on `ConnectScreen`: Cancel aborts the connection
     /// (`connect.aborted`) and goes back. Escape does nothing there

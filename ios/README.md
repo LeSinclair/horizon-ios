@@ -130,11 +130,12 @@ calls `crates/horizon-ios/src/imp/perf.rs`):
   55 % dim until the next touch (`Governor::idle`).
 - **Background save**: going to the home screen / app switcher (`WindowEvent::Occluded(true)`)
   pauses a world in play and saves it (`went_to_background`), so iOS killing the app loses nothing.
-- Touch page extras (`horizon-controller.txt`): **Button Style** (`touchStyle`: classic, rounded
+- Touch page extras (`horizon-controller.txt`): **Touch Button Style** (`touchStyle`, the in-game
+  buttons only: classic, rounded
   with icons, blocky = the resource pack's button sprite; labels keep ≥ 75 % alpha at any
-  opacity), **Haptics** (`touchHaptics`, default on: light for button presses/swings/places,
-  selection tick for hotbar picks, medium for broken blocks, heavy for damage;
-  `horizon_ios::haptic`), **Gyro Aim** (`touchGyro`, 0 = off, 50 % = 1:1; Core Motion device
+  opacity), **Haptics** (`touchHaptics`, default on: medium only for a hit that lands
+  (`attack_mob` when `hurt_by_player` lands, a LAN guest hit, a server attack at full charge) and
+  a broken block; buttons, place, sprint, sneak, hotbar and damage don't; `horizon_ios::haptic`), **Gyro Aim** (`touchGyro`, 0 = off, 50 % = 1:1; Core Motion device
   motion, yaw about gravity + pitch, phone-as-a-window; `game/feel.rs`, `Motion::look`),
   **Gyro Only While Aiming** (`touchGyroAim`: only while using a bow, crossbow, trident or
   spyglass). Rounded buttons use Horizon's palette (`horizon_theme::DARK`: violet accent when
@@ -147,6 +148,20 @@ calls `crates/horizon-ios/src/imp/perf.rs`):
   into saves; the world list unpacks every .zip in saves and `Inbox` (`import_zips`: the
   level.dat nearest the top marks the world; non-worlds → `.zip.failed`). Files: drop a .zip
   into Horizon › saves works too.
+- **UI Style** (Options › Horizon, top row, and the Touch page; `uiStyle` in
+  horizon-graphics.txt, all platforms; `horizon_client::ui_style`): Minecraft (vanilla sprites),
+  Horizon (flat dark plates, violet accent), iPhone (pill buttons on dark frosted glass, iOS slider
+  with an accent fill and slim knob, rounded fields, grouped list card, violet gradient
+  backgrounds, thin scroll indicator, rounded tooltips). Restyled centrally where widget sprites
+  are drawn (`ui::nine_slice`/`blit_sprite`, `HudBatch::sprite_scaled`, `hud_layout` sprites, the
+  title buttons) and in `menu_background`/`list_background`/`separators`; vanilla layouts stay.
+  The touch Blocky style bypasses it (`nine_slice_vanilla`). Checked offscreen (nested KWin).
+- **Inventory touch** (`touch::InventoryTouch`, `game/touch.rs inventory_touch_down`): tap =
+  click; double tap = put back + shift-click (quick move); slide from a stack = drag and drop
+  (let go off the slots → back to its slot); hold 350 ms = half the stack, then slide to place
+  it; with a stack carried, slide = spread evenly, hold then slide = one per slot; second finger
+  tap = right click; tap outside the window with nothing carried = close. The carried stack
+  draws 14 px above the finger while dragging.
 - Live Activity: not built (needs a SwiftUI widget extension + a Swift ActivityKit bridge in the
   Rust binary, an extra App ID per sideload, and nothing to test it on without a Mac).
 - Two presets, separate (`gamepad::PadPreset`, `gamepad::TouchPreset`), not stored: matching

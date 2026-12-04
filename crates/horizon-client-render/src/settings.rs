@@ -843,6 +843,8 @@ pub enum Opt {
     TouchHaptics,
     TouchGyro,
     TouchGyroAim,
+    /// How the menus look (`ui_style::UiStyle`), apart from the touch buttons.
+    UiStyle,
     /// `options.modelPart.*`: one skin layer (index into `options_file::MODEL_PARTS`).
     ModelPart(usize),
     MainHand,

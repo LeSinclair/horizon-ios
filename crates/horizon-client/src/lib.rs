@@ -14,11 +14,12 @@ pub use horizon_client_render::{
     hud_layout, hud_overlays, inventory_effects, java_text, jigsaw_block, level_loading, light,
     lod, logging, menu_blur, mesher, minimap, mipmap, mod_list, model_library, models, msa,
     multiline_edit, native_emissive, options_file, options_fixes, options_ui, overlay, pack_screen,
-    packs, par, particles, phone, poi_sections, post_chain, potent_sulfur, preedit, providers,
-    screen_draw, screen_effects, sculk, section_mask, settings, shader_options, shader_pack_list,
-    signs, skins, sound_engine, sound_events, sound_preview, spans, split_layout, split_profiles, pad_hints,
-    sprites, streaming, structure_block, ui_sounds, tab_list, telemetry, test_block, test_instance_block,
-    testgen, title_edition, trims, ui, vault, weather, widgets, world, worldborder, zip,
+    packs, pad_hints, par, particles, phone, poi_sections, post_chain, potent_sulfur, preedit,
+    providers, screen_draw, screen_effects, sculk, section_mask, settings, shader_options,
+    shader_pack_list, signs, skins, sound_engine, sound_events, sound_preview, spans, split_layout,
+    split_profiles, sprites, streaming, structure_block, tab_list, telemetry, test_block,
+    test_instance_block, testgen, title_edition, trims, ui, ui_sounds, ui_style, vault, weather,
+    widgets, world, worldborder, zip,
 };
 pub mod attack_strength;
 pub mod attribute_updates;
@@ -62,6 +63,7 @@ pub mod first_person;
 pub mod flatgen;
 pub mod friends_screen;
 pub mod furnace;
+pub mod game_files;
 pub mod game_mode_switcher;
 pub mod game_rules_screen;
 pub mod gizmos;
@@ -70,17 +72,16 @@ pub mod health;
 pub mod heartbeat;
 pub mod hotbar;
 pub mod hunger;
+pub mod intro;
 pub mod inv_sort;
 pub mod item_activation;
 pub mod item_render;
 pub mod item_sync;
-pub mod intro;
-pub mod game_files;
 pub mod item_tooltip;
-pub mod launcher;
-pub mod loading_screen;
 pub mod lan;
 pub mod landing;
+pub mod launcher;
+pub mod loading_screen;
 pub mod locator_bar;
 pub mod menu;
 pub mod merchant;

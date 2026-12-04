@@ -452,6 +452,7 @@ impl Game<'_> {
             self.reload_packs();
         }
         self.apply_fullscreen();
+        horizon_client::ui_style::set(self.settings.horizon.ui_style);
         self.apply_phone_settings();
         let world_scale = self.world_scale();
         let s = &self.settings;
