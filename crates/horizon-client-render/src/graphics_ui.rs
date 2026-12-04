@@ -75,6 +75,7 @@ pub enum H {
     PhoneMemoryGuard,
     PhoneMetalHud,
     PhoneDiagnostics,
+    PhoneIndicator,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -650,6 +651,7 @@ impl H {
             H::PhoneMemoryGuard => labelled("Memory Guard", on_off(s.phone.memory_guard)),
             H::PhoneMetalHud => labelled("Metal Performance HUD", on_off(s.phone.metal_hud)),
             H::PhoneDiagnostics => labelled("MetricKit Reports", on_off(s.phone.diagnostics)),
+            H::PhoneIndicator => labelled("Throttle Indicator", on_off(s.phone.indicator)),
             H::Overlay => labelled(
                 "Performance Overlay",
                 match g.overlay {
@@ -724,6 +726,7 @@ impl H {
             H::PhoneMemoryGuard => Some(&mut p.memory_guard),
             H::PhoneMetalHud => Some(&mut p.metal_hud),
             H::PhoneDiagnostics => Some(&mut p.diagnostics),
+            H::PhoneIndicator => Some(&mut p.indicator),
             _ => None,
         };
         if let Some(on) = phone_switch {
@@ -851,6 +854,7 @@ impl Item {
             Item::Horizon(H::PhoneMemoryGuard) => s.phone.memory_guard,
             Item::Horizon(H::PhoneMetalHud) => s.phone.metal_hud,
             Item::Horizon(H::PhoneDiagnostics) => s.phone.diagnostics,
+            Item::Horizon(H::PhoneIndicator) => s.phone.indicator,
             Item::Vanilla(Opt::ViewBobbing) => s.view_bobbing,
             Item::Vanilla(Opt::Vsync) => s.vsync,
             Item::Vanilla(Opt::Fullscreen) => s.fullscreen,
@@ -933,6 +937,7 @@ impl Item {
                     | H::PhoneMemoryGuard
                     | H::PhoneMetalHud
                     | H::PhoneDiagnostics
+                    | H::PhoneIndicator
             ) | Item::Vanilla(
                 Opt::GuiScale
                     | Opt::Fullscreen

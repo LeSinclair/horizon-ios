@@ -7881,6 +7881,7 @@ impl Game<'_> {
         // options included: the narrator's toast follows the player there.
         self.draw_narrator_toast(&mut batch);
         self.draw_phone_toast(&mut batch);
+        self.draw_phone_indicator(&mut batch);
         // Gui.extractRenderState: the debug overlay comes after the screen
         // and the toasts, so it is over everything, menus included.
         self.draw_debug_overlay(&mut batch, size);

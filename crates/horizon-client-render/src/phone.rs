@@ -114,6 +114,11 @@ pub struct Phone {
     pub metal_hud: bool,
     /// MetricKit's reports into `Documents/diagnostics`.
     pub diagnostics: bool,
+    /// A dot in the corner while playing when heat or Low Power Mode holds the game back.
+    pub indicator: bool,
+    /// The launcher picked `preset` for this instance: the game writes its values at the next
+    /// start (`take_launcher_preset`).
+    pub apply_at_start: bool,
 }
 
 impl Default for Phone {
@@ -128,6 +133,8 @@ impl Default for Phone {
             memory_guard: true,
             metal_hud: false,
             diagnostics: false,
+            indicator: true,
+            apply_at_start: false,
         }
     }
 }
@@ -164,6 +171,8 @@ impl Phone {
                 "memoryGuard" => p.memory_guard = flag(p.memory_guard),
                 "metalHud" => p.metal_hud = flag(p.metal_hud),
                 "diagnostics" => p.diagnostics = flag(p.diagnostics),
+                "indicator" => p.indicator = flag(p.indicator),
+                "applyAtStart" => p.apply_at_start = flag(p.apply_at_start),
                 _ => {}
             }
         }
@@ -171,7 +180,7 @@ impl Phone {
     }
     pub fn serialize(&self) -> String {
         format!(
-            "preset:{}\ncalmMenus:{}\nmetalfx:{}\ndynamicResolution:{}\nheatProtection:{}\nlowPowerMode:{}\nmemoryGuard:{}\nmetalHud:{}\ndiagnostics:{}\n",
+            "preset:{}\ncalmMenus:{}\nmetalfx:{}\ndynamicResolution:{}\nheatProtection:{}\nlowPowerMode:{}\nmemoryGuard:{}\nmetalHud:{}\ndiagnostics:{}\nindicator:{}\napplyAtStart:{}\n",
             self.preset.name(),
             bool_text(self.calm_menus),
             bool_text(self.metalfx),
@@ -181,6 +190,8 @@ impl Phone {
             bool_text(self.memory_guard),
             bool_text(self.metal_hud),
             bool_text(self.diagnostics),
+            bool_text(self.indicator),
+            bool_text(self.apply_at_start),
         )
     }
     /// Only on a phone or tablet (or where the file already is): the page is theirs.
@@ -190,6 +201,16 @@ impl Phone {
             let _ = fs::write(path, self.serialize());
         }
     }
+}
+
+/// A preset the launcher picked for this instance, written into the settings now (true when
+/// there was one: save them).
+pub fn take_launcher_preset(s: &mut crate::settings::Settings) -> bool {
+    if !std::mem::take(&mut s.phone.apply_at_start) {
+        return false;
+    }
+    apply_preset(s.phone.preset, s);
+    true
 }
 
 /// Writes `preset`'s values into the settings (Custom changes nothing).
@@ -381,6 +402,19 @@ impl Governor {
         self.memory_cool_down = MEMORY_COOL_DOWN;
         Some(lower)
     }
+    /// The corner dot's colour while heat or Low Power Mode holds the game back: red very hot,
+    /// orange hot, yellow Low Power Mode.
+    pub fn indicator(&self, phone: &Phone) -> Option<u32> {
+        if !phone.indicator {
+            return None;
+        }
+        match self.heat {
+            2 => Some(crate::hud::rgba(0xE0, 0x3E, 0x2F, 0xFF)),
+            1 => Some(crate::hud::rgba(0xD9, 0x77, 0x57, 0xFF)),
+            _ if self.low_power(phone) => Some(crate::hud::rgba(0xF2, 0xC1, 0x4E, 0xFF)),
+            _ => None,
+        }
+    }
     /// One line for the iPhone page: what the game does now and why.
     pub fn status(&self, phone: &Phone, cap: i32, scale_percent: u32) -> String {
         let mut parts = Vec::new();
@@ -397,6 +431,13 @@ impl Governor {
         }
         if let Some(free) = self.device.free_memory_mib {
             parts.push(format!("{:.1} GB free", free as f32 / 1024.0));
+        }
+        if let Some(battery) = self.device.battery_percent {
+            parts.push(if self.device.charging {
+                format!("Battery {battery}% (charging)")
+            } else {
+                format!("Battery {battery}%")
+            });
         }
         parts.join(" · ")
     }
@@ -445,6 +486,8 @@ mod tests {
             memory_guard: false,
             metal_hud: true,
             diagnostics: true,
+            indicator: false,
+            apply_at_start: true,
         };
         assert_eq!(Phone::parse(&p.serialize()), p);
         assert_eq!(Phone::parse(""), Phone::default());
@@ -589,6 +632,8 @@ mod tests {
                 thermal: Thermal::Serious,
                 low_power: true,
                 free_memory_mib: Some(1536),
+                battery_percent: Some(64),
+                charging: true,
             },
             &phone,
             1.0,
@@ -596,7 +641,41 @@ mod tests {
         let line = g.status(&phone, 30, 100);
         assert_eq!(
             line,
-            "Now: 30 FPS cap · 72% resolution · Heat: Hot · Low Power Mode on · 1.5 GB free"
+            "Now: 30 FPS cap · 72% resolution · Heat: Hot · Low Power Mode on · 1.5 GB free · Battery 64% (charging)"
         );
+    }
+
+    #[test]
+    fn the_corner_dot_shows_what_holds_the_game_back() {
+        let phone = Phone::default();
+        let mut g = Governor::default();
+        assert_eq!(g.indicator(&phone), None);
+        let low = DeviceState {
+            low_power: true,
+            ..Default::default()
+        };
+        g.observe(low, &phone, 1.0);
+        assert!(g.indicator(&phone).is_some());
+        g.observe(hot(Thermal::Critical), &phone, 1.0);
+        let red = g.indicator(&phone);
+        assert!(red.is_some());
+        let off = Phone {
+            indicator: false,
+            ..Default::default()
+        };
+        assert_eq!(g.indicator(&off), None);
+    }
+
+    #[test]
+    fn the_launchers_preset_is_written_once() {
+        let mut s = crate::settings::Settings::default();
+        s.phone.preset = PhonePreset::Balanced;
+        assert!(!take_launcher_preset(&mut s));
+        assert_eq!(s.max_fps, crate::settings::Settings::default().max_fps);
+        s.phone.apply_at_start = true;
+        assert!(take_launcher_preset(&mut s));
+        assert_eq!((s.max_fps, s.render_distance), (60, 8));
+        assert!(!s.phone.apply_at_start);
+        assert!(!take_launcher_preset(&mut s));
     }
 }

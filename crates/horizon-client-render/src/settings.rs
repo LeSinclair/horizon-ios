@@ -371,6 +371,11 @@ impl Settings {
                 ..Self::default()
             },
         };
+        let mut settings = settings;
+        // The launcher's preset for this instance, written into the settings once.
+        if crate::phone::take_launcher_preset(&mut settings) {
+            settings.save(path);
+        }
         settings.describe_for_crashes();
         // Options.load: the backend asked for at startup, what a restart is measured from.
         Self {

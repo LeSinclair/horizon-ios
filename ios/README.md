@@ -111,6 +111,12 @@ calls `crates/horizon-ios/src/imp/perf.rs`):
   least, saved) with a toast, at most every 20 s.
 - **Metal Performance HUD** (`CAMetalLayer.developerHUDProperties`) and **MetricKit Reports**
   (JSON into the instance folder's `diagnostics/`, readable in Files).
+- **Throttle Indicator**: a dot top right while playing: orange hot, red very hot, yellow Low
+  Power Mode. The status line also shows the battery (`UIDevice.batteryLevel`, charging).
+- The launcher's **Performance:** button (beside Rename) cycles the instance's preset; it is
+  saved with `applyAtStart:true` in `horizon-phone.txt` and written into the settings when the
+  game next loads them (`phone::take_launcher_preset`).
+- MetalFX keeps scalers for the last 4 sizes, so Dynamic Resolution's steps reuse them.
 - Always on: the display link's frame rate range follows the frame cap (ProMotion drops to the
   game's rate instead of 120 Hz), Game Mode (`GCSupportsGameMode` + the games category), chunk
   workers at utility QoS (`horizon-threads`), 2 frames in flight.

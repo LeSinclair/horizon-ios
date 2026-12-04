@@ -132,6 +132,10 @@ pub struct DeviceState {
     pub low_power: bool,
     /// Memory the app may still take before iOS closes it (`os_proc_available_memory`), in MiB.
     pub free_memory_mib: Option<u32>,
+    /// The battery's charge in percent (`UIDevice.batteryLevel`), where known.
+    pub battery_percent: Option<u8>,
+    /// Plugged in: charging, or full on the charger.
+    pub charging: bool,
 }
 
 /// Thermal state, Low Power Mode and free memory now. Off iOS: all calm, memory unknown.

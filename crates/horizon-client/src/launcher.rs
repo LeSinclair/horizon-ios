@@ -669,6 +669,8 @@ enum Hit {
     Play,
     Rename,
     Delete,
+    /// The instance's performance preset (the iPhone page's), the next one.
+    Preset,
     Tab(Tab),
     Filter(Filter),
     ToggleMod(usize, bool),
@@ -747,6 +749,8 @@ pub struct Launcher {
     pending_actions: Vec<Action>,
     /// Setup's height as last drawn (its list scrolls).
     setup_height: f32,
+    /// The selected instance's performance preset as last read from its `horizon-phone.txt`.
+    preset_cache: Option<(String, crate::phone::PhonePreset)>,
 }
 
 /// What the launcher shows about a mod.
@@ -850,6 +854,7 @@ impl Launcher {
             copied_code: None,
             pending_actions: Vec::new(),
             setup_height: 400.0,
+            preset_cache: None,
             download: Default::default(),
         };
         // No game files yet: the launcher opens on Setup (sign in, download).
@@ -1108,6 +1113,7 @@ impl Launcher {
         let sound = match &hit {
             Hit::Select(_) | Hit::Filter(_) | Hit::Retry | Hit::Get(_) => Some(Sfx::Tap),
             Hit::NewInstance | Hit::Rename | Hit::Delete | Hit::Details(_) => Some(Sfx::Open),
+            Hit::Preset => Some(Sfx::Tap),
             Hit::SignIn | Hit::DownloadFiles | Hit::OpenSignIn(..) => Some(Sfx::Tap),
             Hit::SignOut => Some(Sfx::Close),
             Hit::Play => Some(Sfx::Play),
@@ -1125,6 +1131,11 @@ impl Launcher {
         match hit {
             Hit::Search => {
                 self.search_focused = true;
+            }
+            Hit::Preset => {
+                let dir = self.current().dir.clone();
+                let next = next_preset(&dir);
+                self.preset_cache = Some((self.selected.clone(), next));
             }
             Hit::Select(id) => {
                 if self.selected != id {
@@ -1625,6 +1636,13 @@ impl Launcher {
             self.hits.push((r, hit));
             bx += bw + GAP;
         }
+        // The instance's performance preset (iPhone page), written into its settings at Play.
+        let preset = self.instance_preset(&current);
+        let label = format!("Performance: {}", preset.label());
+        let bw = ui.measure(Face::Medium, 13.0, &label) + 28.0;
+        let r = [bx, by, bw, 30.0];
+        small_button(ui, r, &label, inside(r, self.pointer) && self.down.is_some());
+        self.hits.push((r, Hit::Preset));
         // Tabs with a gliding underline.
         let ty = by + 50.0;
         let mut tx = x;
@@ -1668,6 +1686,18 @@ impl Launcher {
             Tab::Native => self.draw_native(ui, area),
             Tab::Setup => self.draw_setup(ui, area, t),
             Tab::About => self.draw_about(ui, area),
+        }
+    }
+
+    /// `instance`'s performance preset, read once per selection.
+    fn instance_preset(&mut self, instance: &Instance) -> crate::phone::PhonePreset {
+        match &self.preset_cache {
+            Some((id, preset)) if *id == instance.id => *preset,
+            _ => {
+                let preset = crate::phone::Phone::load(&instance.dir).preset;
+                self.preset_cache = Some((instance.id.clone(), preset));
+                preset
+            }
         }
     }
 
@@ -2577,6 +2607,21 @@ fn wrap(ui: &Ui, face: Face, size: f32, text: &str, width: f32) -> Vec<String> {
     lines
 }
 
+/// The next performance preset for the instance in `dir`: saved in its `horizon-phone.txt`,
+/// to be written into its settings when the game next starts (Custom leaves them).
+fn next_preset(dir: &Path) -> crate::phone::PhonePreset {
+    use crate::phone::{Phone, PhonePreset};
+    let mut phone = Phone::load(dir);
+    let all = PhonePreset::ALL;
+    let i = all.iter().position(|p| *p == phone.preset).unwrap_or(0);
+    phone.preset = all[(i + 1) % all.len()];
+    phone.apply_at_start = phone.preset != PhonePreset::Custom;
+    if let Err(e) = fs::write(dir.join(crate::phone::FILE), phone.serialize()) {
+        log::warn!("couldn't save the performance preset: {e}");
+    }
+    phone.preset
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2586,6 +2631,21 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn the_performance_button_cycles_presets_for_the_next_start() {
+        use crate::phone::{Phone, PhonePreset};
+        let dir = temp("preset");
+        assert_eq!(next_preset(&dir), PhonePreset::Battery);
+        let phone = Phone::load(&dir);
+        assert!(phone.apply_at_start && phone.preset == PhonePreset::Battery);
+        for want in [PhonePreset::Balanced, PhonePreset::Smooth, PhonePreset::Max] {
+            assert_eq!(next_preset(&dir), want);
+        }
+        assert_eq!(next_preset(&dir), PhonePreset::Custom);
+        assert!(!Phone::load(&dir).apply_at_start, "Custom keeps the settings");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2785,5 +2845,3 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 }
-
-

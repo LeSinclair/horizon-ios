@@ -36,11 +36,35 @@ pub fn device_state() -> DeviceState {
             (Thermal::of_state(state), low.as_bool())
         };
         let free = os_proc_available_memory();
+        let (battery_percent, charging) = battery();
         DeviceState {
             thermal,
             low_power,
             free_memory_mib: (free > 0).then(|| (free / (1024 * 1024)).min(u32::MAX as usize) as u32),
+            battery_percent,
+            charging,
         }
+    }
+}
+
+/// `UIDevice`'s battery level and state (monitoring turned on at the first call; main thread).
+fn battery() -> (Option<u8>, bool) {
+    static MONITORING: AtomicBool = AtomicBool::new(false);
+    // Safety: UIKit's documented class method and properties, on the main thread (the game's
+    // loop); batteryLevel is a float (-1 unknown), batteryState an NSInteger.
+    unsafe {
+        let device: *mut AnyObject = msg_send![class!(UIDevice), currentDevice];
+        if device.is_null() {
+            return (None, false);
+        }
+        if !MONITORING.swap(true, Ordering::Relaxed) {
+            let _: () = msg_send![device, setBatteryMonitoringEnabled: Bool::YES];
+        }
+        let level: f32 = msg_send![device, batteryLevel];
+        let state: isize = msg_send![device, batteryState];
+        let percent = (level >= 0.0).then(|| (level * 100.0).round().clamp(0.0, 100.0) as u8);
+        // UIDeviceBatteryStateCharging (2) or Full (3).
+        (percent, state >= 2)
     }
 }
 
@@ -233,9 +257,13 @@ fn retain<T: ?Sized>(object: &T) -> Option<Id> {
 /// What a scaler was made for: input size, output size, input and output pixel formats.
 type ScalerKey = ([usize; 4], [usize; 2]);
 
+/// Scalers kept for the sizes used last (Dynamic Resolution steps between a few).
+const KEPT_SCALERS: usize = 4;
+
 #[derive(Default)]
 pub struct MetalFx {
-    scaler: Option<(ScalerKey, Id)>,
+    /// Scalers for the sizes used last, the newest first.
+    scalers: Vec<(ScalerKey, Id)>,
     /// Scalers replaced in the last few frames: a command buffer still on the GPU may use one.
     retired: Vec<(u8, Id)>,
     /// MetalFX failed once: the world is stretched from then on.
@@ -262,7 +290,7 @@ impl MetalFx {
     fn give_up(&mut self, why: &str) -> bool {
         log::warn!("MetalFX is off for this run: {why}");
         self.failed = true;
-        self.scaler = None;
+        self.retired.extend(self.scalers.drain(..).map(|(_, s)| (4, s)));
         false
     }
 
@@ -301,16 +329,24 @@ impl MetalFx {
             let (i, o) = (size(&input_tex), size(&output_tex));
             ([i[0], i[1], o[0], o[1]], [format(&input_tex), format(&output_tex)])
         };
-        if self.scaler.as_ref().is_none_or(|(made, _)| *made != key) {
-            if let Some((_, old)) = self.scaler.take() {
-                self.retired.push((4, old));
+        match self.scalers.iter().position(|(made, _)| *made == key) {
+            Some(i) => {
+                let kept = self.scalers.remove(i);
+                self.scalers.insert(0, kept);
             }
-            match make_scaler(&raw_device, key, &input_tex, &output_tex) {
-                Ok(scaler) => self.scaler = Some((key, scaler)),
+            None => match make_scaler(&raw_device, key, &input_tex, &output_tex) {
+                Ok(scaler) => {
+                    self.scalers.insert(0, (key, scaler));
+                    if self.scalers.len() > KEPT_SCALERS
+                        && let Some((_, old)) = self.scalers.pop()
+                    {
+                        self.retired.push((4, old));
+                    }
+                }
                 Err(why) => return self.give_up(why),
-            }
+            },
         }
-        let Some((_, scaler)) = &self.scaler else {
+        let Some((_, scaler)) = self.scalers.first() else {
             return false;
         };
         let [in_w, in_h, ..] = key.0;

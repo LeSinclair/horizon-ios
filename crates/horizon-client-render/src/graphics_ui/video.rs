@@ -258,6 +258,7 @@ pub(super) fn rows(tab: Tab, s: &Settings) -> Vec<VRow> {
                 h(H::PhoneLowPower),
                 h(H::PhoneCalmMenus),
                 h(H::PhoneMemoryGuard),
+                h(H::PhoneIndicator),
                 VRow::Gap,
                 h(H::PhoneMetalHud),
                 h(H::PhoneDiagnostics),
@@ -412,6 +413,10 @@ fn phone_description(h: H) -> Option<(Cost, &'static str)> {
         H::PhoneMemoryGuard => (
             Cost::None,
             "Lowers Render Distance by 2 when the game comes close to iOS's memory limit, before iOS closes it.",
+        ),
+        H::PhoneIndicator => (
+            Cost::None,
+            "A dot in the corner while playing: orange hot, red very hot, yellow Low Power Mode.",
         ),
         H::PhoneMetalHud => (
             Cost::None,

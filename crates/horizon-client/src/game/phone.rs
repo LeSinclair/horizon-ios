@@ -128,6 +128,25 @@ impl Game<'_> {
         }
     }
 
+    /// The throttle indicator: a small dot in the top right corner while playing, when heat
+    /// or Low Power Mode holds the game back (`Governor::indicator`).
+    pub(super) fn draw_phone_indicator(&self, batch: &mut HudBatch) {
+        if !ON
+            || self.title.is_some()
+            || self.screen != super::Screen::Playing
+            || self.ui.hide_gui
+        {
+            return;
+        }
+        let Some(color) = self.phone.indicator(&self.settings.phone) else {
+            return;
+        };
+        let atlas = &self.gui.atlas;
+        let (x, y) = (batch.width - 9.0, 4.0);
+        batch.fill(atlas, x - 1.0, y - 1.0, 6.0, 6.0, horizon_client::hud::rgba(0, 0, 0, 0x90));
+        batch.fill(atlas, x, y, 4.0, 4.0, color);
+    }
+
     /// The memory guard's toast, in the first slot the others leave free.
     pub(super) fn draw_phone_toast(&mut self, batch: &mut HudBatch) {
         if self.phone_toast.is_none() {
