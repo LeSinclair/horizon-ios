@@ -7902,6 +7902,9 @@ impl Game<'_> {
         self.draw_phone_indicator(&mut batch);
         self.draw_margin_preview(&mut batch);
         self.draw_idle_dim(&mut batch);
+        // A screen that just opened fades in from the UI Style's background.
+        let labels = horizon_client::widgets::last_labelled().into_iter().map(|w| w.label).collect();
+        horizon_client::ui_style::draw_transition(&mut batch, &self.gui.atlas, labels);
         // Gui.extractRenderState: the debug overlay comes after the screen
         // and the toasts, so it is over everything, menus included.
         self.draw_debug_overlay(&mut batch, size);
@@ -19285,6 +19288,7 @@ fn start_game<'a>(
         settings.render_distance = d;
     }
     horizon_client::ui_style::set(settings.horizon.ui_style);
+    horizon_client::ui_style::set_animations(settings.horizon.menu_animations);
     let mut game = Game::new(res, pack, gui, options, settings, audio, prepared)?;
     game.rest_loader = rest_loader;
     game.ui.vanilla_root = vanilla_root;

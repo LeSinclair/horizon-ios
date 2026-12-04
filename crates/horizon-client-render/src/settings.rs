@@ -845,6 +845,8 @@ pub enum Opt {
     TouchGyroAim,
     /// How the menus look (`ui_style::UiStyle`), apart from the touch buttons.
     UiStyle,
+    /// The menus' animations (`ui_style::set_animations`).
+    MenuAnimations,
     /// `options.modelPart.*`: one skin layer (index into `options_file::MODEL_PARTS`).
     ModelPart(usize),
     MainHand,

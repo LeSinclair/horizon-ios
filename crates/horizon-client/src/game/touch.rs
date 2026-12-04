@@ -194,6 +194,10 @@ impl Game<'_> {
                     if self.touch_carrying() {
                         self.touch.controls.menu_slide_drags(id);
                     }
+                    // On a button a hold only shows its tooltip (vanilla buttons act on the press).
+                    if on_button(at) {
+                        self.touch.controls.menu_on_button(id);
+                    }
                     out
                 }
                 TouchPhase::Moved => self.touch.controls.menu_moved(id, at, now),
@@ -1215,6 +1219,14 @@ fn snap_to_target(at: (f32, f32)) -> (f32, f32) {
                 at.1.clamp(y + 1.0, y + h - 1.0),
             )
         })
+}
+
+/// `at` is on a button (last frame's widgets and focus targets).
+fn on_button(at: (f32, f32)) -> bool {
+    use horizon_client::widgets::{Kind, last, last_targets};
+    let inside = |[x, y, w, h]: [f32; 4]| at.0 >= x && at.0 < x + w && at.1 >= y && at.1 < y + h;
+    last().iter().any(|w| w.kind == Kind::Button && inside([w.x, w.y, w.w, w.h]))
+        || last_targets().iter().any(|t| t.kind == Kind::Button && inside(t.rect))
 }
 
 fn slider_row(at: (f32, f32)) -> Option<f32> {

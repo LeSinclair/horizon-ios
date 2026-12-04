@@ -156,6 +156,13 @@ calls `crates/horizon-ios/src/imp/perf.rs`):
   are drawn (`ui::nine_slice`/`blit_sprite`, `HudBatch::sprite_scaled`, `hud_layout` sprites, the
   title buttons) and in `menu_background`/`list_background`/`separators`; vanilla layouts stay.
   The touch Blocky style bypasses it (`nine_slice_vanilla`). Checked offscreen (nested KWin).
+  More styles: Clay (charcoal/ivory/terracotta), OLED Black, Sunset, Ocean; each style is one
+  `Look` table in ui_style.rs. **Menu Animations** (`menuAnimations`, default on): buttons ease
+  into their highlight (~120 ms) with a breathing glow, a touched slider knob grows, a new screen
+  fades in from the style's background (`draw_transition`, new = most widget labels changed),
+  gradient tops drift (14 s).
+- **Hold on a menu button** (`MenuMode::Peek`, `menu_on_button`): only hovers (tooltip), lifting
+  clicks nothing; moving on after the hold scrolls. Taps click; holds elsewhere still drag.
 - **Inventory touch** (`touch::InventoryTouch`, `game/touch.rs inventory_touch_down`): tap =
   click; double tap = put back + shift-click (quick move); slide from a stack = drag and drop
   (let go off the slots → back to its slot); hold 350 ms = half the stack, then slide to place

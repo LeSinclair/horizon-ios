@@ -298,6 +298,7 @@ impl Opt {
             Opt::TouchOpacity => "horizon.options.touch_opacity",
             Opt::TouchStyle => "horizon.options.touch_style",
             Opt::UiStyle => "horizon.options.ui_style",
+            Opt::MenuAnimations => "horizon.options.menu_animations",
             Opt::TouchHaptics => "horizon.options.touch_haptics",
             Opt::TouchGyro => "horizon.options.touch_gyro",
             Opt::TouchGyroAim => "horizon.options.touch_gyro_aim",
@@ -864,7 +865,12 @@ impl Opt {
                 crate::ui_style::UiStyle::Minecraft => "horizon.options.ui_style.minecraft",
                 crate::ui_style::UiStyle::Horizon => "horizon.options.ui_style.horizon",
                 crate::ui_style::UiStyle::Iphone => "horizon.options.ui_style.iphone",
+                crate::ui_style::UiStyle::Clay => "horizon.options.ui_style.clay",
+                crate::ui_style::UiStyle::Oled => "horizon.options.ui_style.oled",
+                crate::ui_style::UiStyle::Sunset => "horizon.options.ui_style.sunset",
+                crate::ui_style::UiStyle::Ocean => "horizon.options.ui_style.ocean",
             }),
+            Opt::MenuAnimations => on_off(s.horizon.menu_animations),
             Opt::PadKeyboard => tr(match s.controller.keyboard {
                 gamepad::TextKeyboard::Auto => "horizon.options.keyboard.auto",
                 gamepad::TextKeyboard::Horizon => "horizon.options.keyboard.horizon",
@@ -1190,6 +1196,10 @@ impl Opt {
             Opt::UiStyle => {
                 s.horizon.ui_style = s.horizon.ui_style.next();
                 crate::ui_style::set(s.horizon.ui_style);
+            }
+            Opt::MenuAnimations => {
+                s.horizon.menu_animations = !s.horizon.menu_animations;
+                crate::ui_style::set_animations(s.horizon.menu_animations);
             }
             Opt::PadPreset => gamepad::PadPreset::next(&s.controller).apply(&mut s.controller),
             Opt::TouchPreset => gamepad::TouchPreset::next(&s.controller).apply(&mut s.controller),
@@ -2556,7 +2566,7 @@ impl OptionsUi {
                     |key: &str, page: Page| button(0.0, 0.0, 150.0, tr(key), Act::Push(page));
                 let rows: Vec<Row> =
                     vec![
-                        Row::Big(Opt::UiStyle),
+                        Row::Pair(Opt::UiStyle, Some(Opt::MenuAnimations)),
                         Row::Buttons(
                             open("horizon.pages.open.graphics", Page::Graphics),
                             Some(open(
@@ -2798,6 +2808,7 @@ impl OptionsUi {
                 Opt::TouchOpacity,
                 Opt::TouchStyle,
                 Opt::UiStyle,
+                Opt::MenuAnimations,
                 Opt::TouchHaptics,
                 Opt::TouchGyro,
                 Opt::TouchGyroAim,
