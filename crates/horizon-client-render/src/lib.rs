@@ -58,6 +58,7 @@ pub mod models;
 pub mod multiline_edit;
 pub mod native_emissive;
 pub mod options_file;
+pub mod pack_lightmap;
 pub mod options_fixes;
 pub mod options_ui;
 pub mod overlay;

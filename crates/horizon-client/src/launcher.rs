@@ -66,24 +66,10 @@ pub fn game_files_present(root: &Path) -> bool {
     bundled || root.join("resources").join("horizon-resources.json").is_file() || !cfg!(target_os = "ios")
 }
 
-/// Built-in native mods that start switched off on a phone: keyboard or mouse displays, a second
-/// copy of another mod's feature, the touch controls' own sprint, an X-ray, and Distant Horizons'
-/// far terrain (heavy for a phone). Each can be switched on per instance.
-pub const MOBILE_DEFAULT_OFF: &[&str] = &[
-    "keystrokes",
-    "mousetricks",
-    "toggle_sprint",
-    "appleskin",
-    "fullbright",
-    "freecam",
-    "freecam_plus",
-    "classic_zoom",
-    "xtoxray",
-    "distant_horizons",
-];
-
-/// Switch off the [`MOBILE_DEFAULT_OFF`] mods an instance hasn't decided about yet (once per
-/// mod: `mobileDefaults` in launcher.json remembers what was applied, so a player's switch stays).
+/// Every built-in native mod starts switched off on a phone; the player turns on the ones they
+/// want, per instance (launcher Mods tab or Options › Mods). Switches off the built-in mods an
+/// instance hasn't decided about yet, once per mod: `mobileDefaults` in launcher.json remembers
+/// what was applied, so a player's switch stays and a mod added by a later build starts off too.
 pub fn apply_mobile_defaults(home: &Home, instance: &Instance) {
     let built: Vec<String> = built_in_natives().into_iter().map(|(id, _)| id).collect();
     let key = format!("mobileDefaults.{}", instance.id);
@@ -93,13 +79,13 @@ pub fn apply_mobile_defaults(home: &Home, instance: &Instance) {
         .unwrap_or_default();
     let mut list = ModList::load(&instance.dir);
     let mut changed = false;
-    for id in MOBILE_DEFAULT_OFF {
-        if built.iter().any(|b| b == id) && !applied.iter().any(|a| a == id) {
-            if !list.enabled.contains(*id) {
-                list.disabled.insert((*id).to_owned());
+    for id in &built {
+        if !applied.iter().any(|a| a == id) {
+            if !list.enabled.contains(id) {
+                list.disabled.insert(id.clone());
                 changed = true;
             }
-            applied.push((*id).to_owned());
+            applied.push(id.clone());
         }
     }
     if changed {

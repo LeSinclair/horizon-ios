@@ -83,6 +83,9 @@ pub struct HudAtlas {
     /// A resource pack's own `core/text` shader for the GUI's text, translated;
     /// none draws the text natively.
     pub text_shader: Option<std::sync::Arc<horizon_shaders::CoreProgram>>,
+    /// A resource pack's own `core/lightmap.fsh` (Fullbright packs), translated; none computes
+    /// vanilla's lightmap.
+    pub lightmap_shader: Option<std::sync::Arc<horizon_shaders::CoreProgram>>,
     white: Rect,
 }
 /// Atlas rows reserved for glyphs rasterized at run time.
@@ -365,6 +368,7 @@ impl HudAtlas {
             true,
         )?;
         atlas.text_shader = pack_text::load(root, defaults);
+        atlas.lightmap_shader = crate::pack_lightmap::load(root, defaults);
         Ok(atlas)
     }
     /// Empty slots written at run time: map textures (game/maps.rs), the
@@ -479,6 +483,7 @@ impl HudAtlas {
             glint_armor: (vec![0; 4], 1, 1),
             white,
             text_shader: None,
+            lightmap_shader: None,
         }
     }
     /// Shelf placements of `images` (tallest first) in the narrowest atlas
@@ -777,6 +782,7 @@ impl HudAtlas {
             glint,
             glint_armor,
             text_shader: None,
+            lightmap_shader: None,
             font,
             white,
         })

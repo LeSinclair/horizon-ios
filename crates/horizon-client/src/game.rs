@@ -19043,6 +19043,7 @@ fn build_renderer(
     renderer
         .hud
         .set_text_shader(&renderer.device, atlas.text_shader.as_deref());
+    renderer.set_lightmap_shader(atlas.lightmap_shader.as_deref());
     Ok(renderer)
 }
 

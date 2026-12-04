@@ -659,6 +659,8 @@ pub struct Renderer {
     section_copy_bytes: u64,
     /// Whether `lightmap` holds `lightmap_pixels` yet.
     lightmap_uploaded: bool,
+    /// A resource pack's `lightmap.fsh`, drawing the lightmap instead of the CPU.
+    pack_lightmap: Option<crate::pack_lightmap::PackLightmap>,
     sprite_minimum_size: u32,
     indices: wgpu::Buffer,
     index_quads: u32,
@@ -2109,7 +2111,10 @@ impl Renderer {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            // RENDER_ATTACHMENT: a resource pack's lightmap.fsh draws it (`pack_lightmap`).
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
         let lightmap_view = lightmap.create_view(&Default::default());
@@ -3313,6 +3318,7 @@ impl Renderer {
             section_copies: None,
             section_copy_bytes: 0,
             lightmap_uploaded: false,
+            pack_lightmap: None,
             sprite_minimum_size,
             indices,
             index_quads,
@@ -4566,6 +4572,13 @@ impl Renderer {
         let aspect = self.config.width as f32 / self.config.height.max(1) as f32;
         View::screen(yaw, pitch, fov_degrees, aspect, far)
     }
+    /// Light the world with a resource pack's `lightmap.fsh` (`HudAtlas::lightmap_shader`), or
+    /// vanilla's lightmap computed here.
+    pub fn set_lightmap_shader(&mut self, shader: Option<&horizon_shaders::CoreProgram>) {
+        self.pack_lightmap =
+            shader.and_then(|s| crate::pack_lightmap::PackLightmap::new(&self.device, s));
+        self.lightmap_uploaded = false;
+    }
     fn update_lightmap(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -4576,6 +4589,26 @@ impl Renderer {
         flicker: f32,
         boss_darken: f32,
     ) {
+        // A resource pack's lightmap.fsh draws it on the GPU (Horizon Extras' fullbright wins).
+        if !self.fullbright && let Some(pack) = self.pack_lightmap.as_mut() {
+            let info = crate::pack_lightmap::LightmapInfo {
+                sky_factor: sky.sky_light_factor,
+                block_factor: 1.4 + flicker,
+                night_vision,
+                darkness,
+                boss_darken,
+                brightness: gamma,
+                block_light_tint: sky.block_light_tint,
+                sky_light_color: sky.sky_light_color,
+                ambient_color: sky.ambient_light_color,
+            };
+            pack.draw(&mut self.uploads, encoder, &self.lightmap_view, &info);
+            self.lightmap_uploaded = false;
+            return;
+        }
+        if let Some(pack) = self.pack_lightmap.as_mut() {
+            pack.last = None;
+        }
         // lightmap.fsh: per (block, sky) level.
         let brightness = |level: f32| level / (4.0 - 3.0 * level);
         let mut pixels = [0u8; 16 * 16 * 4];

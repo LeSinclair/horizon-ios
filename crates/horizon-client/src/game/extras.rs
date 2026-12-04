@@ -61,6 +61,13 @@ impl Game<'_> {
         // For mods (`render.frame-stats`, `native_frame_rate`).
         let now = self.extras_now();
         self.extras.fps.record(now, elapsed.as_secs_f32() * 1000.0);
+        horizon_client::mod_list::publish_native_off(&self.settings.mods.disabled);
+        // The player's brightness each frame; mods (Fullbright) change it from there, so one
+        // switched off (its hooks skipped) leaves nothing behind.
+        if let Some(r) = self.renderer.as_mut() {
+            r.gamma = self.settings.gamma;
+            r.fullbright = self.settings.extras.fullbright;
+        }
         self.native_frame(elapsed);
     }
     /// The frame counter for mods: fps, min, 1% low.

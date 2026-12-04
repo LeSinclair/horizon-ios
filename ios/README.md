@@ -55,8 +55,8 @@ The app starts in its own launcher (`crates/horizon-client/src/launcher.rs`), af
 - **Mods on touch**: the Mods button (right of the camera button at the top) opens Mod Controls:
   every key the built-in mods use (and their mouse-wheel steps) can be pressed there or **pinned**
   as a button down the right edge, held like the key (`game/mod_touch.rs`). Unbound mod keys get a
-  spare F13–F25 key. Some mods start off on phones (`launcher::MOBILE_DEFAULT_OFF`: keyboard
-  displays, duplicates, X-ray, Distant Horizons); each can be switched on per instance.
+  spare F13–F25 key. Every built-in native mod starts off (`launcher::apply_mobile_defaults`; a mod a
+  later build adds starts off too); each can be switched on per instance.
 - The launcher's **Setup** tab: Microsoft sign-in (device code, `msa.rs`; the account must own
   Minecraft: Java Edition), then the game files Mojang serves are downloaded from Mojang
   (`game_files.rs`: the pinned client jar's assets/data, and the asset index's sounds, languages,
@@ -69,6 +69,11 @@ The app starts in its own launcher (`crates/horizon-client/src/launcher.rs`), af
   list, Apply, Cancel, Done; picks wait for Apply), and Open Shader Pack Folder opens Files there.
 - Quit in a game started from the launcher goes back to it; any instance can be played next
   (only a different set of content mods needs the app reopened).
+- A switched-off native mod is still compiled in, so `native_mods.py` starts each of its hooks
+  with `mod_list::native_gate("<id>")` (the instance's `mod.<id>:false`); only its Options › Mods
+  row and settings page run. Its brightness hooks start from the player's own each frame.
+- Resource packs' `core/lightmap.fsh` (Fullbright packs) draw the lightmap on the GPU
+  (`pack_lightmap.rs`); Horizon Extras' fullbright still wins.
 - Mods made for other Horizon revisions get small API fixes from `ios/mod-patches/<id>-<version>/`
   (applied by native_mods.py; listed as modified in the credits).
 

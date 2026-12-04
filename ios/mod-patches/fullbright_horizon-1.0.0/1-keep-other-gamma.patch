@@ -1,0 +1,23 @@
+--- a/glue.rs	2026-12-04 02:14:55.673382287 +0000
++++ b/glue.rs	2026-12-04 02:15:03.372641489 +0000
+@@ -26,14 +26,14 @@
+ }
+ 
+ pub(super) fn on_frame(game: &mut Game<'_>, elapsed: Duration) {
+-    let base_gamma = game.settings.gamma;
+-    let base_fullbright = game.settings.extras.fullbright;
++    // Horizon (iOS build) sets the player's brightness before the frame hooks: start from what
++    // the renderer has now, so the other Fullbright mod's gamma, run earlier, stays.
++    let (base_gamma, base_fullbright) = game.renderer.as_ref().map_or(
++        (game.settings.gamma, game.settings.extras.fullbright),
++        |r| (r.gamma, r.fullbright),
++    );
+     if !game.native_on(m::ID) {
+         m::disable_mod();
+-        if let Some(r) = game.renderer.as_mut() {
+-            r.gamma = base_gamma;
+-            r.fullbright = base_fullbright;
+-        }
+         return;
+     }
+     let (gamma, fullbright) = {

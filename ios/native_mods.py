@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
 import sys
 import tarfile
 import tempfile
@@ -136,7 +137,45 @@ def unpack(entry, data, into, revision, api):
     text = re.sub(r'(?m)^horizon_revision\s*=.*$', f'horizon_revision = "{revision}"', text)
     open(manifest, "w").write(text)
     patch(entry, out)
+    gate(out, mod_id)
     return out
+
+
+# Hooks that run whether the mod is on or not: its row and settings page in Options > Mods, and
+# the allocator set up before any settings are read.
+UNGATED = ("::native_mods", "::native_settings", "::native_settings_click", "configure_allocator")
+
+
+def gate(out, mod_id):
+    """Starts each of the mod's hook helpers with `native_gate("<id>")`: a built-in mod the player
+    switched off does nothing, whatever the mod itself checks (the phone can't rebuild without it).
+    The helper then lets the original code run: `return;`, `ControlFlow::Continue(())`, or the
+    value it was given back for RETURN / MODIFY_VARIABLE injections."""
+    manifest = os.path.join(out, "horizon-mixin.toml")
+    for inj in tomllib.load(open(manifest, "rb")).get("injection", []):
+        target, helper = inj.get("target", ""), inj.get("helper")
+        if not helper or target.endswith(UNGATED):
+            continue
+        path = os.path.join(out, helper)
+        code = open(path).read()
+        m = re.search(r"(?m)^(?:pub(?:\([^)]*\))?\s+)?fn\s+\w+", code)
+        if not m:
+            raise ValueError(f"hook helper {helper} has no top-level fn")
+        brace = code.index("{", code.index(")", m.end()))
+        signature = code[m.end():brace]
+        ret = signature.split("->", 1)[1].strip() if "->" in signature else ""
+        if not ret:
+            back = "return;"
+        elif "ControlFlow" in ret.split("<", 1)[0]:
+            back = "return ::core::ops::ControlFlow::Continue(());"
+        else:
+            given = [b["name"] for b in inj.get("bindings", []) if b.get("value") == "$value"]
+            if not given:
+                raise ValueError(f"hook helper {helper} returns {ret} but gets no $value")
+            back = f"return {given[0]};"
+        crate_path = "crate" if target.startswith("horizon_client_render::") else "::horizon_client_render"
+        check = f'\n    if !{crate_path}::mod_list::native_gate("{mod_id}") {{\n        {back}\n    }}'
+        open(path, "w").write(code[:brace + 1] + check + code[brace + 1:])
 
 
 def copy_source(source, to, revision):

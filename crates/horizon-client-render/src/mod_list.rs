@@ -7,7 +7,29 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
+    sync::RwLock,
 };
+
+/// The native mods the playing instance has switched off, for [`native_gate`].
+static NATIVE_OFF: RwLock<BTreeSet<String>> = RwLock::new(BTreeSet::new());
+
+/// Whether native mod `id` may run: false once the player switched it off. The iPhone build
+/// (`ios/native_mods.py`) starts every hook of a built-in mod with this check, because there a
+/// switched-off mod stays compiled in (no rebuild leaves it out), and on any thread (the
+/// integrated server's hooks have no `Game` to ask).
+pub fn native_gate(id: &str) -> bool {
+    NATIVE_OFF.read().map_or(true, |off| !off.contains(id))
+}
+
+/// Makes `off` the switched-off set [`native_gate`] answers from.
+pub fn publish_native_off(off: &BTreeSet<String>) {
+    if NATIVE_OFF.read().is_ok_and(|now| *now == *off) {
+        return;
+    }
+    if let Ok(mut now) = NATIVE_OFF.write() {
+        now.clone_from(off);
+    }
+}
 
 pub const FILE: &str = "horizon-mods.txt";
 /// The folder holding `.hmod` files, beside `options.txt`.

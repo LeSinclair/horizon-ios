@@ -26,6 +26,9 @@ pub const BLOCKS: [(&str, u32); 4] = [
     ("Fog", 3),
 ];
 
+/// Blocks of single pipelines, past the samplers' bindings: `lightmap.fsh`'s `LightmapInfo`.
+pub const PIPELINE_BLOCKS: [(&str, u32); 1] = [("LightmapInfo", 10)];
+
 /// Vanilla's samplers: the texture's binding in set 0, the sampler object's the next one.
 pub const SAMPLERS: [(&str, u32); 3] = [("Sampler0", 4), ("Sampler1", 6), ("Sampler2", 8)];
 
@@ -317,6 +320,7 @@ fn rewrite(
         if let Some(name) = block_name(line) {
             let binding = BLOCKS
                 .iter()
+                .chain(&PIPELINE_BLOCKS)
                 .find(|(block, _)| *block == name)
                 .map_or_else(|| names.other_binding(name), |(_, b)| *b);
             let tail = line[line.find("uniform").unwrap_or(0)..].trim();

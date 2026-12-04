@@ -40,7 +40,7 @@ pub use condition::eval_condition;
 pub use config::{
     BUFFERS, Buffer, Config, Format, Kind, Shadow, Smoothing, buffer_index, draw_buffers,
 };
-pub use core_shader::{BLOCKS, CoreProgram, Glue, SAMPLERS, translate_core};
+pub use core_shader::{BLOCKS, CoreProgram, Glue, PIPELINE_BLOCKS, SAMPLERS, translate_core};
 pub use custom::{Custom, Val};
 pub use discover::{Found, discover};
 pub use lang::Lang;

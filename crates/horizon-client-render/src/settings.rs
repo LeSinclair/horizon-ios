@@ -345,6 +345,7 @@ impl Settings {
             .parent()
             .map(crate::mod_list::ModList::load)
             .unwrap_or_default();
+        crate::mod_list::publish_native_off(&mods.disabled);
         let settings = match fs::read(path) {
             Ok(bytes) => Self {
                 horizon,
