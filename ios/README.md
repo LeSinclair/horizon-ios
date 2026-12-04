@@ -121,12 +121,13 @@ calls `crates/horizon-ios/src/imp/perf.rs`):
   HUD, menus, touch buttons and indicator all move in with it.
 - Two presets, separate (`gamepad::PadPreset`, `gamepad::TouchPreset`), not stored: matching
   values name the preset, anything else is Custom.
-  - **Controller Preset** (Settings > Controller): Default, Precise, Fast, Relaxed set look
-    speed, both deadzones, the trigger point and the sneak button.
+  - **Speed Preset** (Settings > Controller and > Touch): Default, Precise, Fast, Relaxed set the
+    stick's look speed, the touch swipe speed, both deadzones, the trigger point and the sneak
+    button.
   - **Button Preset** (Settings > Touch): Default, Precise, Fast, Big, Raised set the scheme,
-    floating joystick, button size, opacity, swipe speed and the walking layout (positions and
-    per-button sizes; other situations cleared). A test keeps every preset's buttons on screen
-    and apart on 3 GUI sizes.
+    floating joystick, button size, opacity and the walking layout (positions and per-button
+    sizes; other situations cleared). A test keeps every preset's buttons on screen and apart
+    on 3 GUI sizes.
 - MetalFX keeps scalers for the last 4 sizes, so Dynamic Resolution's steps reuse them.
 - Always on: the display link's frame rate range follows the frame cap (ProMotion drops to the
   game's rate instead of 120 Hz), Game Mode (`GCSupportsGameMode` + the games category), chunk

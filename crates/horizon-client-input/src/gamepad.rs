@@ -425,9 +425,10 @@ pub fn steam_keyboard(choice: TextKeyboard) -> bool {
     }
 }
 
-/// The controller presets (Settings > Controller): how the sticks and triggers feel. They set
-/// the look speed, both deadzones, the trigger point and the sneak button; bindings, glyphs and
-/// the touch buttons stay ([`TouchPreset`] is theirs). Not stored: settings that match one name
+/// The speed presets (Settings > Controller and > Touch): how fast the view turns and how the
+/// sticks and triggers feel. They set the stick's look speed, the touch swipe speed, both
+/// deadzones, the trigger point and the sneak button; bindings, glyphs and the touch buttons
+/// stay ([`TouchPreset`] is theirs). Not stored: settings that match one name
 /// it, anything else is Custom.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PadPreset {
@@ -443,13 +444,14 @@ pub enum PadPreset {
 }
 impl PadPreset {
     pub const ALL: [PadPreset; 4] = [Self::Default, Self::Precise, Self::Fast, Self::Relaxed];
-    /// Look sensitivity, move and look deadzones, trigger threshold, toggle sneak.
-    fn values(self) -> Option<(f32, f32, f32, f32, bool)> {
+    /// Look sensitivity, swipe sensitivity, move and look deadzones, trigger threshold, toggle
+    /// sneak.
+    fn values(self) -> Option<(f32, f32, f32, f32, f32, bool)> {
         Some(match self {
-            Self::Default => (0.5, 0.15, 0.12, 0.4, true),
-            Self::Precise => (0.35, 0.1, 0.08, 0.4, true),
-            Self::Fast => (0.75, 0.08, 0.06, 0.25, false),
-            Self::Relaxed => (0.45, 0.25, 0.22, 0.5, true),
+            Self::Default => (0.5, 0.5, 0.15, 0.12, 0.4, true),
+            Self::Precise => (0.35, 0.4, 0.1, 0.08, 0.4, true),
+            Self::Fast => (0.75, 0.65, 0.08, 0.06, 0.25, false),
+            Self::Relaxed => (0.45, 0.5, 0.25, 0.22, 0.5, true),
             Self::Custom => return None,
         })
     }
@@ -468,8 +470,9 @@ impl PadPreset {
         Self::ALL
             .into_iter()
             .find(|p| {
-                p.values().is_some_and(|(look, mv, lk, trigger, sneak)| {
+                p.values().is_some_and(|(look, swipe, mv, lk, trigger, sneak)| {
                     near(s.look_sensitivity, look)
+                        && near(s.touch_sensitivity, swipe)
                         && near(s.move_deadzone, mv)
                         && near(s.look_deadzone, lk)
                         && near(s.trigger_threshold, trigger)
@@ -480,8 +483,9 @@ impl PadPreset {
     }
     /// Puts the preset's values into `s` (Custom changes nothing).
     pub fn apply(self, s: &mut PadSettings) {
-        if let Some((look, mv, lk, trigger, sneak)) = self.values() {
+        if let Some((look, swipe, mv, lk, trigger, sneak)) = self.values() {
             s.look_sensitivity = look;
+            s.touch_sensitivity = swipe;
             s.move_deadzone = mv;
             s.look_deadzone = lk;
             s.trigger_threshold = trigger;
@@ -506,16 +510,15 @@ fn next_of<T: Copy + PartialEq>(all: &[T], now: T) -> T {
 }
 
 /// The touch button presets (Settings > Touch): where the buttons sit and how they look. They
-/// set the scheme, the floating joystick, the buttons' size, opacity and swipe speed and the
-/// walking layout (the other situations' are cleared, so they follow it); Swap Jump and Sneak,
+/// set the scheme, the floating joystick, the buttons' size and opacity and the walking layout (the other situations' are cleared, so they follow it); Swap Jump and Sneak,
 /// the crosshair and the controller stay. Not stored, as [`PadPreset`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TouchPreset {
     /// Bedrock's layout.
     Default,
-    /// Building: Joystick & Crosshair (tap where to place), smaller buttons, slower swipes.
+    /// Building: Joystick & Crosshair (tap where to place), smaller buttons.
     Precise,
-    /// Fighting: a floating joystick, a bigger Jump, see-through buttons, faster swipes.
+    /// Fighting: a floating joystick, a bigger Jump, see-through buttons.
     Fast,
     /// Big, solid buttons and a bigger joystick.
     Big,
@@ -529,7 +532,6 @@ struct TouchValues {
     floating_stick: bool,
     size: f32,
     opacity: f32,
-    swipe: f32,
     layouts: crate::touch::Layouts,
 }
 impl TouchPreset {
@@ -553,7 +555,6 @@ impl TouchPreset {
             floating_stick: d.touch_floating_stick,
             size: d.touch_size,
             opacity: d.touch_opacity,
-            swipe: d.touch_sensitivity,
             layouts: Layouts::default(),
         };
         Some(match self {
@@ -562,13 +563,11 @@ impl TouchPreset {
                 scheme: Scheme::Crosshair,
                 size: 0.4,
                 opacity: 0.45,
-                swipe: 0.4,
                 ..base
             },
             Self::Fast => TouchValues {
                 floating_stick: true,
                 opacity: 0.35,
-                swipe: 0.65,
                 layouts: layout(&[(Piece::Jump, None, 1.25), (Piece::Sneak, None, 0.9)]),
                 ..base
             },
@@ -610,7 +609,6 @@ impl TouchPreset {
                         && s.touch_floating_stick == v.floating_stick
                         && near(s.touch_size, v.size)
                         && near(s.touch_opacity, v.opacity)
-                        && near(s.touch_sensitivity, v.swipe)
                         && s.touch_layouts == v.layouts
                 })
             })
@@ -623,7 +621,6 @@ impl TouchPreset {
             s.touch_floating_stick = v.floating_stick;
             s.touch_size = v.size;
             s.touch_opacity = v.opacity;
-            s.touch_sensitivity = v.swipe;
             s.touch_layouts = v.layouts;
         }
     }
@@ -1575,6 +1572,13 @@ mod tests {
         assert_eq!(PadPreset::next(&s), PadPreset::Default);
         PadPreset::Custom.apply(&mut s);
         assert_eq!(s.look_sensitivity, 0.9);
+        // Swipe speed is the speed preset's, not the buttons'.
+        PadPreset::Fast.apply(&mut s);
+        assert_eq!(s.touch_sensitivity, 0.65);
+        TouchPreset::Big.apply(&mut s);
+        assert_eq!((s.touch_sensitivity, PadPreset::of(&s)), (0.65, PadPreset::Fast));
+        s.touch_sensitivity = 0.9;
+        assert_eq!((PadPreset::of(&s), TouchPreset::of(&s)), (PadPreset::Custom, TouchPreset::Big));
         // Moving a button by hand makes the touch preset Custom.
         TouchPreset::Fast.apply(&mut s);
         let jump = s.touch_layouts.size(crate::touch::Situation::Walking, crate::touch::Piece::Jump);
