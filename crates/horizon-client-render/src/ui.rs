@@ -286,6 +286,8 @@ pub fn tiled_sized(
     let Some(r) = atlas.sprites.get(sprite).copied() else {
         return;
     };
+    // A tiled background over the whole GUI reaches to the window's edges.
+    let (x, y, w, h) = batch.bleed_rect((x, y, w, h));
     tile(
         batch,
         r,

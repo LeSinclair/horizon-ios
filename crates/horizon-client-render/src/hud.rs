@@ -867,27 +867,38 @@ pub fn safe_area() -> [u32; 4] {
         .each_ref()
         .map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
 }
-/// Screen Margin (the iPhone page's): the GUI keeps this many percent of the window's short
-/// side from every edge, or the safe area's inset where that is larger. 0 is off.
-static SCREEN_MARGIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-pub fn set_screen_margin(percent: u32) {
-    SCREEN_MARGIN.store(percent.min(25), std::sync::atomic::Ordering::Relaxed);
+/// Screen Margin X and Y (the iPhone page's): the GUI keeps this many percent of the window's
+/// short side from the left and right edges (X) and the top and bottom (Y), or the safe area's
+/// inset where that is larger. 0 is off.
+static SCREEN_MARGIN: [std::sync::atomic::AtomicU32; 2] =
+    [const { std::sync::atomic::AtomicU32::new(0) }; 2];
+pub fn set_screen_margin(x: u32, y: u32) {
+    for (cell, v) in SCREEN_MARGIN.iter().zip([x, y]) {
+        cell.store(v.min(25), std::sync::atomic::Ordering::Relaxed);
+    }
 }
 /// The GUI's insets (left, top, right, bottom, physical pixels) in a `window`: the safe area,
 /// widened to Screen Margin.
 pub fn gui_insets(window: [u32; 2]) -> [u32; 4] {
-    let percent = SCREEN_MARGIN.load(std::sync::atomic::Ordering::Relaxed);
+    let percent = SCREEN_MARGIN
+        .each_ref()
+        .map(|c| c.load(std::sync::atomic::Ordering::Relaxed));
     margin_insets(safe_area(), window, percent)
 }
-fn margin_insets(safe: [u32; 4], window: [u32; 2], percent: u32) -> [u32; 4] {
-    let margin = window[0].min(window[1]) * percent / 100;
-    safe.map(|inset| inset.max(margin))
+fn margin_insets(safe: [u32; 4], window: [u32; 2], [x, y]: [u32; 2]) -> [u32; 4] {
+    let short = window[0].min(window[1]);
+    let margin = [x, y, x, y].map(|p| short * p / 100);
+    std::array::from_fn(|i| safe[i].max(margin[i]))
 }
 /// One frame of overlay geometry in GUI pixels.
 pub struct HudBatch {
     pub vertices: Vec<HudVertex>,
     /// Where GUI pixel (0, 0) is in the window, in physical pixels: the safe area's corner.
     pub offset: [f32; 2],
+    /// How far the window reaches past the GUI (left, top, right, bottom, GUI pixels): the safe
+    /// area and Screen Margin. Backgrounds that cover the whole GUI stretch over it
+    /// (`bleed_quad`), so only the GUI itself moves in.
+    pub bleed: [f32; 4],
     pub scale: f32,
     pub width: f32,
     pub height: f32,
@@ -939,7 +950,11 @@ impl HudBatch {
     /// Window.calculateScale: the largest scale keeping >= 320x240 GUI pixels,
     /// capped by the GUI Scale option (0 = auto).
     pub fn new(window: [u32; 2]) -> Self {
-        let [left, top, right, bottom] = gui_insets(window);
+        Self::with_insets(window, gui_insets(window))
+    }
+    /// `new` with the GUI's insets (left, top, right, bottom, physical pixels) given.
+    pub fn with_insets(window: [u32; 2], [left, top, right, bottom]: [u32; 4]) -> Self {
+        let full = window;
         let (offset, window) = if left + right < window[0] / 2 && top + bottom < window[1] / 2 {
             (
                 [left as f32, top as f32],
@@ -956,12 +971,25 @@ impl HudBatch {
         {
             scale += 1;
         }
+        let (width, height) = (
+            (window[0] as f32 / scale as f32).ceil(),
+            (window[1] as f32 / scale as f32).ceil(),
+        );
+        let scale = scale as f32;
+        let bleed = [
+            offset[0] / scale,
+            offset[1] / scale,
+            (full[0] as f32 - offset[0]) / scale - width,
+            (full[1] as f32 - offset[1]) / scale - height,
+        ]
+        .map(|b| b.max(0.0).ceil());
         Self {
             vertices: Vec::new(),
             offset,
-            scale: scale as f32,
-            width: (window[0] as f32 / scale as f32).ceil(),
-            height: (window[1] as f32 / scale as f32).ceil(),
+            bleed,
+            scale,
+            width,
+            height,
             patches: Vec::new(),
             blends: Vec::new(),
             end_portal: EndPortalFill::default(),
@@ -1036,7 +1064,45 @@ impl HudBatch {
             ((self.height - height) / 2.0).trunc(),
         )
     }
+    /// A quad covering the whole GUI (a background, a screen tint, a full-screen overlay)
+    /// reaches out over the safe area and Screen Margin too: its edges move to the window's,
+    /// its texture stretches with them. Anything smaller stays where it is.
+    pub fn bleed_quad(&self, mut p: [[f32; 2]; 4]) -> [[f32; 2]; 4] {
+        if self.bleed == [0.0; 4] {
+            return p;
+        }
+        let [l, t, r, b] = self.bleed;
+        let min = |i: usize| p.iter().map(|v| v[i]).fold(f32::INFINITY, f32::min);
+        let max = |i: usize| p.iter().map(|v| v[i]).fold(f32::NEG_INFINITY, f32::max);
+        if min(0) > 0.0 || min(1) > 0.0 || max(0) < self.width || max(1) < self.height {
+            return p;
+        }
+        for v in &mut p {
+            if v[0] <= 0.0 {
+                v[0] -= l;
+            } else if v[0] >= self.width {
+                v[0] += r;
+            }
+            if v[1] <= 0.0 {
+                v[1] -= t;
+            } else if v[1] >= self.height {
+                v[1] += b;
+            }
+        }
+        p
+    }
+    /// A rectangle covering the whole GUI widened to the window, like `bleed_quad` (for
+    /// tiled backgrounds, whose tiles alone never cover it).
+    pub fn bleed_rect(&self, (x, y, w, h): (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
+        let [l, t, r, b] = self.bleed;
+        if x <= 0.0 && y <= 0.0 && x + w >= self.width && y + h >= self.height {
+            (x - l, y - t, w + l + r, h + t + b)
+        } else {
+            (x, y, w, h)
+        }
+    }
     pub fn quad(&mut self, p: [[f32; 2]; 4], uv: [[f32; 2]; 4], color: u32) {
+        let p = self.bleed_quad(p);
         for i in [0, 1, 2, 0, 2, 3] {
             self.vertices.push(HudVertex {
                 pos: p[i],
@@ -1269,6 +1335,7 @@ impl HudBatch {
     /// Any four-cornered shape with a colour at each corner (in order round it), blended
     /// between them.
     pub fn fill_shaded(&mut self, atlas: &HudAtlas, p: [[f32; 2]; 4], c: [u32; 4]) {
+        let p = self.bleed_quad(p);
         let r = atlas.white;
         let uv = [(r.u0 + r.u1) / 2.0, (r.v0 + r.v1) / 2.0];
         for i in [0, 1, 2, 0, 2, 3] {
@@ -1298,7 +1365,7 @@ impl HudBatch {
     ) {
         let r = atlas.white;
         let uv = [(r.u0 + r.u1) / 2.0, (r.v0 + r.v1) / 2.0];
-        let p = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+        let p = self.bleed_quad([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
         let c = [top, top, bottom, bottom];
         for i in [0, 1, 2, 0, 2, 3] {
             self.vertices.push(HudVertex {
@@ -2201,10 +2268,30 @@ mod tests {
     fn screen_margin_widens_the_safe_area_only_where_it_is_smaller() {
         // An iPhone 13 Pro Max on its side: notch room left and right, the home bar below.
         let safe = [141, 0, 141, 63];
-        assert_eq!(margin_insets(safe, [2778, 1284], 0), safe);
+        assert_eq!(margin_insets(safe, [2778, 1284], [0, 0]), safe);
         // 5% of 1284 is 64: the top and bottom get it, the notch sides keep theirs.
-        assert_eq!(margin_insets(safe, [2778, 1284], 5), [141, 64, 141, 64]);
-        assert_eq!(margin_insets([0; 4], [1920, 1080], 10), [108; 4]);
+        assert_eq!(margin_insets(safe, [2778, 1284], [5, 5]), [141, 64, 141, 64]);
+        // X and Y apart: 15% of 1284 is 192 at the sides, the top and bottom keep theirs.
+        assert_eq!(margin_insets(safe, [2778, 1284], [15, 0]), [192, 0, 192, 63]);
+        assert_eq!(margin_insets([0; 4], [1920, 1080], [10, 0]), [108, 0, 108, 0]);
+    }
+    #[test]
+    fn backgrounds_cover_the_margin_and_the_gui_moves_in() {
+        let window = [2000, 1000];
+        let batch = HudBatch::with_insets(window, margin_insets([0; 4], window, [10, 5]));
+        // 100 px at the sides, 50 at the top and bottom: 1800x900 at scale 3.
+        assert_eq!(batch.offset, [100.0, 50.0]);
+        assert_eq!((batch.width, batch.height), (600.0, 300.0));
+        assert_eq!(batch.bleed, [34.0, 17.0, 34.0, 17.0]);
+        let whole = [[0.0, 0.0], [600.0, 0.0], [600.0, 300.0], [0.0, 300.0]];
+        let out = batch.bleed_quad(whole);
+        assert_eq!(out[0], [-34.0, -17.0]);
+        assert_eq!(out[2], [634.0, 317.0]);
+        // A button stays put.
+        let button = [[10.0, 10.0], [210.0, 10.0], [210.0, 30.0], [10.0, 30.0]];
+        assert_eq!(batch.bleed_quad(button), button);
+        assert_eq!(batch.bleed_rect((0.0, 0.0, 600.0, 300.0)), (-34.0, -17.0, 668.0, 334.0));
+        assert_eq!(batch.bleed_rect((0.0, 0.0, 600.0, 40.0)), (0.0, 0.0, 600.0, 40.0));
     }
     use super::*;
 
@@ -2975,6 +3062,7 @@ mod tests {
             let batch = HudBatch {
                 vertices: Vec::new(),
                 offset: [0.0; 2],
+                bleed: [0.0; 4],
                 scale: 3.0,
                 width: width as f32,
                 height: height as f32,

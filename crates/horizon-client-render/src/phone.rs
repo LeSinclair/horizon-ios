@@ -119,10 +119,11 @@ pub struct Phone {
     pub diagnostics: bool,
     /// A dot in the corner while playing when heat or Low Power Mode holds the game back.
     pub indicator: bool,
-    /// Screen Margin: the HUD and menus keep this far from every edge, in percent of the
-    /// screen's short side (0..=10), on top of iOS's safe area where that is larger, so
-    /// nothing sits under rounded corners or a case's lip.
-    pub screen_margin: u32,
+    /// Screen Margin X and Y: the HUD and menus keep this far from the left and right edges
+    /// (X) and the top and bottom (Y), in percent of the screen's short side (0..=10), on top
+    /// of iOS's safe area where that is larger, so nothing sits under rounded corners or a
+    /// case's lip. Backgrounds still fill the screen.
+    pub screen_margin: [u32; 2],
     /// The launcher picked `preset` for this instance: the game writes its values at the next
     /// start (`take_launcher_preset`).
     pub apply_at_start: bool,
@@ -141,7 +142,7 @@ impl Default for Phone {
             metal_hud: false,
             diagnostics: false,
             indicator: true,
-            screen_margin: 0,
+            screen_margin: [0, 0],
             apply_at_start: false,
         }
     }
@@ -180,8 +181,17 @@ impl Phone {
                 "metalHud" => p.metal_hud = flag(p.metal_hud),
                 "diagnostics" => p.diagnostics = flag(p.diagnostics),
                 "indicator" => p.indicator = flag(p.indicator),
-                "screenMargin" => {
-                    p.screen_margin = value.parse().unwrap_or(p.screen_margin).min(MAX_MARGIN)
+                // `screenMargin` (one for every edge) was before X and Y.
+                "screenMargin" | "screenMarginX" | "screenMarginY" => {
+                    let axes: &[usize] = match key {
+                        "screenMarginX" => &[0],
+                        "screenMarginY" => &[1],
+                        _ => &[0, 1],
+                    };
+                    for &i in axes {
+                        p.screen_margin[i] =
+                            value.parse().unwrap_or(p.screen_margin[i]).min(MAX_MARGIN)
+                    }
                 }
                 "applyAtStart" => p.apply_at_start = flag(p.apply_at_start),
                 _ => {}
@@ -191,7 +201,7 @@ impl Phone {
     }
     pub fn serialize(&self) -> String {
         format!(
-            "preset:{}\ncalmMenus:{}\nmetalfx:{}\ndynamicResolution:{}\nheatProtection:{}\nlowPowerMode:{}\nmemoryGuard:{}\nmetalHud:{}\ndiagnostics:{}\nindicator:{}\nscreenMargin:{}\napplyAtStart:{}\n",
+            "preset:{}\ncalmMenus:{}\nmetalfx:{}\ndynamicResolution:{}\nheatProtection:{}\nlowPowerMode:{}\nmemoryGuard:{}\nmetalHud:{}\ndiagnostics:{}\nindicator:{}\nscreenMarginX:{}\nscreenMarginY:{}\napplyAtStart:{}\n",
             self.preset.name(),
             bool_text(self.calm_menus),
             bool_text(self.metalfx),
@@ -202,7 +212,8 @@ impl Phone {
             bool_text(self.metal_hud),
             bool_text(self.diagnostics),
             bool_text(self.indicator),
-            self.screen_margin,
+            self.screen_margin[0],
+            self.screen_margin[1],
             bool_text(self.apply_at_start),
         )
     }
@@ -499,7 +510,7 @@ mod tests {
             metal_hud: true,
             diagnostics: true,
             indicator: false,
-            screen_margin: 4,
+            screen_margin: [4, 2],
             apply_at_start: true,
         };
         assert_eq!(Phone::parse(&p.serialize()), p);

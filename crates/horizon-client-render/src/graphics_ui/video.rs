@@ -259,7 +259,8 @@ pub(super) fn rows(tab: Tab, s: &Settings) -> Vec<VRow> {
                 h(H::PhoneCalmMenus),
                 h(H::PhoneMemoryGuard),
                 h(H::PhoneIndicator),
-                h(H::PhoneScreenMargin),
+                h(H::PhoneMarginX),
+                h(H::PhoneMarginY),
                 VRow::Gap,
                 h(H::PhoneMetalHud),
                 h(H::PhoneDiagnostics),
@@ -419,9 +420,13 @@ fn phone_description(h: H) -> Option<(Cost, &'static str)> {
             Cost::None,
             "A dot in the corner while playing: orange hot, red very hot, yellow Low Power Mode.",
         ),
-        H::PhoneScreenMargin => (
+        H::PhoneMarginX => (
             Cost::None,
-            "Keeps the HUD, menus and touch buttons this far from every edge, so nothing hides under the rounded corners or a case. Adds to the notch's space only where that is smaller.",
+            "Moves the HUD, menus and touch buttons in from the left and right edges, so nothing hides under the rounded corners or a case. Backgrounds still fill the screen. Adds to the notch's space only where that is smaller.",
+        ),
+        H::PhoneMarginY => (
+            Cost::None,
+            "Moves the HUD, menus and touch buttons in from the top and bottom edges. Backgrounds still fill the screen. Adds to the home bar's space only where that is smaller.",
         ),
         H::PhoneMetalHud => (
             Cost::None,

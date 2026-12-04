@@ -76,7 +76,8 @@ pub enum H {
     PhoneMetalHud,
     PhoneDiagnostics,
     PhoneIndicator,
-    PhoneScreenMargin,
+    PhoneMarginX,
+    PhoneMarginY,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -523,9 +524,8 @@ impl H {
             H::HdrBlackLevel => Some(g.hdr_black_level as f32 / 100.0),
             H::HdrUiBrightness => Some((g.hdr_ui_brightness as f32 - 25.0) / 75.0),
             H::ShaderShadowDistance => Some(g.shader_shadow_distance as f32 / 32.0),
-            H::PhoneScreenMargin => {
-                Some(s.phone.screen_margin as f32 / crate::phone::MAX_MARGIN as f32)
-            }
+            H::PhoneMarginX => Some(s.phone.screen_margin[0] as f32 / crate::phone::MAX_MARGIN as f32),
+            H::PhoneMarginY => Some(s.phone.screen_margin[1] as f32 / crate::phone::MAX_MARGIN as f32),
             _ => None,
         }
     }
@@ -539,7 +539,7 @@ impl H {
             H::HdrPeak => Some(37),
             H::HdrBlackLevel => Some(100),
             H::HdrUiBrightness => Some(15),
-            H::PhoneScreenMargin => Some(crate::phone::MAX_MARGIN),
+            H::PhoneMarginX | H::PhoneMarginY => Some(crate::phone::MAX_MARGIN),
             _ => None,
         }
     }
@@ -657,10 +657,17 @@ impl H {
             H::PhoneMetalHud => labelled("Metal Performance HUD", on_off(s.phone.metal_hud)),
             H::PhoneDiagnostics => labelled("MetricKit Reports", on_off(s.phone.diagnostics)),
             H::PhoneIndicator => labelled("Throttle Indicator", on_off(s.phone.indicator)),
-            H::PhoneScreenMargin => match s.phone.screen_margin {
-                0 => labelled("Screen Margin", "Off"),
-                n => labelled("Screen Margin", format!("{n}%")),
-            },
+            H::PhoneMarginX | H::PhoneMarginY => {
+                let (name, n) = if self == H::PhoneMarginX {
+                    ("Screen Margin X", s.phone.screen_margin[0])
+                } else {
+                    ("Screen Margin Y", s.phone.screen_margin[1])
+                };
+                match n {
+                    0 => labelled(name, "Off"),
+                    n => labelled(name, format!("{n}%")),
+                }
+            }
             H::Overlay => labelled(
                 "Performance Overlay",
                 match g.overlay {
@@ -694,8 +701,9 @@ impl H {
             H::HdrBlackLevel => g.hdr_black_level = (v * 100.0).round() as u32,
             H::HdrUiBrightness => g.hdr_ui_brightness = (25.0 + (v * 15.0).round() * 5.0) as u32,
             H::ShaderShadowDistance => g.shader_shadow_distance = (v * 32.0).round() as u32,
-            H::PhoneScreenMargin => {
-                s.phone.screen_margin = (v * crate::phone::MAX_MARGIN as f32).round() as u32
+            H::PhoneMarginX | H::PhoneMarginY => {
+                let i = usize::from(self == H::PhoneMarginY);
+                s.phone.screen_margin[i] = (v * crate::phone::MAX_MARGIN as f32).round() as u32
             }
             _ => {}
         }
@@ -950,7 +958,8 @@ impl Item {
                     | H::PhoneMetalHud
                     | H::PhoneDiagnostics
                     | H::PhoneIndicator
-                    | H::PhoneScreenMargin
+                    | H::PhoneMarginX
+                    | H::PhoneMarginY
             ) | Item::Vanilla(
                 Opt::GuiScale
                     | Opt::Fullscreen

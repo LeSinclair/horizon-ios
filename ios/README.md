@@ -116,9 +116,12 @@ calls `crates/horizon-ios/src/imp/perf.rs`):
 - The launcher's **Performance:** button (beside Rename) cycles the instance's preset; it is
   saved with `applyAtStart:true` in `horizon-phone.txt` and written into the settings when the
   game next loads them (`phone::take_launcher_preset`).
-- **Screen Margin** (0-10 % of the short side, `screenMargin` in `horizon-phone.txt`): the GUI
-  keeps that far from every edge, or the safe area's inset where larger (`hud::gui_insets`); the
-  HUD, menus, touch buttons and indicator all move in with it.
+- **Screen Margin X / Y** (0-10 % of the short side each, `screenMarginX`/`screenMarginY` in
+  `horizon-phone.txt`; an old `screenMargin` sets both): the GUI keeps that far from the
+  left/right and top/bottom edges, or the safe area's inset where larger (`hud::gui_insets`); the
+  HUD, menus, touch buttons and indicator move in with it. Quads and tiled backgrounds that cover
+  the whole GUI stretch out to the window (`HudBatch::bleed`), so backgrounds, tints, the loading
+  screens and overlays still fill the screen (the notch's sides too).
 - Two presets, separate (`gamepad::PadPreset`, `gamepad::TouchPreset`), not stored: matching
   values name the preset, anything else is Custom.
   - **Speed Preset** (Settings > Controller and > Touch): Default, Precise, Fast, Relaxed set the
