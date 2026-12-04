@@ -8,14 +8,6 @@
   "size": 9721
  },
  {
-  "id": "appleskin_horizon",
-  "name": "AppleSkin",
-  "version": "1.0.0",
-  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/appleskin_horizon-1.0.0/appleskin_horizon-1.0.0.hnmod",
-  "sha256": "38a729f1aad00f6148f29578a2725cb5e7f9aea79a870fcf3cee76f39838c5ff",
-  "size": 6124
- },
- {
   "id": "armor_status",
   "name": "Armor Status",
   "version": "1.0.0",
@@ -72,14 +64,6 @@
   "size": 8366
  },
  {
-  "id": "classic_zoom",
-  "name": "Classic Zoom",
-  "version": "2.0.0",
-  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/classic_zoom-2.0.0/classic_zoom-2.0.0.hnmod",
-  "sha256": "a8bdeba615ed31b9bd10280fcf8ba04a31935bc65fff429fc0e83d1c8090dac9",
-  "size": 3992
- },
- {
   "id": "coords_hud",
   "name": "Coordinates HUD",
   "version": "2.0.0",
@@ -120,14 +104,6 @@
   "size": 18659
  },
  {
-  "id": "fair_freecam",
-  "name": "Fair Freecam",
-  "version": "1.2.0",
-  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/fair_freecam-1.2.0/fair_freecam-1.2.0.hnmod",
-  "sha256": "4fdd0b3067a00d23fe30ee4d594293ef0705325bb5e6e5b292f90c1e8b8a5f8a",
-  "size": 12794
- },
- {
   "id": "fps_overlay",
   "name": "FPS Counter",
   "version": "2.0.0",
@@ -144,28 +120,12 @@
   "size": 21443
  },
  {
-  "id": "freecam_plus",
-  "name": "Freecam+",
-  "version": "1.0.0",
-  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/freecam_plus-1.0.0/freecam_plus-1.0.0.hnmod",
-  "sha256": "264218191c32e7107982eab297b30a43076c5f1467d4e292cb844213258b5eb1",
-  "size": 8025
- },
- {
   "id": "freelook",
   "name": "Freelook",
   "version": "0.3.1",
   "url": "https://github.com/horizon-rust/horizon-mods/releases/download/freelook-0.3.1/freelook-0.3.1.hnmod",
   "sha256": "9c0c92ce9f0fc8e7bc1bd34349e26d42b32b8abd2c7a09ec710936f9b6ce9aaf",
   "size": 5700
- },
- {
-  "id": "fullbright",
-  "name": "MoreGamma",
-  "version": "1.0.0",
-  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/fullbright-1.0.0/fullbright-1.0.0.hnmod",
-  "sha256": "573c5e04188e0b1a26eb42a8aeaeeefeb6fb334a096afaa834e71b8efa353ad7",
-  "size": 6899
  },
  {
   "id": "fullbright_horizon",
@@ -192,14 +152,6 @@
   "size": 19794
  },
  {
-  "id": "jei",
-  "name": "JEI for Horizon",
-  "version": "0.1.0",
-  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/jei-0.1.0/jei-0.1.0.hnmod",
-  "sha256": "c5590e0d4618d435fc0c56abcc9cdabf253be694710068a3dd4643ac25466b5b",
-  "size": 15835
- },
- {
   "id": "keystrokes",
   "name": "Keystrokes",
   "version": "2.0.0",
@@ -214,14 +166,6 @@
   "url": "https://github.com/horizon-rust/horizon-mods/releases/download/light_overlay-1.0.0/light_overlay-1.0.0.hnmod",
   "sha256": "b4aeb56b13d9c73df267a1dc7b1f588f4db39bfd55f7beaef97a014fffb5b076",
   "size": 8691
- },
- {
-  "id": "lookat",
-  "name": "LookAt",
-  "version": "0.2.1",
-  "url": "https://github.com/horizon-rust/horizon-mods/releases/download/lookat-0.2.1/lookat-0.2.1.hnmod",
-  "sha256": "6c15726116825b5955984223d0e1bccd5d18375005af243a061b2ba2b9139f33",
-  "size": 20421
  },
  {
   "id": "minimap",

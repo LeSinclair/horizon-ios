@@ -313,7 +313,8 @@ impl LauncherApp {
         }
         if let Some(instance) = self.play.take() {
             match self.start(&instance) {
-                Ok(loading) => return Some(loading),
+                Ok(Some(loading)) => return Some(loading),
+                Ok(None) => {}
                 Err(e) => {
                     log::error!("Horizon: {} didn't start: {e}", instance.name);
                     self.launcher.show_error(e.to_string());
@@ -330,19 +331,20 @@ impl LauncherApp {
     }
 
     /// Play `instance`: its folder is the game folder from now on.
-    fn start(&mut self, instance: &Instance) -> Result<Box<Loading>> {
+    /// None: it needs the app reopened first (the launcher says so, with a button to close it).
+    fn start(&mut self, instance: &Instance) -> Result<Option<Box<Loading>>> {
         self.launcher.home.link_shared(&instance.dir)?;
         let mods = content_mods(horizon_client::mod_list::ModList::load(&instance.dir).enabled);
         {
             let mut loaded = LOADED_MODS.lock().unwrap();
             match loaded.as_ref() {
                 Some(before) if *before != mods => {
-                    return Err(format!(
-                        "{} has other content mods than the instance played before. Their blocks and items load \
-                         once per run: close Horizon in the app switcher and open it again to play it.",
+                    self.launcher.show_reopen(format!(
+                        "{} has other content mods than the game played before. Their blocks and items load \
+                         once per run: close Horizon here, then tap its icon again and press Play.",
                         instance.name
-                    )
-                    .into());
+                    ));
+                    return Ok(None);
                 }
                 Some(_) => {}
                 None => *loaded = Some(mods),
@@ -364,6 +366,6 @@ impl LauncherApp {
         loading.boot = std::mem::replace(&mut self.atlas, HudAtlas::boot());
         horizon_client::ui_theme::reset_atlas();
         horizon_client::hud::GUI_SCALE.store(loading.settings.gui_scale, Ordering::Relaxed);
-        Ok(loading)
+        Ok(Some(loading))
     }
 }

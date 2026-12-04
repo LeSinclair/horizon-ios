@@ -72,6 +72,11 @@ The app starts in its own launcher (`crates/horizon-client/src/launcher.rs`), af
 - A switched-off native mod is still compiled in, so `native_mods.py` starts each of its hooks
   with `mod_list::native_gate("<id>")` (the instance's `mod.<id>:false`); only its Options › Mods
   row and settings page run. Its brightness hooks start from the player's own each frame.
+- The Native mods tab groups the built-in mods by `launcher::native_category` (a test fails when a
+  mod in `ios/release-mods.json` has no section) under a search field. One mod per feature is
+  built in (dropped duplicates: appleskin_horizon, fullbright, freecam_plus, fair_freecam,
+  classic_zoom, lookat, jei). Different content mods than the run loaded: a Reopen dialog whose
+  Close Horizon button exits the app.
 - Resource packs' `core/lightmap.fsh` (Fullbright packs) draw the lightmap on the GPU
   (`pack_lightmap.rs`); Horizon Extras' fullbright still wins.
 - Mods made for other Horizon revisions get small API fixes from `ios/mod-patches/<id>-<version>/`

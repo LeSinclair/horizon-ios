@@ -94,6 +94,25 @@ pub fn apply_mobile_defaults(home: &Home, instance: &Instance) {
     home.set_state(&key, serde_json::json!(applied));
 }
 
+/// The built-in mods' sections, in the order the Native mods tab shows them.
+const CATEGORIES: [&str; 6] = ["HUD & visuals", "Camera", "Inventory & items", "World & gameplay", "Chat & multiplayer", "Other"];
+
+/// Which section of [`CATEGORIES`] built-in mod `id` is listed under.
+fn native_category(id: &str) -> &'static str {
+    match id {
+        "appleskin" | "appleskin_horizon" | "armor_status" | "basic_hud" | "blockscope" | "coords_hud"
+        | "crosshair_indicator" | "fps_overlay" | "keystrokes" | "lookat" | "minimap" | "smartf3"
+        | "status_effect_hud" | "toggle_sprint" | "fullbright" | "fullbright_horizon" => "HUD & visuals",
+        "freecam" | "freecam_plus" | "fair_freecam" | "freelook" | "zoom" | "classic_zoom" => "Camera",
+        "inventory_profiles" | "itemnew" | "jei" | "recipes" | "mousetricks" | "shulker_peek"
+        | "enchantmenthints" | "eatinganimation" => "Inventory & items",
+        "astral_cruiser" | "biomecompass" | "carryblock" | "distant_horizons" | "light_overlay"
+        | "rightharvest" | "treefall" | "veinminer" | "worldedit" | "xtoxray" => "World & gameplay",
+        "chatheads" | "serverify" => "Chat & multiplayer",
+        _ => "Other",
+    }
+}
+
 /// What to tell a player whose app has no game files yet.
 pub const GAME_FILES_HELP: &str = "Horizon plays with the game files of your own Minecraft: Java Edition, \
      which this app doesn't include. Prepare them with the Horizon launcher on a computer (it makes a \
@@ -632,6 +651,8 @@ enum Modal {
     ConfirmDelete(String),
     /// A message with an OK button.
     Notice(String),
+    /// The app must be reopened (content mods load once per run): Close Horizon or Cancel.
+    Reopen(String),
     /// A mod's page: its name, what kind it is, and everything its description says.
     Details {
         title: String,
@@ -654,6 +675,8 @@ enum Hit {
     Get(String),
     Unqueue(String),
     ToggleNative(String, bool),
+    /// The built-in mods' search field.
+    Search,
     /// A mod's row: its description, in full.
     Details(String),
     SignIn,
@@ -686,6 +709,9 @@ pub struct Launcher {
     tab: Tab,
     filter: Filter,
     modal: Option<Modal>,
+    /// The built-in mods' search text, and whether its field has the keyboard.
+    search: String,
+    search_focused: bool,
     registry: Shared,
     hits: Vec<([f32; 4], Hit)>,
     /// The list area (dp) and its scroll per tab.
@@ -782,8 +808,6 @@ pub const LAUNCH: f32 = 1.0;
 const SIDEBAR: f32 = 280.0;
 const PAD: f32 = 24.0;
 const ROW: f32 = 64.0;
-/// A built-in native mod's row: its name, what it does, and whether it's on here.
-const NATIVE_ROW: f32 = 76.0;
 const GAP: f32 = 8.0;
 
 impl Launcher {
@@ -801,6 +825,8 @@ impl Launcher {
             enabled: BTreeSet::new(),
             queue: Vec::new(),
             tab: Tab::Mods,
+            search: String::new(),
+            search_focused: false,
             filter: Filter::All,
             modal: None,
             registry: Arc::default(),
@@ -869,7 +895,7 @@ impl Launcher {
 
     /// Whether a text field is open (the on-screen keyboard should show).
     pub fn wants_keyboard(&self) -> bool {
-        matches!(self.modal, Some(Modal::Name { .. }))
+        matches!(self.modal, Some(Modal::Name { .. })) || (self.search_focused && self.modal.is_none())
     }
 
     /// What to do now that the Play animation has run (the game starts behind its last frame).
@@ -879,6 +905,13 @@ impl Launcher {
         }
         let (at, instance, _) = self.launching.as_ref()?;
         (at.elapsed().as_secs_f32() >= LAUNCH).then(|| Action::Play(instance.clone()))
+    }
+
+    /// Play needs the app reopened: say why, with a button that closes it.
+    pub fn show_reopen(&mut self, why: String) {
+        self.launching = None;
+        ui_sounds::play(Sfx::Error);
+        self.modal = Some(Modal::Reopen(why));
     }
 
     /// Play failed: say why.
@@ -927,7 +960,7 @@ impl Launcher {
                     self.queue = self.home.native_queue();
                     self.news(
                         format!(
-                            "{} is queued: it's built into the app the next time the Mac builds it.",
+                            "{} is on the wish list: native mods arrive with app updates.",
                             project.name
                         ),
                         false,
@@ -1069,6 +1102,9 @@ impl Launcher {
     }
 
     fn tap(&mut self, hit: Hit) -> Option<Action> {
+        if hit != Hit::Search {
+            self.search_focused = false;
+        }
         let sound = match &hit {
             Hit::Select(_) | Hit::Filter(_) | Hit::Retry | Hit::Get(_) => Some(Sfx::Tap),
             Hit::NewInstance | Hit::Rename | Hit::Delete | Hit::Details(_) => Some(Sfx::Open),
@@ -1087,6 +1123,9 @@ impl Launcher {
             ui_sounds::play(sfx);
         }
         match hit {
+            Hit::Search => {
+                self.search_focused = true;
+            }
             Hit::Select(id) => {
                 if self.selected != id {
                     self.selected = id.clone();
@@ -1339,6 +1378,8 @@ impl Launcher {
                 }
                 self.refresh();
             }
+            // iOS has no relaunch: the app closes and the player taps its icon again.
+            Some(Modal::Reopen(_)) => std::process::exit(0),
             Some(Modal::ConfirmDelete(id)) => {
                 if let Some(instance) = self.instances.iter().find(|i| i.id == id).cloned() {
                     match self.home.delete(&instance) {
@@ -1357,6 +1398,19 @@ impl Launcher {
 
     /// Text typed (keyboard or the on-screen one).
     pub fn type_text(&mut self, text: &str) {
+        if self.search_focused && self.modal.is_none() {
+            if text == "\n" || text == "\r" {
+                self.search_focused = false;
+                return;
+            }
+            for c in text.chars().filter(|c| !c.is_control()) {
+                if self.search.chars().count() < 40 {
+                    self.search.push(c);
+                }
+            }
+            self.scroll.entry(Tab::Native).or_default().offset = 0.0;
+            return;
+        }
         match text {
             "\n" | "\r" => return self.modal_ok(),
             _ => {}
@@ -1370,19 +1424,26 @@ impl Launcher {
         }
     }
     pub fn backspace(&mut self) {
+        if self.search_focused && self.modal.is_none() {
+            self.search.pop();
+            return;
+        }
         if let Some(Modal::Name { text, .. }) = &mut self.modal {
             text.pop();
         }
     }
     /// Enter: the dialog's OK, else Play.
     pub fn enter(&mut self) {
-        if self.modal.is_some() {
+        if self.search_focused && self.modal.is_none() {
+            self.search_focused = false;
+        } else if self.modal.is_some() {
             self.modal_ok();
         } else {
             self.tap(Hit::Play);
         }
     }
     pub fn escape(&mut self) {
+        self.search_focused = false;
         self.modal = None;
     }
 
@@ -1817,8 +1878,8 @@ impl Launcher {
                     (Some(Job::Working), _) => ("Getting…", false),
                     _ if version.is_none() => ("Not for 26.3", false),
                     (_, Kind::NativeMod) if installed => ("Built in", false),
-                    (_, Kind::NativeMod) if queued.contains(&p.id) => ("Queued", false),
-                    (_, Kind::NativeMod) => ("Queue", true),
+                    (_, Kind::NativeMod) if queued.contains(&p.id) => ("Wished", false),
+                    (_, Kind::NativeMod) => ("Wish", true),
                     (_, Kind::Modpack) => ("Not yet", false),
                     _ if installed => ("Installed", false),
                     (Some(Job::Failed(_)), _) => ("Retry", true),
@@ -1843,8 +1904,7 @@ impl Launcher {
     fn draw_native(&mut self, ui: &mut Ui, area: [f32; 4]) {
         let built = built_in_natives();
         let built_ids: BTreeSet<String> = built.iter().map(|(id, _)| id.clone()).collect();
-        let wanted: BTreeSet<String> = self.queue.iter().map(|q| q.id.clone()).collect();
-        // The queue is the set the Mac builds in: the built ones show above.
+        // Mods asked for on Get mods that this app doesn't have yet.
         let queue: Vec<QueuedNative> = self
             .queue
             .iter()
@@ -1853,16 +1913,51 @@ impl Launcher {
             .collect();
         let current = self.current().clone();
         let home = self.home.clone();
-        let note = "Native mods are Rust code compiled into the app, so the iPhone can't add them by itself. \
-                    Queue them on Get mods; the next time the Mac builds the app (ios/build.sh) they're built in. \
-                    Built-in mods can be switched off per instance.";
+        // The search field.
+        let field = [area[0], area[1], area[2], 38.0];
+        ui.rounded(field[0], field[1], field[2], field[3], 19.0, color::RAISED);
+        if self.search_focused {
+            ui.border(field[0], field[1], field[2], field[3], 19.0, color::ACCENT);
+        }
+        let (shown, shade) = if self.search.is_empty() {
+            ("Search built-in mods", color::MUTED)
+        } else {
+            (self.search.as_str(), color::TEXT)
+        };
+        let tw = ui.text_line(Face::Regular, 14.0, 38.0, field[0] + 18.0, field[1], shade, shown);
+        if self.search_focused && (self.started.elapsed().as_secs_f32() * 2.0) as i32 % 2 == 0 {
+            let x = field[0] + 18.0 + if self.search.is_empty() { 0.0 } else { tw } + 1.0;
+            ui.rounded(x, field[1] + 10.0, 1.5, 18.0, 0.0, color::ACCENT);
+        }
+        self.hits.push((field, Hit::Search));
+        let area = [area[0], area[1] + 50.0, area[2], area[3] - 50.0];
+        // Built-in mods by category, filtered by the search (name, summary, id or category).
+        let needle = self.search.trim().to_lowercase();
+        let mut groups: Vec<(&'static str, Vec<(String, String, ModInfo)>)> =
+            CATEGORIES.iter().map(|c| (*c, Vec::new())).collect();
+        for (id, version) in &built {
+            let info = self.mod_info(id);
+            let category = native_category(id);
+            let hay = format!("{} {} {} {}", info.name, info.summary, id, category).to_lowercase();
+            if needle.is_empty() || needle.split_whitespace().all(|w| hay.contains(w)) {
+                if let Some(g) = groups.iter_mut().find(|(c, _)| *c == category) {
+                    g.1.push((id.clone(), version.clone(), info));
+                }
+            }
+        }
+        for (_, mods) in &mut groups {
+            mods.sort_by_key(|(_, _, info)| info.name.to_lowercase());
+        }
+        groups.retain(|(_, mods)| !mods.is_empty());
+        let rows: usize = groups.iter().map(|(_, m)| m.len()).sum();
+        let note = "Native mods are compiled into the app and arrive with app updates. \
+                    Each one is off until you switch it on for this instance.";
         let lines = wrap(ui, Face::Regular, 13.0, note, area[2]);
         let note_h = lines.len() as f32 * 20.0 + 16.0;
         let content = note_h
-            + 30.0
-            + (built.len().max(1)) as f32 * (NATIVE_ROW + GAP)
-            + 30.0
-            + (queue.len().max(1)) as f32 * (ROW + GAP);
+            + groups.len() as f32 * 34.0
+            + rows.max(1) as f32 * (ROW + GAP)
+            + if queue.is_empty() { 0.0 } else { 30.0 + queue.len() as f32 * (ROW + GAP) };
         self.list(ui, area, content, |me, ui, y0| {
             let mut y = y0;
             for line in &lines {
@@ -1870,52 +1965,42 @@ impl Launcher {
                 y += 20.0;
             }
             y += 16.0;
-            ui.text(Face::Mono, 11.0, area[0], y, color::MUTED, "BUILT INTO THIS APP");
-            y += 30.0;
-            if built.is_empty() {
-                ui.text(Face::Regular, 13.0, area[0] + 4.0, y + 8.0, color::MUTED, "None yet.");
+            if groups.is_empty() {
+                let text = if built.is_empty() { "None in this build." } else { "No built-in mod matches." };
+                ui.text(Face::Regular, 13.0, area[0] + 4.0, y + 8.0, color::MUTED, text);
                 y += ROW + GAP;
             }
-            for (id, version) in &built {
-                let on = home.native_on(&current, id);
-                let r = [area[0], y, area[2], NATIVE_ROW];
-                ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED, 0.7));
-                me.hits.push((r, Hit::Details(id.clone())));
-                let staying = wanted.contains(id);
-                let text_w = area[2] - if staying { 214.0 } else { 110.0 };
-                let info = me.mod_info(id);
-                let title = ellipsize(ui, Face::Medium, 15.0, &format!("{}  {version}", info.name), text_w);
-                ui.text(Face::Medium, 15.0, r[0] + 18.0, y + 10.0, color::TEXT, &title);
-                let summary = if info.summary.is_empty() { id.as_str() } else { info.summary.as_str() };
-                let summary = ellipsize(ui, Face::Regular, 12.0, summary, text_w);
-                ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 33.0, color::MUTED, &summary);
-                let state = match (on, staying) {
-                    (_, false) => "LEAVES AT THE NEXT MAC BUILD",
-                    (true, true) => "ON IN THIS INSTANCE",
-                    (false, true) => "OFF IN THIS INSTANCE",
-                };
-                let state_colour = if on { color::ACCENT } else { color::MUTED };
-                ui.text(Face::Mono, 10.0, r[0] + 18.0, y + 54.0, state_colour, state);
-                let sw = [r[0] + r[2] - 70.0, y + (NATIVE_ROW - 28.0) / 2.0, 50.0, 28.0];
-                switch(ui, sw, on);
-                me.hits.push((grow(sw, 10.0), Hit::ToggleNative(id.clone(), !on)));
-                if staying {
-                    let b = [sw[0] - 104.0, y + (NATIVE_ROW - 32.0) / 2.0, 92.0, 32.0];
-                    small_button(ui, b, "Remove", inside(b, me.pointer) && me.down.is_some());
-                    me.hits.push((b, Hit::Unqueue(id.clone())));
+            for (category, mods) in &groups {
+                let on_count = mods.iter().filter(|(id, _, _)| home.native_on(&current, id)).count();
+                let head = format!("{}  ·  {on_count}/{} ON", category.to_uppercase(), mods.len());
+                ui.text(Face::Mono, 11.0, area[0], y + 6.0, color::MUTED, &head);
+                y += 34.0;
+                for (id, version, info) in mods {
+                    let on = home.native_on(&current, id);
+                    let r = [area[0], y, area[2], ROW];
+                    ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED, 0.7));
+                    me.hits.push((r, Hit::Details(id.clone())));
+                    let text_w = area[2] - 110.0;
+                    let title = ellipsize(ui, Face::Medium, 15.0, &format!("{}  {version}", info.name), text_w);
+                    ui.text(Face::Medium, 15.0, r[0] + 18.0, y + 10.0, color::TEXT, &title);
+                    let summary = if info.summary.is_empty() { id.as_str() } else { info.summary.as_str() };
+                    let summary = ellipsize(ui, Face::Regular, 12.0, summary, text_w);
+                    ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 34.0, color::MUTED, &summary);
+                    let sw = [r[0] + r[2] - 70.0, y + (ROW - 28.0) / 2.0, 50.0, 28.0];
+                    switch(ui, sw, on);
+                    me.hits.push((grow(sw, 10.0), Hit::ToggleNative(id.clone(), !on)));
+                    y += ROW + GAP;
                 }
-                y += NATIVE_ROW + GAP;
             }
-            ui.text(Face::Mono, 11.0, area[0], y, color::MUTED, "QUEUED FOR THE NEXT MAC BUILD");
-            y += 30.0;
-            if queue.is_empty() {
-                ui.text(Face::Regular, 13.0, area[0] + 4.0, y + 8.0, color::MUTED, "Nothing queued.");
+            if !queue.is_empty() {
+                ui.text(Face::Mono, 11.0, area[0], y + 6.0, color::MUTED, "WISH LIST (NOT IN THIS BUILD YET)");
+                y += 30.0;
             }
             for q in &queue {
                 let r = [area[0], y, area[2], ROW];
                 ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED, 0.7));
                 ui.text(Face::Medium, 15.0, r[0] + 18.0, y + 10.0, color::TEXT, &format!("{}  {}", q.name, q.version));
-                ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 34.0, color::MUTED, "Waiting for the Mac");
+                ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 34.0, color::MUTED, "Comes with a later app update");
                 let b = [r[0] + r[2] - 110.0, y + (ROW - 32.0) / 2.0, 92.0, 32.0];
                 small_button(ui, b, "Remove", inside(b, me.pointer) && me.down.is_some());
                 me.hits.push((b, Hit::Unqueue(q.id.clone())));
@@ -2173,6 +2258,7 @@ impl Launcher {
             }
             Some(Modal::Notice(text)) if text == GAME_FILES_HELP => ("Game files needed".into(), text, "OK", None),
             Some(Modal::Notice(text)) => ("Can't do that".into(), text, "OK", None),
+            Some(Modal::Reopen(text)) => ("Reopen Horizon".into(), text, "Close Horizon", None),
             Some(Modal::Details { .. }) | None => return,
         };
         let lines = wrap(ui, Face::Regular, 14.0, &body, cw - 48.0);
@@ -2586,6 +2672,37 @@ mod tests {
         launcher.type_text("Survival");
         launcher.enter();
         assert_eq!(launcher.current().name, "Survival");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_built_in_mods_search_takes_the_keyboard_and_every_release_mod_has_a_section() {
+        crate::ui_sounds::mute();
+        crate::ui_theme::reset_atlas();
+        let root = temp("search");
+        let atlas = crate::hud::HudAtlas::boot();
+        let mut launcher = Launcher::new(&root);
+        launcher.tab = Tab::Native;
+        let mut batch = crate::hud::HudBatch::new([2532, 1170]);
+        let mut ui = Ui::new(&atlas, &mut batch, (0.0, 0.0));
+        launcher.draw(&mut ui);
+        ui.finish();
+        let r = launcher.hits.iter().find(|(_, h)| *h == Hit::Search).unwrap().0;
+        let at = (r[0] + 5.0, r[1] + 5.0);
+        launcher.pointer_down(at);
+        launcher.pointer_up(at);
+        assert!(launcher.wants_keyboard());
+        launcher.type_text("zoomx");
+        launcher.backspace();
+        assert_eq!(launcher.search, "zoom");
+        launcher.enter();
+        assert!(!launcher.wants_keyboard());
+        let release: serde_json::Value =
+            serde_json::from_str(include_str!("../../../ios/release-mods.json")).unwrap();
+        for m in release.as_array().unwrap() {
+            let id = m["id"].as_str().unwrap();
+            assert_ne!(native_category(id), "Other", "{id} needs a section in native_category");
+        }
         let _ = fs::remove_dir_all(&root);
     }
 
