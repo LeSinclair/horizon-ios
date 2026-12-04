@@ -1,5 +1,7 @@
 //! iPhone and iPad support that needs Objective-C calls, kept out of the crates that forbid unsafe
-//! code: controllers through Apple's GameController framework (gilrs has no iOS backend).
+//! code: controllers through Apple's GameController framework (gilrs has no iOS backend), and the
+//! Performance page's system parts: thermal state, Low Power Mode and free memory, the display's
+//! frame rate range (ProMotion), MetalFX upscaling, the Metal Performance HUD and MetricKit.
 //!
 //! Every function here exists on every platform so callers need no `cfg`; off iOS they report
 //! nothing.
@@ -92,9 +94,139 @@ pub fn dns_query_srv(name: &str) -> Option<Vec<u8>> {
     imp::dns_query_srv(name)
 }
 
+/// How hot the device runs (`NSProcessInfo.thermalState`): iOS slows the chips down from Serious.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Thermal {
+    #[default]
+    Nominal,
+    Fair,
+    Serious,
+    Critical,
+}
+
+impl Thermal {
+    /// From `NSProcessInfoThermalState` (0..=3).
+    pub fn of_state(state: isize) -> Self {
+        match state {
+            ..=0 => Thermal::Nominal,
+            1 => Thermal::Fair,
+            2 => Thermal::Serious,
+            _ => Thermal::Critical,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Thermal::Nominal => "Cool",
+            Thermal::Fair => "Warm",
+            Thermal::Serious => "Hot",
+            Thermal::Critical => "Very hot",
+        }
+    }
+}
+
+/// What the system says about the device now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeviceState {
+    pub thermal: Thermal,
+    /// Low Power Mode (Settings › Battery).
+    pub low_power: bool,
+    /// Memory the app may still take before iOS closes it (`os_proc_available_memory`), in MiB.
+    pub free_memory_mib: Option<u32>,
+}
+
+/// Thermal state, Low Power Mode and free memory now. Off iOS: all calm, memory unknown.
+pub fn device_state() -> DeviceState {
+    imp::device_state()
+}
+
+/// The display link's `CAFrameRateRange` (minimum, maximum, preferred) for a frame cap: the
+/// display slows down with the game instead of refreshing at 120 Hz for 30 frames a second.
+pub fn frame_rate_range(fps: u32) -> (f32, f32, f32) {
+    let fps = fps.clamp(10, 120) as f32;
+    ((fps * 2.0 / 3.0).max(10.0).round(), fps, fps)
+}
+
+/// The display's refresh rate follows a frame cap of `fps` (120 and above: ProMotion's
+/// fastest). Call it on the main thread, after `window_ready`. Off iOS: nothing.
+pub fn set_frame_rate(fps: u32) {
+    imp::set_frame_rate(fps)
+}
+
+/// Apple's Metal Performance HUD (frame rate, GPU time, memory) over the game, through the
+/// layer's `developerHUDProperties` (iOS 16). False where it can't be set (and off iOS).
+pub fn set_metal_hud(surface: &wgpu::Surface<'_>, on: bool) -> bool {
+    imp::set_metal_hud(surface, on)
+}
+
+/// MetricKit's reports (a day's CPU, GPU, memory, heat and battery use, and diagnostics of hangs
+/// and crashes) are written as JSON into `dir` as iOS delivers them; `None` stops. Off iOS: false.
+pub fn set_diagnostics(dir: Option<&std::path::Path>) -> bool {
+    imp::set_diagnostics(dir)
+}
+
+/// MetalFX's spatial upscaler: the world, rendered smaller, upscaled to the screen's size by
+/// Apple's own scaler (sharper than stretching it). Keeps its scaler between frames.
+pub struct MetalFx(imp::MetalFx);
+
+impl Default for MetalFx {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MetalFx {
+    pub fn new() -> Self {
+        Self(imp::MetalFx::default())
+    }
+    /// Whether MetalFX can run on `device` (iOS 16 on an A13 or later, at Metal). Off iOS: false.
+    pub fn supported(device: &wgpu::Device) -> bool {
+        imp::MetalFx::supported(device)
+    }
+    /// Records the upscale of `input` (the world, sampled) into `output` (the screen's size;
+    /// RENDER_ATTACHMENT, TEXTURE_BINDING and STORAGE_BINDING, Rgba16Float) into `encoder`, a
+    /// fresh encoder used for nothing else (wgpu doesn't allow mixing its own commands with
+    /// Metal's in one). False when nothing was recorded: no MetalFX here, or it failed once,
+    /// and the caller stretches the world itself.
+    pub fn upscale(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        input: &wgpu::Texture,
+        output: &wgpu::Texture,
+    ) -> bool {
+        self.0.upscale(device, encoder, input, output)
+    }
+}
+
 #[cfg(not(target_os = "ios"))]
 mod imp {
     pub fn request_high_frame_rate() {}
+    pub fn device_state() -> super::DeviceState {
+        super::DeviceState::default()
+    }
+    pub fn set_frame_rate(_fps: u32) {}
+    pub fn set_metal_hud(_surface: &wgpu::Surface<'_>, _on: bool) -> bool {
+        false
+    }
+    pub fn set_diagnostics(_dir: Option<&std::path::Path>) -> bool {
+        false
+    }
+    #[derive(Default)]
+    pub struct MetalFx;
+    impl MetalFx {
+        pub fn supported(_device: &wgpu::Device) -> bool {
+            false
+        }
+        pub fn upscale(
+            &mut self,
+            _device: &wgpu::Device,
+            _encoder: &mut wgpu::CommandEncoder,
+            _input: &wgpu::Texture,
+            _output: &wgpu::Texture,
+        ) -> bool {
+            false
+        }
+    }
     pub fn plain_keyboard() {}
     pub fn dns_query_srv(_name: &str) -> Option<Vec<u8>> {
         None
@@ -116,7 +248,14 @@ mod imp {
 #[cfg(target_os = "ios")]
 mod imp {
     use super::{PadKind, PadReading};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+
+    mod perf;
+    pub use perf::{MetalFx, device_state, set_diagnostics, set_frame_rate, set_metal_hud};
+
+    /// The display link `request_high_frame_rate` made (null before), whose frame rate range
+    /// `set_frame_rate` changes. Only touched on the main thread.
+    static LINK: AtomicPtr<objc2::runtime::AnyObject> = AtomicPtr::new(std::ptr::null_mut());
 
     // CADisplayLink; wgpu links QuartzCore too.
     #[link(name = "QuartzCore", kind = "framework")]
@@ -161,6 +300,15 @@ mod imp {
         minimum: f32,
         maximum: f32,
         preferred: f32,
+    }
+    impl FrameRateRange {
+        fn of(range: (f32, f32, f32)) -> Self {
+            Self {
+                minimum: range.0,
+                maximum: range.1,
+                preferred: range.2,
+            }
+        }
     }
     // Safety: three floats, as QuartzCore declares the struct.
     unsafe impl objc2::Encode for FrameRateRange {
@@ -223,11 +371,7 @@ mod imp {
             let ranged: Bool =
                 msg_send![link, respondsToSelector: sel!(setPreferredFrameRateRange:)];
             if ranged.as_bool() {
-                let range = FrameRateRange {
-                    minimum: 60.0,
-                    maximum: 120.0,
-                    preferred: 120.0,
-                };
+                let range = FrameRateRange::of(super::frame_rate_range(120));
                 let _: () = msg_send![link, setPreferredFrameRateRange: range];
             } else {
                 let _: () = msg_send![link, setPreferredFramesPerSecond: 120isize];
@@ -236,6 +380,7 @@ mod imp {
             let mode = NSString::from_str("kCFRunLoopCommonModes");
             let _: () = msg_send![link, addToRunLoop: run_loop, forMode: &*mode];
             std::mem::forget(target);
+            LINK.store(link, Ordering::Release);
         }
     }
 
@@ -416,6 +561,15 @@ mod tests {
             PadKind::Nintendo
         );
         assert_eq!(PadKind::of_category("MFi"), PadKind::Xbox);
+    }
+
+    #[test]
+    fn the_display_slows_down_with_the_frame_cap() {
+        assert_eq!(frame_rate_range(120), (80.0, 120.0, 120.0));
+        assert_eq!(frame_rate_range(260), (80.0, 120.0, 120.0));
+        assert_eq!(frame_rate_range(60), (40.0, 60.0, 60.0));
+        assert_eq!(frame_rate_range(30), (20.0, 30.0, 30.0));
+        assert_eq!(frame_rate_range(5), (10.0, 10.0, 10.0));
     }
 
     #[test]

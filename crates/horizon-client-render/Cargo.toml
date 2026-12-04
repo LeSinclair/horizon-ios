@@ -14,6 +14,8 @@ horizon-client-input = { path = "../horizon-client-input" }
 horizon-command = { path = "../horizon-command" }
 horizon-core = { path = "../horizon-core" }
 horizon-hdr = { path = "../horizon-hdr" }
+# The iPhone page: thermal state, MetalFX, the Metal HUD, MetricKit (`phone`).
+horizon-ios = { path = "../horizon-ios" }
 horizon-items = { path = "../horizon-items" }
 # The narrator option's status and whether the narrator is there (Options.narrator).
 horizon-narrator = { path = "../horizon-narrator" }

@@ -189,6 +189,7 @@ mod moving_pistons;
 mod music;
 mod names;
 mod narrator;
+mod phone;
 mod native_biome_colors;
 mod native_block_entity_draw;
 mod native_components;
@@ -2487,6 +2488,11 @@ struct Game<'a> {
     tutorial_toasts: Vec<tutorial::HintToast>,
     /// The `SystemToastId.NARRATOR_TOGGLE` toast, wherever the player is.
     narrator_toast: Option<horizon_client::toasts::SystemToast>,
+    /// The iPhone page's governor (`game/phone.rs`): heat, Low Power Mode, dynamic resolution
+    /// and the memory guard. Its toast (the memory guard's), and the status line's age.
+    phone: horizon_client::phone::Governor,
+    phone_toast: Option<horizon_client::toasts::SystemToast>,
+    phone_status_age: f32,
     /// The open screen's narration (`Screen`'s narration state and timing).
     narration: horizon_client::screen_narrator::ScreenNarrator,
     /// Where the options screen returns: true = title, false = pause menu.
@@ -7874,6 +7880,7 @@ impl Game<'_> {
         // The ToastManager draws over every screen, the title and the
         // options included: the narrator's toast follows the player there.
         self.draw_narrator_toast(&mut batch);
+        self.draw_phone_toast(&mut batch);
         // Gui.extractRenderState: the debug overlay comes after the screen
         // and the toasts, so it is over everything, menus included.
         self.draw_debug_overlay(&mut batch, size);
@@ -17180,6 +17187,8 @@ impl Game<'_> {
                             );
                         }
                     }
+                    let gpu = self.renderer.as_ref().and_then(|r| r.gpu_times.last().copied());
+                    self.phone_frame(elapsed, now.elapsed(), gpu.filter(|_| rendered));
                     if let Some(r) = self.renderer.as_mut() {
                         let cpu = now.elapsed().saturating_sub(r.last_wait);
                         if rendered {
@@ -17720,6 +17729,9 @@ impl<'a> Game<'a> {
             tutorial,
             tutorial_toasts: Vec::new(),
             narrator_toast: None,
+            phone: Default::default(),
+            phone_toast: None,
+            phone_status_age: 0.0,
             narration: Default::default(),
             options_from_title: false,
             dragging: false,

@@ -1,0 +1,15 @@
+#!/bin/bash
+# cargo check for aarch64-apple-ios on Linux: C sources can't build without Apple's SDK, so
+# every compile makes an empty arm64 object instead (check never links).
+for a in "$@"; do
+  case "$a" in *detect_compiler_family.c) exec clang --target=arm64-apple-ios16.0 -fsyntax-only "$a";; esac
+done
+out=""; prev=""
+for a in "$@"; do
+  if [ "$prev" = "-o" ]; then out="$a"; fi
+  case "$a" in -Fo*) out="${a#-Fo}";; esac
+  prev="$a"
+done
+case " $* " in *" -E "*) exit 0;; esac
+[ -n "$out" ] && exec clang --target=arm64-apple-ios16.0 -c -x c /dev/null -o "$out"
+exit 0

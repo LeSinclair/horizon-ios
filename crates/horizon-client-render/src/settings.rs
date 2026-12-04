@@ -189,6 +189,8 @@ pub struct Settings {
     pub ctrl_click_emulates_right_click: bool,
     /// Horizon's own graphics settings (`horizon-graphics.txt`, not options.txt).
     pub horizon: crate::graphics::Graphics,
+    /// The iPhone page's settings (`horizon-phone.txt`).
+    pub phone: crate::phone::Phone,
     /// The graphics API the game started with: `Options.preferredGraphicsBackendFromStartup`.
     pub startup_api: crate::graphics::GraphicsApi,
     /// `Monitor.videoModes` of the window's monitor, for the Video page (set by the game).
@@ -281,6 +283,7 @@ impl Default for Settings {
             quit_shortcuts: true,
             ctrl_click_emulates_right_click: false,
             horizon: Default::default(),
+            phone: Default::default(),
             startup_api: Default::default(),
             video_modes: Vec::new(),
             controller: Default::default(),
@@ -333,6 +336,10 @@ impl Settings {
             .map(crate::graphics::Graphics::load)
             .unwrap_or_default();
         crate::mipmap::set_dither_cutouts(horizon.dither_cutout_mips);
+        let phone = path
+            .parent()
+            .map(crate::phone::Phone::load)
+            .unwrap_or_default();
         let controller = path
             .parent()
             .map(crate::gamepad::PadSettings::load)
@@ -349,6 +356,7 @@ impl Settings {
         let settings = match fs::read(path) {
             Ok(bytes) => Self {
                 horizon,
+                phone,
                 controller,
                 extras,
                 mods,
@@ -356,6 +364,7 @@ impl Settings {
             },
             Err(_) => Self {
                 horizon,
+                phone,
                 controller,
                 extras,
                 mods,
@@ -466,6 +475,7 @@ impl Settings {
             quit_shortcuts: f.bool("quitShortcuts"),
             ctrl_click_emulates_right_click: f.bool("ctrlClickEmulatesRightClick"),
             horizon: Default::default(),
+            phone: Default::default(),
             startup_api: Default::default(),
             video_modes: Vec::new(),
             controller: Default::default(),
@@ -633,6 +643,7 @@ impl Settings {
         file.set_text(key, value)?;
         Ok(Self {
             horizon: self.horizon.clone(),
+            phone: self.phone.clone(),
             controller: self.controller.clone(),
             extras: self.extras.clone(),
             mods: self.mods.clone(),
@@ -649,6 +660,7 @@ impl Settings {
         let _ = fs::write(path, self.serialize());
         if let Some(dir) = path.parent() {
             self.horizon.save(dir);
+            self.phone.save(dir);
             self.controller.save(dir);
             self.extras.save(dir);
             self.mods.save(dir);

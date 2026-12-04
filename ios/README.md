@@ -88,6 +88,38 @@ The app starts in its own launcher (`crates/horizon-client/src/launcher.rs`), af
 - Mods made for other Horizon revisions get small API fixes from `ios/mod-patches/<id>-<version>/`
   (applied by native_mods.py; listed as modified in the credits).
 
+## Performance (the iPhone page)
+
+Video Settings starts on an **iPhone** page (`graphics_ui/video.rs` `Tab::Phone`; settings in
+`horizon-phone.txt`, `horizon-client-render/src/phone.rs`; run-time part `game/phone.rs`; system
+calls `crates/horizon-ios/src/imp/perf.rs`):
+
+- **Performance Preset**: Battery Saver (30 FPS, render 6, 70 %), Balanced (60, 8, 85 %), Smooth
+  (120, 6, 70 %), Max (120, 8, 100 %), Custom. Presets write the ordinary settings (Max Framerate,
+  Render/Simulation Distance, Resolution Scale, MetalFX); changing one of them makes it Custom.
+- **MetalFX Upscaling**: under 100 % Resolution Scale, Apple's spatial scaler upscales the world
+  instead of the copy pass stretching it (`world_post.rs` `metalfx_upscale`: the frame so far is
+  submitted as its own command buffer, then MetalFX's through wgpu-hal, then the rest; TAA wins
+  when it is on). Greyed out where `MTLFXSpatialScalerDescriptor supportsDevice:` says no; one
+  failure turns it off for the run (logged).
+- **Dynamic Resolution**: down 5 % a second (to 60 % of Resolution Scale) while frames take over
+  90 % of the cap's time, back up under 65 %.
+- **Heat Protection** (`NSProcessInfo.thermalState`): Serious → 60 FPS, 85 %; Critical → 30 FPS,
+  70 %; one step back after 30 s cooler. **Follow Low Power Mode**: 30 FPS, 85 %.
+- **Calm Menus**: the title screen and a paused game at 60 FPS at most.
+- **Memory Guard** (`os_proc_available_memory`): under 350 MB left, Render Distance −2 (to 4 at
+  least, saved) with a toast, at most every 20 s.
+- **Metal Performance HUD** (`CAMetalLayer.developerHUDProperties`) and **MetricKit Reports**
+  (JSON into the instance folder's `diagnostics/`, readable in Files).
+- Always on: the display link's frame rate range follows the frame cap (ProMotion drops to the
+  game's rate instead of 120 Hz), Game Mode (`GCSupportsGameMode` + the games category), chunk
+  workers at utility QoS (`horizon-threads`), 2 frames in flight.
+- The governor's changes (cap, resolution) are never saved; the page's last line shows them.
+- Not done: MetalFX frame interpolation (iOS 26, newer chips than the A15 may be needed) and the
+  increased-memory-limit entitlement (free Apple IDs can't sign it).
+- `ios/tools/check-ios.sh` runs `cargo check --target aarch64-apple-ios` on Linux: mimalloc and
+  ring want Apple's SDK, so `tools/fake-ios-cc` stands in for the C compiler (empty objects).
+
 ## A release for sideloading stores
 
 `ios/make_ipa.sh [--queue native-mods.json] [--out DIR]` makes an unsigned `Horizon-<version>.ipa`

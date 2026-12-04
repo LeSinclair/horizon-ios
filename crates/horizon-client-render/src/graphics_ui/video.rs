@@ -16,12 +16,30 @@ pub enum Tab {
     Performance,
     Advanced,
     Shaders,
+    /// iPhone and iPad: the settings that cost the device the most, its presets, and what the
+    /// game does on its own (`crate::phone`).
+    Phone,
 }
 impl Tab {
     /// The settings pages, in the list's order (Shader Packs has its own heading).
     pub const SETTINGS: [Tab; 4] = [Tab::General, Tab::Quality, Tab::Performance, Tab::Advanced];
+    /// The pages this device lists: the iPhone page first on iPhone and iPad.
+    pub fn pages() -> &'static [Tab] {
+        if cfg!(target_os = "ios") {
+            &[Tab::Phone, Tab::General, Tab::Quality, Tab::Performance, Tab::Advanced]
+        } else {
+            &Self::SETTINGS
+        }
+    }
     pub fn name(self) -> &'static str {
         match self {
+            Tab::Phone => {
+                if cfg!(target_os = "ios") {
+                    "iPhone"
+                } else {
+                    "Phone"
+                }
+            }
             Tab::General => "General",
             Tab::Quality => "Quality",
             Tab::Performance => "Performance",
@@ -225,6 +243,32 @@ pub(super) fn rows(tab: Tab, s: &Settings) -> Vec<VRow> {
             ]);
             rows
         }
+        Tab::Phone => {
+            let mut rows = vec![
+                h(H::PhonePreset),
+                VRow::Gap,
+                v(Opt::MaxFps),
+                v(Opt::RenderDistance),
+                v(Opt::SimulationDistance),
+                h(H::ResolutionScale),
+                h(H::PhoneMetalFx),
+                VRow::Gap,
+                h(H::PhoneDynamicResolution),
+                h(H::PhoneHeatProtection),
+                h(H::PhoneLowPower),
+                h(H::PhoneCalmMenus),
+                h(H::PhoneMemoryGuard),
+                VRow::Gap,
+                h(H::PhoneMetalHud),
+                h(H::PhoneDiagnostics),
+            ];
+            let status = crate::phone::status();
+            if !status.is_empty() {
+                rows.push(VRow::Gap);
+                rows.push(VRow::Note(status));
+            }
+            rows
+        }
         Tab::Shaders => {
             let mut rows = Vec::new();
             let picked = s
@@ -288,6 +332,11 @@ pub(super) fn content(rows: &[VRow]) -> f32 {
 /// An option's description and cost: the graphics screens' where they have one, else vanilla's
 /// tooltip.
 fn describe(item: Item, s: &Settings) -> (Cost, String) {
+    if let Item::Horizon(h) = item
+        && let Some((cost, text)) = phone_description(h)
+    {
+        return (cost, lang::get(text));
+    }
     for level in [Level::Advanced, Level::Simple, Level::Hdr] {
         for row in super::rows(level) {
             if let Row::Setting(setting) = row
@@ -331,6 +380,49 @@ fn describe(item: Item, s: &Settings) -> (Cost, String) {
         }
     }
     (Cost::None, String::new())
+}
+
+/// The iPhone page's own settings' descriptions.
+fn phone_description(h: H) -> Option<(Cost, &'static str)> {
+    Some(match h {
+        H::PhonePreset => (
+            Cost::None,
+            "Battery Saver 30 FPS, Balanced 60, Smooth 120 at lower detail, Max everything. Sets the options below.",
+        ),
+        H::PhoneCalmMenus => (
+            Cost::Saves,
+            "Menus and the paused game at 60 FPS at most: the screen slows down with them.",
+        ),
+        H::PhoneMetalFx => (
+            Cost::Saves,
+            "Apple's MetalFX sharpens the world back up to the screen while Resolution Scale is under 100%.",
+        ),
+        H::PhoneDynamicResolution => (
+            Cost::Saves,
+            "Lowers the resolution (to 60%) while frames are late, raises it when there's room.",
+        ),
+        H::PhoneHeatProtection => (
+            Cost::Saves,
+            "When the phone gets hot: 60 FPS and 85% resolution; very hot: 30 FPS and 70%. Steps back after 30 s cooler.",
+        ),
+        H::PhoneLowPower => (
+            Cost::Saves,
+            "While Low Power Mode is on: 30 FPS and 85% resolution.",
+        ),
+        H::PhoneMemoryGuard => (
+            Cost::None,
+            "Lowers Render Distance by 2 when the game comes close to iOS's memory limit, before iOS closes it.",
+        ),
+        H::PhoneMetalHud => (
+            Cost::None,
+            "Apple's Metal Performance HUD: frame rate, GPU time and memory in a corner.",
+        ),
+        H::PhoneDiagnostics => (
+            Cost::None,
+            "Saves iOS's daily performance reports and crash and hang diagnostics to Files > Horizon > diagnostics.",
+        ),
+        _ => return None,
+    })
 }
 
 /// "Caption: Value" as its caption and value.
@@ -395,7 +487,7 @@ impl GraphicsUi {
             list: false,
         };
         let mut y = g.top + HEADER;
-        for tab in Tab::SETTINGS {
+        for &tab in Tab::pages() {
             widgets.push(page(y, Target::Button(Action::Tab(tab))));
             y += ROW;
         }
@@ -473,7 +565,7 @@ impl GraphicsUi {
             batch,
             atlas,
             g.page_x,
-            g.top + HEADER + 4.0 * ROW + MARGIN,
+            g.top + HEADER + Tab::pages().len() as f32 * ROW + MARGIN,
             g.page_w,
             &lang::get("Shaders"),
             &pack,
@@ -987,7 +1079,7 @@ mod tests {
     #[test]
     fn every_page_has_rows_and_every_option_a_description() {
         let s = s();
-        for tab in Tab::SETTINGS {
+        for tab in Tab::SETTINGS.into_iter().chain([Tab::Phone]) {
             let rows = rows(tab, &s);
             assert!(rows.iter().any(|r| matches!(r, VRow::Setting(_))), "{tab:?}");
             for row in &rows {
@@ -997,6 +1089,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_phone_page_picks_presets_and_switches() {
+        let mut s = s();
+        let preset = Item::Horizon(H::PhonePreset);
+        // Custom, then Battery Saver: its values land in the ordinary settings.
+        preset.cycle(&mut s, false, [1920, 1080]);
+        assert_eq!(s.phone.preset, crate::phone::PhonePreset::Battery);
+        assert_eq!((s.max_fps, s.render_distance), (30, 6));
+        // Changing one of them leaves the preset.
+        Item::Vanilla(Opt::RenderDistance).cycle(&mut s, false, [1920, 1080]);
+        assert_eq!(s.phone.preset, crate::phone::PhonePreset::Custom);
+        // A switch only flips itself, and keeps the graphics preset.
+        s.horizon.preset = crate::graphics::Preset::Balanced;
+        let heat = Item::Horizon(H::PhoneHeatProtection);
+        assert_eq!(heat.switch(&s), Some(true));
+        heat.cycle(&mut s, false, [1920, 1080]);
+        assert_eq!(heat.switch(&s), Some(false));
+        assert_eq!(s.horizon.preset, crate::graphics::Preset::Balanced);
+        // MetalFX takes over from TAA.
+        s.phone.metalfx = false;
+        s.horizon.taa = true;
+        Item::Horizon(H::PhoneMetalFx).cycle(&mut s, false, [1920, 1080]);
+        assert!(s.phone.metalfx && !s.horizon.taa);
     }
 
     #[test]

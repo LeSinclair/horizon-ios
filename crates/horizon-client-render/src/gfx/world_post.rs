@@ -3,6 +3,10 @@
 //! anti-aliases it onto the screen, under the hand and HUD. With none on,
 //! the world renders straight to the screen.
 //!
+//! On iPhone and iPad, MetalFX can upscale a world rendered under the window's size instead
+//! of the copy pass stretching it (`metalfx`): Apple's spatial scaler writes a texture at the
+//! window's size, which the copy pass then shows.
+//!
 //! TAA jitters the world's projection by a sub-pixel offset each frame and blends
 //! the frame into a history reprojected through the depth buffer: its motion
 //! vectors are the camera's, so what moves on its own leans on the neighbourhood
@@ -15,6 +19,8 @@ const HISTORY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 struct WorldTarget {
     size: [u32; 2],
+    /// `color`'s texture, which MetalFX reads.
+    color_texture: wgpu::Texture,
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
     group: wgpu::BindGroup,
@@ -72,6 +78,20 @@ pub struct Post {
     /// The last TAA frame's unjittered `view_proj` and camera, `None` once a frame ran without it.
     taa_previous: Option<(DMat4, DVec3)>,
     taa_this_frame: TaaUniform,
+    /// MetalFX upscales the scaled world where TAA doesn't (the iPhone page's setting, on a
+    /// device that runs it).
+    pub metalfx: bool,
+    fx: horizon_ios::MetalFx,
+    /// Whether the device runs MetalFX, once asked.
+    fx_supported: Option<bool>,
+    /// MetalFX's output at the window's size, and the copy pass's bindings of it.
+    fx_output: Option<FxOutput>,
+}
+
+struct FxOutput {
+    size: [u32; 2],
+    texture: wgpu::Texture,
+    group: wgpu::BindGroup,
 }
 
 impl Post {
@@ -248,7 +268,79 @@ impl Post {
             taa_frame: 0,
             taa_previous: None,
             taa_this_frame: bytemuck::Zeroable::zeroed(),
+            metalfx: false,
+            fx: horizon_ios::MetalFx::new(),
+            fx_supported: None,
+            fx_output: None,
         }
+    }
+
+    /// Whether `device` runs MetalFX (asked once).
+    pub fn metalfx_supported(&mut self, device: &wgpu::Device) -> bool {
+        *self
+            .fx_supported
+            .get_or_insert_with(|| horizon_ios::MetalFx::supported(device))
+    }
+
+    /// MetalFX upscales the world into `fx_output` at `window`'s size: the frame so far goes
+    /// to `pending` as its own command buffer, then MetalFX's, and `encoder` starts afresh for
+    /// the rest. False when MetalFX didn't run (the copy pass stretches the world then).
+    fn metalfx_upscale(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        pending: &mut Vec<wgpu::CommandBuffer>,
+        window: [u32; 2],
+    ) -> bool {
+        let Some(target) = &self.target else {
+            return false;
+        };
+        if self.fx_output.as_ref().is_none_or(|o| o.size != window) {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("MetalFX output"),
+                size: wgpu::Extent3d {
+                    width: window[0],
+                    height: window[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                // Writable from a shader (MetalFX's output may be), and finer than 8 bits.
+                format: HISTORY_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::STORAGE_BINDING,
+                view_formats: &[],
+            });
+            let group = self.bind(device, &texture.create_view(&Default::default()));
+            self.fx_output = Some(FxOutput {
+                size: window,
+                texture,
+                group,
+            });
+        }
+        let Some(output) = &self.fx_output else {
+            return false;
+        };
+        let mut fx = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("MetalFX"),
+        });
+        if !self
+            .fx
+            .upscale(device, &mut fx, &target.color_texture, &output.texture)
+        {
+            return false;
+        }
+        let world = std::mem::replace(
+            encoder,
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Horizon after MetalFX"),
+            }),
+        );
+        pending.push(world.finish());
+        pending.push(fx.finish());
+        true
     }
 
     /// Whether TAA is supported on this GPU/backend.
@@ -340,8 +432,8 @@ impl Post {
             let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC;
-            let color = make_tex("Scaled world", size, self.format, sampled)
-                .create_view(&Default::default());
+            let color_texture = make_tex("Scaled world", size, self.format, sampled);
+            let color = color_texture.create_view(&Default::default());
             // TEXTURE_BINDING: occlusion culling and TAA read it.
             let depth = make_tex(
                 "Scaled world depth",
@@ -397,6 +489,7 @@ impl Post {
             self.taa_this_frame.jitter[2] = 1.0;
             self.target = Some(WorldTarget {
                 size,
+                color_texture,
                 color,
                 depth,
                 group,
@@ -431,14 +524,33 @@ impl Post {
         })
     }
 
-    /// Draw the scaled world onto `screen`, through TAA when this frame's `jitter` had it on.
+    /// Draw the scaled world onto `screen` (`window`'s size), through TAA when this frame's
+    /// `jitter` had it on, else through MetalFX when it is on and the world is smaller.
+    /// `pending` takes the command buffers to submit before `encoder`'s.
+    #[allow(clippy::too_many_arguments)]
     pub fn finish(
-        &self,
+        &mut self,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
+        pending: &mut Vec<wgpu::CommandBuffer>,
         screen: &wgpu::TextureView,
+        window: [u32; 2],
         mut timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
+        let smaller = self
+            .target
+            .as_ref()
+            .is_some_and(|t| t.size[0] < window[0] && t.size[1] < window[1]);
+        if self.metalfx
+            && !self.taa_on
+            && smaller
+            && self.metalfx_upscale(device, encoder, pending, window)
+            && let Some(output) = &self.fx_output
+        {
+            self.finish_with(encoder, screen, &output.group, timing);
+            return;
+        }
         let Some(target) = &self.target else { return };
         let Some(taa) = target.taa.as_ref().filter(|_| self.taa_previous.is_some()) else {
             self.finish_with(encoder, screen, &target.group, timing.as_deref_mut());

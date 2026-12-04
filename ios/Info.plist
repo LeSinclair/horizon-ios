@@ -77,6 +77,10 @@
 	</array>
 	<key>GCSupportsGameMode</key>
 	<true/>
+	<!-- A game: iOS 18's Game Mode (CPU/GPU priority, fewer background tasks, lower Bluetooth
+	     latency for controllers and AirPods) turns on while it is in front, full screen. -->
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.games</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>

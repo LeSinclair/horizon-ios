@@ -65,6 +65,16 @@ pub enum H {
     /// `Graphics::shader_shadow_distance`.
     ShaderShadowDistance,
     GraphicsApi,
+    /// The iPhone page (`phone::Phone`).
+    PhonePreset,
+    PhoneCalmMenus,
+    PhoneMetalFx,
+    PhoneDynamicResolution,
+    PhoneHeatProtection,
+    PhoneLowPower,
+    PhoneMemoryGuard,
+    PhoneMetalHud,
+    PhoneDiagnostics,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -629,6 +639,17 @@ impl H {
                 },
             ),
             H::GraphicsApi => labelled("Graphics API", g.api.label()),
+            H::PhonePreset => labelled("Performance Preset", s.phone.preset.label()),
+            H::PhoneCalmMenus => labelled("Calm Menus", on_off(s.phone.calm_menus)),
+            H::PhoneMetalFx => labelled("MetalFX Upscaling", on_off(s.phone.metalfx)),
+            H::PhoneDynamicResolution => {
+                labelled("Dynamic Resolution", on_off(s.phone.dynamic_resolution))
+            }
+            H::PhoneHeatProtection => labelled("Heat Protection", on_off(s.phone.heat_protection)),
+            H::PhoneLowPower => labelled("Follow Low Power Mode", on_off(s.phone.low_power)),
+            H::PhoneMemoryGuard => labelled("Memory Guard", on_off(s.phone.memory_guard)),
+            H::PhoneMetalHud => labelled("Metal Performance HUD", on_off(s.phone.metal_hud)),
+            H::PhoneDiagnostics => labelled("MetricKit Reports", on_off(s.phone.diagnostics)),
             H::Overlay => labelled(
                 "Performance Overlay",
                 match g.overlay {
@@ -675,6 +696,38 @@ impl H {
             let preset = step(&Preset::ALL, s.horizon.preset, back);
             crate::graphics::apply_preset(preset, s);
             s.horizon.preset = preset;
+            return;
+        }
+        match self {
+            H::PhonePreset => {
+                let preset = step(&crate::phone::PhonePreset::ALL, s.phone.preset, back);
+                crate::phone::apply_preset(preset, s);
+                return;
+            }
+            H::PhoneMetalFx => {
+                s.phone.metalfx = !s.phone.metalfx;
+                // MetalFX upscales what TAA would have: one at a time.
+                if s.phone.metalfx {
+                    s.horizon.taa = false;
+                    s.horizon.upscaling = Upscaling::Native;
+                }
+                return;
+            }
+            _ => {}
+        }
+        let p = &mut s.phone;
+        let phone_switch = match self {
+            H::PhoneCalmMenus => Some(&mut p.calm_menus),
+            H::PhoneDynamicResolution => Some(&mut p.dynamic_resolution),
+            H::PhoneHeatProtection => Some(&mut p.heat_protection),
+            H::PhoneLowPower => Some(&mut p.low_power),
+            H::PhoneMemoryGuard => Some(&mut p.memory_guard),
+            H::PhoneMetalHud => Some(&mut p.metal_hud),
+            H::PhoneDiagnostics => Some(&mut p.diagnostics),
+            _ => None,
+        };
+        if let Some(on) = phone_switch {
+            *on = !*on;
             return;
         }
         let g = &mut s.horizon;
@@ -770,6 +823,9 @@ impl Item {
                 | H::HdrPaperWhite
                 | H::HdrUiBrightness,
             ) if !s.horizon.hdr => Some("Turn HDR on to use it."),
+            Item::Horizon(H::PhoneMetalFx) if !crate::phone::metalfx_supported() => {
+                Some("MetalFX doesn't run on this device.")
+            }
             _ => None,
         }
     }
@@ -787,6 +843,14 @@ impl Item {
             Item::Horizon(H::Hdr) => g.hdr,
             Item::Horizon(H::BatteryMode) => g.battery,
             Item::Horizon(H::ShadowCache) => g.shadow_cache,
+            Item::Horizon(H::PhoneCalmMenus) => s.phone.calm_menus,
+            Item::Horizon(H::PhoneMetalFx) => s.phone.metalfx,
+            Item::Horizon(H::PhoneDynamicResolution) => s.phone.dynamic_resolution,
+            Item::Horizon(H::PhoneHeatProtection) => s.phone.heat_protection,
+            Item::Horizon(H::PhoneLowPower) => s.phone.low_power,
+            Item::Horizon(H::PhoneMemoryGuard) => s.phone.memory_guard,
+            Item::Horizon(H::PhoneMetalHud) => s.phone.metal_hud,
+            Item::Horizon(H::PhoneDiagnostics) => s.phone.diagnostics,
             Item::Vanilla(Opt::ViewBobbing) => s.view_bobbing,
             Item::Vanilla(Opt::Vsync) => s.vsync,
             Item::Vanilla(Opt::Fullscreen) => s.fullscreen,
@@ -837,6 +901,15 @@ impl Item {
     }
     /// A preset no longer describes the settings once one of them changes.
     fn touched(self, s: &mut Settings) {
+        // The iPhone page's preset: the settings it writes.
+        if matches!(
+            self,
+            Item::Horizon(
+                H::Preset | H::ResolutionScale | H::Antialiasing | H::Upscaling | H::PhoneMetalFx
+            ) | Item::Vanilla(Opt::MaxFps | Opt::RenderDistance | Opt::SimulationDistance)
+        ) {
+            s.phone.preset = crate::phone::PhonePreset::Custom;
+        }
         let presetless = matches!(
             self,
             Item::Horizon(
@@ -851,6 +924,15 @@ impl Item {
                     | H::ShaderShadowQuality
                     | H::ShaderShadowDistance
                     | H::GraphicsApi
+                    | H::PhonePreset
+                    | H::PhoneCalmMenus
+                    | H::PhoneMetalFx
+                    | H::PhoneDynamicResolution
+                    | H::PhoneHeatProtection
+                    | H::PhoneLowPower
+                    | H::PhoneMemoryGuard
+                    | H::PhoneMetalHud
+                    | H::PhoneDiagnostics
             ) | Item::Vanilla(
                 Opt::GuiScale
                     | Opt::Fullscreen

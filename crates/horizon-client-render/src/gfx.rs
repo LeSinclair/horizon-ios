@@ -730,6 +730,11 @@ pub struct Renderer {
     layout: crate::chunk::ColumnLayout,
     /// Resolution scale, FXAA and TAA (Horizon settings).
     world_post: world_post::Post,
+    /// Command buffers this frame submits before its own: the world's part, then MetalFX's
+    /// (`world_post::Post::finish`), which can't share an encoder with wgpu's commands.
+    pending_commands: Vec<wgpu::CommandBuffer>,
+    /// The Metal Performance HUD as last set (`set_phone`); `None` before.
+    metal_hud: Option<bool>,
     /// HDR output (Horizon setting): `Some` while the swapchain is HDR.
     hdr: Option<hdr::Hdr>,
     /// Which pixels of each block sprite may shine in HDR output (terrain.wgsl's
@@ -3361,6 +3366,8 @@ impl Renderer {
             occlusion: occlusion::Occlusion::new(crate::chunk::MIN_Y, crate::chunk::HEIGHT / 16),
             layout: crate::chunk::ColumnLayout::VANILLA,
             world_post,
+            pending_commands: Vec::new(),
+            metal_hud: None,
             hdr: None,
             emission_stats,
             hdr_output,
@@ -4254,6 +4261,22 @@ impl Renderer {
         self.world_post.taa = taa;
         self.world_post.upscale = if taa { upscale.clamp(1.0, 4.0) } else { 1.0 };
     }
+    /// The iPhone page's renderer settings: MetalFX upscaling (where the device runs it) and
+    /// Apple's Metal Performance HUD.
+    pub fn set_phone(&mut self, metalfx: bool, metal_hud: bool) {
+        let supported = self.world_post.metalfx_supported(&self.device);
+        crate::phone::set_metalfx_supported(supported);
+        self.world_post.metalfx = metalfx && supported;
+        if self.metal_hud != Some(metal_hud)
+            && let Some(surface) = &self.surface
+        {
+            // Off and never on: nothing to undo.
+            if metal_hud || self.metal_hud.is_some() {
+                horizon_ios::set_metal_hud(surface, metal_hud);
+            }
+            self.metal_hud = Some(metal_hud);
+        }
+    }
     /// Runs `post` over the world from now on (`None`: no pack), for the dimension `dimension`;
     /// `block_ids` gives each block sprite layer's `mc_Entity` (id, fluid) pair.
     /// Returns the programs that run and the notes of loading them.
@@ -4777,6 +4800,8 @@ impl Renderer {
     }
     /// `checks`: the error scopes of a scaled screenshot's frame, checked before its PNG is written.
     fn draw_frame(&mut self, frame: &Frame, checks: Option<GpuChecks>) -> Result<bool> {
+        // A frame that stopped between MetalFX and its submit left its first half here.
+        self.pending_commands.clear();
         self.arena.trim();
         self.compact_arena();
         self.sorted_indices.trim();
@@ -7134,9 +7159,12 @@ impl Renderer {
             );
         } else if scaled.is_some() {
             self.world_post.finish(
+                &self.device,
                 &self.queue,
                 &mut encoder,
+                &mut self.pending_commands,
                 &view_target,
+                [self.config.width, self.config.height],
                 self.own_timing.as_mut(),
             );
         }
@@ -7393,7 +7421,10 @@ impl Renderer {
             startup_step(format_args!("submitting the first frame"));
             self.first_frame = FirstFrame::Drawn;
         }
-        let submission = crate::spans::time("submit", || self.queue.submit([commands]));
+        let earlier = std::mem::take(&mut self.pending_commands);
+        let submission = crate::spans::time("submit", || {
+            self.queue.submit(earlier.into_iter().chain([commands]))
+        });
         if let Some(cull) = &mut self.cull {
             cull.submitted();
         }

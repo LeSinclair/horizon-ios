@@ -452,6 +452,8 @@ impl Game<'_> {
             self.reload_packs();
         }
         self.apply_fullscreen();
+        self.apply_phone_settings();
+        let world_scale = self.world_scale();
         let s = &self.settings;
         if let Some(r) = self.renderer.as_mut() {
             r.gamma = s.gamma;
@@ -466,7 +468,7 @@ impl Game<'_> {
                 s.file.int("maxAnisotropyBit"),
             );
             r.set_world_post(
-                s.horizon.resolution_scale as f32 / 100.0,
+                world_scale,
                 s.horizon.fxaa,
                 s.horizon.taa,
                 s.horizon.upscaling.ratio(),
@@ -584,9 +586,11 @@ impl Game<'_> {
         } else {
             framerate_limit(option, context)
         };
-        self.settings
+        let limit = self
+            .settings
             .horizon
-            .battery_limit(limit, self.title.is_none(), self.focused)
+            .battery_limit(limit, self.title.is_none(), self.focused);
+        self.phone_frame_cap(limit)
     }
     /// The refresh rate of the monitor the window is on, rounded up; 60 when unknown.
     fn refresh_rate_hz(&self) -> i32 {
