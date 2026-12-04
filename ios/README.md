@@ -119,9 +119,12 @@ calls `crates/horizon-ios/src/imp/perf.rs`):
 - **Screen Margin** (0-10 % of the short side, `screenMargin` in `horizon-phone.txt`): the GUI
   keeps that far from every edge, or the safe area's inset where larger (`hud::gui_insets`); the
   HUD, menus, touch buttons and indicator all move in with it.
-- **Controller Preset** (Settings > Controller, every platform): Default, Precise, Fast, Stick
-  Drift set look sensitivity, both deadzones, the trigger point and the sneak button together
-  (`gamepad::PadPreset`). Not stored: matching values name the preset, anything else is Custom.
+- **Control Preset** (Settings > Controller and > Touch, every platform): Default, Precise,
+  Fast, Relaxed, Raised set the pad's look speed, deadzones, trigger and sneak button and the
+  touch scheme, floating joystick, button size, opacity, swipe speed and walking layout
+  (positions and per-button sizes; other situations cleared) together (`gamepad::PadPreset`).
+  Not stored: matching values name the preset, anything else (e.g. a button moved in Customize
+  Layout) is Custom. A test keeps every preset's buttons on screen and apart on 3 GUI sizes.
 - MetalFX keeps scalers for the last 4 sizes, so Dynamic Resolution's steps reuse them.
 - Always on: the display link's frame rate range follows the frame cap (ProMotion drops to the
   game's rate instead of 120 Hz), Game Mode (`GCSupportsGameMode` + the games category), chunk

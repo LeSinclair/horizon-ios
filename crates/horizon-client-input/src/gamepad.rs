@@ -425,31 +425,113 @@ pub fn steam_keyboard(choice: TextKeyboard) -> bool {
     }
 }
 
-/// The Controller page's presets: a feel for the sticks and triggers in one press. Only the
-/// look speed, the deadzones, the trigger point and how the sneak button works change;
-/// bindings, glyphs and the rest stay. Not stored: the settings that match one name it,
-/// anything else is Custom.
+/// The control presets (Settings > Controller and > Touch): how the sticks feel and where the
+/// touch buttons sit, in one press. They set the look speed, both deadzones, the trigger point
+/// and the sneak button, and for touch the scheme, the floating joystick, the buttons' size,
+/// opacity and swipe speed and the walking layout (the other situations' are cleared, so they
+/// follow it). Bindings, glyphs, Swap Jump and Sneak and the rest stay. Not stored: settings
+/// that match one name it, anything else is Custom.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PadPreset {
-    /// Horizon's defaults.
+    /// Horizon's defaults (Bedrock's layout).
     Default,
-    /// Slower look and small deadzones: building and aiming carefully.
+    /// Building: slower look, small deadzones, Joystick & Crosshair (tap where to place) with
+    /// smaller buttons.
     Precise,
-    /// Fast look, tiny deadzones, a light trigger and a held sneak: fighting.
+    /// Fighting: fast look, tiny deadzones, a light trigger, a held sneak; a floating joystick,
+    /// a bigger Jump and see-through buttons.
     Fast,
-    /// Large deadzones for a worn controller whose sticks drift.
-    StickDrift,
+    /// Big deadzones for a worn controller's drifting sticks, big and solid buttons.
+    Relaxed,
+    /// The thumb buttons moved up towards the middle, for holding the phone without a grip.
+    Raised,
     Custom,
 }
+/// What a preset sets.
+struct PresetValues {
+    look: f32,
+    move_deadzone: f32,
+    look_deadzone: f32,
+    trigger: f32,
+    toggle_sneak: bool,
+    scheme: crate::touch::Scheme,
+    floating_stick: bool,
+    size: f32,
+    opacity: f32,
+    swipe: f32,
+    layouts: crate::touch::Layouts,
+}
 impl PadPreset {
-    pub const ALL: [PadPreset; 4] = [Self::Default, Self::Precise, Self::Fast, Self::StickDrift];
-    /// Look sensitivity, move and look deadzones, trigger threshold, toggle sneak.
-    fn values(self) -> Option<(f32, f32, f32, f32, bool)> {
+    pub const ALL: [PadPreset; 5] =
+        [Self::Default, Self::Precise, Self::Fast, Self::Relaxed, Self::Raised];
+    fn values(self) -> Option<PresetValues> {
+        use crate::touch::{Layouts, Piece, Scheme, Situation};
+        // The walking layout: (piece, centre as fractions of the GUI, size).
+        let layout = |pieces: &[(Piece, Option<(f32, f32)>, f32)]| {
+            let mut layouts = Layouts::default();
+            let walking = layouts.get_mut(Situation::Walking);
+            for &(piece, at, size) in pieces {
+                walking.set(piece, at);
+                walking.set_size(piece, Some(size));
+            }
+            layouts
+        };
+        let d = PadSettings::default();
+        let base = PresetValues {
+            look: d.look_sensitivity,
+            move_deadzone: d.move_deadzone,
+            look_deadzone: d.look_deadzone,
+            trigger: d.trigger_threshold,
+            toggle_sneak: d.toggle_sneak,
+            scheme: d.touch_scheme,
+            floating_stick: d.touch_floating_stick,
+            size: d.touch_size,
+            opacity: d.touch_opacity,
+            swipe: d.touch_sensitivity,
+            layouts: Layouts::default(),
+        };
         Some(match self {
-            Self::Default => (0.5, 0.15, 0.12, 0.4, true),
-            Self::Precise => (0.35, 0.1, 0.08, 0.4, true),
-            Self::Fast => (0.75, 0.08, 0.06, 0.25, false),
-            Self::StickDrift => (0.45, 0.25, 0.22, 0.5, true),
+            Self::Default => base,
+            Self::Precise => PresetValues {
+                look: 0.35,
+                move_deadzone: 0.1,
+                look_deadzone: 0.08,
+                scheme: Scheme::Crosshair,
+                size: 0.4,
+                opacity: 0.45,
+                swipe: 0.4,
+                ..base
+            },
+            Self::Fast => PresetValues {
+                look: 0.75,
+                move_deadzone: 0.08,
+                look_deadzone: 0.06,
+                trigger: 0.25,
+                toggle_sneak: false,
+                floating_stick: true,
+                opacity: 0.35,
+                swipe: 0.65,
+                layouts: layout(&[(Piece::Jump, None, 1.25), (Piece::Sneak, None, 0.9)]),
+                ..base
+            },
+            Self::Relaxed => PresetValues {
+                look: 0.45,
+                move_deadzone: 0.25,
+                look_deadzone: 0.22,
+                trigger: 0.5,
+                size: 0.8,
+                opacity: 0.65,
+                layouts: layout(&[(Piece::Stick, None, 1.15)]),
+                ..base
+            },
+            Self::Raised => PresetValues {
+                layouts: layout(&[
+                    (Piece::Stick, Some((0.13, 0.6)), 1.0),
+                    (Piece::Jump, Some((0.91, 0.58)), 1.0),
+                    (Piece::Sneak, Some((0.82, 0.72)), 1.0),
+                ]),
+                ..base
+            },
             Self::Custom => return None,
         })
     }
@@ -459,7 +541,8 @@ impl PadPreset {
             Self::Default => "horizon.options.controller_preset.default",
             Self::Precise => "horizon.options.controller_preset.precise",
             Self::Fast => "horizon.options.controller_preset.fast",
-            Self::StickDrift => "horizon.options.controller_preset.stick_drift",
+            Self::Relaxed => "horizon.options.controller_preset.relaxed",
+            Self::Raised => "horizon.options.controller_preset.raised",
             Self::Custom => "horizon.options.controller_preset.custom",
         }
     }
@@ -469,24 +552,36 @@ impl PadPreset {
         Self::ALL
             .into_iter()
             .find(|p| {
-                p.values().is_some_and(|(look, mv, lk, trigger, sneak)| {
-                    near(s.look_sensitivity, look)
-                        && near(s.move_deadzone, mv)
-                        && near(s.look_deadzone, lk)
-                        && near(s.trigger_threshold, trigger)
-                        && s.toggle_sneak == sneak
+                p.values().is_some_and(|v| {
+                    near(s.look_sensitivity, v.look)
+                        && near(s.move_deadzone, v.move_deadzone)
+                        && near(s.look_deadzone, v.look_deadzone)
+                        && near(s.trigger_threshold, v.trigger)
+                        && s.toggle_sneak == v.toggle_sneak
+                        && s.touch_scheme == v.scheme
+                        && s.touch_floating_stick == v.floating_stick
+                        && near(s.touch_size, v.size)
+                        && near(s.touch_opacity, v.opacity)
+                        && near(s.touch_sensitivity, v.swipe)
+                        && s.touch_layouts == v.layouts
                 })
             })
             .unwrap_or(Self::Custom)
     }
     /// Puts the preset's values into `s` (Custom changes nothing).
     pub fn apply(self, s: &mut PadSettings) {
-        if let Some((look, mv, lk, trigger, sneak)) = self.values() {
-            s.look_sensitivity = look;
-            s.move_deadzone = mv;
-            s.look_deadzone = lk;
-            s.trigger_threshold = trigger;
-            s.toggle_sneak = sneak;
+        if let Some(v) = self.values() {
+            s.look_sensitivity = v.look;
+            s.move_deadzone = v.move_deadzone;
+            s.look_deadzone = v.look_deadzone;
+            s.trigger_threshold = v.trigger;
+            s.toggle_sneak = v.toggle_sneak;
+            s.touch_scheme = v.scheme;
+            s.touch_floating_stick = v.floating_stick;
+            s.touch_size = v.size;
+            s.touch_opacity = v.opacity;
+            s.touch_sensitivity = v.swipe;
+            s.touch_layouts = v.layouts;
         }
     }
     /// The preset after the one `s` matches (from Custom, the first).
@@ -1381,6 +1476,40 @@ pub fn bow_power(ticks: u32) -> f32 {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn preset_layouts_keep_the_buttons_on_screen_and_apart() {
+        use crate::touch::{Area, Context, Control, Layout};
+        let overlap = |a: &Area, b: &Area| {
+            a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5
+        };
+        // An iPhone 13 Pro Max's GUI on its side, a smaller phone's, an iPad's.
+        for (w, h) in [(500.0, 245.0), (427.0, 240.0), (400.0, 300.0)] {
+            for preset in PadPreset::ALL {
+                let mut s = PadSettings::default();
+                preset.apply(&mut s);
+                let layout = Layout::new(w, h, s.touch_config(), Context::default());
+                let (c, r) = (layout.stick_home(), layout.stick_radius());
+                let stick = Area { x: c.0 - r, y: c.1 - r, w: 2.0 * r, h: 2.0 * r };
+                let mut areas: Vec<(Control, Area)> = layout
+                    .controls(false)
+                    .into_iter()
+                    .filter(|(c, _)| !matches!(c, Control::Chat | Control::Pause | Control::View))
+                    .collect();
+                if s.touch_scheme != crate::touch::Scheme::DPad {
+                    areas.push((Control::Forward, stick));
+                }
+                for (i, (ca, a)) in areas.iter().enumerate() {
+                    assert!(
+                        a.x >= 0.0 && a.y >= 0.0 && a.x + a.w <= w + 0.5 && a.y + a.h <= h + 0.5,
+                        "{preset:?} {w}x{h}: {ca:?} off screen {a:?}"
+                    );
+                    for (cb, b) in &areas[i + 1..] {
+                        assert!(!overlap(a, b), "{preset:?} {w}x{h}: {ca:?} {a:?} on {cb:?} {b:?}");
+                    }
+                }
+            }
+        }
+    }
+    #[test]
     fn controller_presets_apply_and_are_recognised() {
         let mut s = PadSettings::default();
         assert_eq!(PadPreset::of(&s), PadPreset::Default);
@@ -1400,6 +1529,16 @@ mod tests {
         s.vibration = false;
         PadPreset::Fast.apply(&mut s);
         assert!(!s.vibration && !s.toggle_sneak);
+        assert!(s.touch_floating_stick);
+        let jump = s.touch_layouts.size(crate::touch::Situation::Walking, crate::touch::Piece::Jump);
+        assert_eq!(jump, 1.25);
+        // Moving a button by hand makes it Custom.
+        PadPreset::Raised.apply(&mut s);
+        assert_eq!(PadPreset::of(&s), PadPreset::Raised);
+        s.touch_layouts
+            .get_mut(crate::touch::Situation::Walking)
+            .set(crate::touch::Piece::Jump, Some((0.5, 0.5)));
+        assert_eq!(PadPreset::of(&s), PadPreset::Custom);
     }
     use super::*;
 

@@ -810,7 +810,7 @@ pub enum Opt {
     ForceUnicode,
     JapaneseGlyphs,
     /// Horizon's controller settings (`horizon-controller.txt`).
-    /// The controller presets (`gamepad::PadPreset`): look speed, deadzones, trigger, sneak.
+    /// The control presets (`gamepad::PadPreset`): the sticks' feel and the touch buttons' layout.
     PadPreset,
     PadEnabled,
     PadVibration,

@@ -2729,6 +2729,7 @@ impl OptionsUi {
                 None,
             ))
             .chain(pairs(&[
+                Opt::PadPreset,
                 Opt::TouchMode,
                 Opt::TouchScheme,
                 Opt::TouchCrosshair,
