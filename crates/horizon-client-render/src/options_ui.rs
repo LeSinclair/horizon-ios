@@ -272,6 +272,7 @@ impl Opt {
             Opt::JapaneseGlyphs => "options.japaneseGlyphVariants",
             // Horizon's own options: vanilla has no keys for them, so they read
             // the namespace the client bundles (assets/horizon/lang).
+            Opt::PadPreset => "horizon.options.controller_preset",
             Opt::PadEnabled => "horizon.options.controller",
             Opt::PadVibration => "horizon.options.vibration",
             Opt::PadAdaptiveTriggers => "horizon.options.adaptive_triggers",
@@ -789,6 +790,7 @@ impl Opt {
             ][s.file.int("musicFrequency").clamp(0, 2) as usize]),
             Opt::ForceUnicode => on_off(s.force_unicode),
             Opt::JapaneseGlyphs => on_off(s.japanese_glyphs),
+            Opt::PadPreset => tr(gamepad::PadPreset::of(&s.controller).key()),
             Opt::PadEnabled => on_off(s.controller.enabled),
             Opt::PadVibration => on_off(s.controller.vibration),
             Opt::PadAdaptiveTriggers => on_off(s.controller.adaptive_triggers),
@@ -1144,6 +1146,7 @@ impl Opt {
                 s.controller.touch_swap_jump_sneak = !s.controller.touch_swap_jump_sneak
             }
             Opt::TouchInvertY => s.controller.touch_invert_y = !s.controller.touch_invert_y,
+            Opt::PadPreset => gamepad::PadPreset::next(&s.controller).apply(&mut s.controller),
             Opt::PadLightbar => {
                 let all = gamepad::Lightbar::ALL;
                 let i = all
@@ -2703,6 +2706,7 @@ impl OptionsUi {
                     None,
                 )];
                 rows.extend(pairs(&[
+                    Opt::PadPreset,
                     Opt::PadEnabled,
                     Opt::PadVibration,
                     Opt::PadAdaptiveTriggers,

@@ -38,6 +38,7 @@ impl Game<'_> {
             return;
         }
         let phone = &self.settings.phone;
+        horizon_client::hud::set_screen_margin(phone.screen_margin);
         if let Some(r) = self.renderer.as_mut() {
             r.set_phone(phone.metalfx, phone.metal_hud);
         }

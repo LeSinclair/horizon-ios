@@ -867,6 +867,22 @@ pub fn safe_area() -> [u32; 4] {
         .each_ref()
         .map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
 }
+/// Screen Margin (the iPhone page's): the GUI keeps this many percent of the window's short
+/// side from every edge, or the safe area's inset where that is larger. 0 is off.
+static SCREEN_MARGIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub fn set_screen_margin(percent: u32) {
+    SCREEN_MARGIN.store(percent.min(25), std::sync::atomic::Ordering::Relaxed);
+}
+/// The GUI's insets (left, top, right, bottom, physical pixels) in a `window`: the safe area,
+/// widened to Screen Margin.
+pub fn gui_insets(window: [u32; 2]) -> [u32; 4] {
+    let percent = SCREEN_MARGIN.load(std::sync::atomic::Ordering::Relaxed);
+    margin_insets(safe_area(), window, percent)
+}
+fn margin_insets(safe: [u32; 4], window: [u32; 2], percent: u32) -> [u32; 4] {
+    let margin = window[0].min(window[1]) * percent / 100;
+    safe.map(|inset| inset.max(margin))
+}
 /// One frame of overlay geometry in GUI pixels.
 pub struct HudBatch {
     pub vertices: Vec<HudVertex>,
@@ -923,7 +939,7 @@ impl HudBatch {
     /// Window.calculateScale: the largest scale keeping >= 320x240 GUI pixels,
     /// capped by the GUI Scale option (0 = auto).
     pub fn new(window: [u32; 2]) -> Self {
-        let [left, top, right, bottom] = safe_area();
+        let [left, top, right, bottom] = gui_insets(window);
         let (offset, window) = if left + right < window[0] / 2 && top + bottom < window[1] / 2 {
             (
                 [left as f32, top as f32],
@@ -2181,6 +2197,15 @@ impl HudRenderer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn screen_margin_widens_the_safe_area_only_where_it_is_smaller() {
+        // An iPhone 13 Pro Max on its side: notch room left and right, the home bar below.
+        let safe = [141, 0, 141, 63];
+        assert_eq!(margin_insets(safe, [2778, 1284], 0), safe);
+        // 5% of 1284 is 64: the top and bottom get it, the notch sides keep theirs.
+        assert_eq!(margin_insets(safe, [2778, 1284], 5), [141, 64, 141, 64]);
+        assert_eq!(margin_insets([0; 4], [1920, 1080], 10), [108; 4]);
+    }
     use super::*;
 
     #[test]

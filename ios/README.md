@@ -116,6 +116,12 @@ calls `crates/horizon-ios/src/imp/perf.rs`):
 - The launcher's **Performance:** button (beside Rename) cycles the instance's preset; it is
   saved with `applyAtStart:true` in `horizon-phone.txt` and written into the settings when the
   game next loads them (`phone::take_launcher_preset`).
+- **Screen Margin** (0-10 % of the short side, `screenMargin` in `horizon-phone.txt`): the GUI
+  keeps that far from every edge, or the safe area's inset where larger (`hud::gui_insets`); the
+  HUD, menus, touch buttons and indicator all move in with it.
+- **Controller Preset** (Settings > Controller, every platform): Default, Precise, Fast, Stick
+  Drift set look sensitivity, both deadzones, the trigger point and the sneak button together
+  (`gamepad::PadPreset`). Not stored: matching values name the preset, anything else is Custom.
 - MetalFX keeps scalers for the last 4 sizes, so Dynamic Resolution's steps reuse them.
 - Always on: the display link's frame rate range follows the frame cap (ProMotion drops to the
   game's rate instead of 120 Hz), Game Mode (`GCSupportsGameMode` + the games category), chunk

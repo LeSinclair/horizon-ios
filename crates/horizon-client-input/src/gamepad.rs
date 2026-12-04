@@ -425,6 +425,79 @@ pub fn steam_keyboard(choice: TextKeyboard) -> bool {
     }
 }
 
+/// The Controller page's presets: a feel for the sticks and triggers in one press. Only the
+/// look speed, the deadzones, the trigger point and how the sneak button works change;
+/// bindings, glyphs and the rest stay. Not stored: the settings that match one name it,
+/// anything else is Custom.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PadPreset {
+    /// Horizon's defaults.
+    Default,
+    /// Slower look and small deadzones: building and aiming carefully.
+    Precise,
+    /// Fast look, tiny deadzones, a light trigger and a held sneak: fighting.
+    Fast,
+    /// Large deadzones for a worn controller whose sticks drift.
+    StickDrift,
+    Custom,
+}
+impl PadPreset {
+    pub const ALL: [PadPreset; 4] = [Self::Default, Self::Precise, Self::Fast, Self::StickDrift];
+    /// Look sensitivity, move and look deadzones, trigger threshold, toggle sneak.
+    fn values(self) -> Option<(f32, f32, f32, f32, bool)> {
+        Some(match self {
+            Self::Default => (0.5, 0.15, 0.12, 0.4, true),
+            Self::Precise => (0.35, 0.1, 0.08, 0.4, true),
+            Self::Fast => (0.75, 0.08, 0.06, 0.25, false),
+            Self::StickDrift => (0.45, 0.25, 0.22, 0.5, true),
+            Self::Custom => return None,
+        })
+    }
+    /// The language key of the preset's name.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Default => "horizon.options.controller_preset.default",
+            Self::Precise => "horizon.options.controller_preset.precise",
+            Self::Fast => "horizon.options.controller_preset.fast",
+            Self::StickDrift => "horizon.options.controller_preset.stick_drift",
+            Self::Custom => "horizon.options.controller_preset.custom",
+        }
+    }
+    /// The preset `s` matches, or Custom.
+    pub fn of(s: &PadSettings) -> Self {
+        let near = |a: f32, b: f32| (a - b).abs() < 0.005;
+        Self::ALL
+            .into_iter()
+            .find(|p| {
+                p.values().is_some_and(|(look, mv, lk, trigger, sneak)| {
+                    near(s.look_sensitivity, look)
+                        && near(s.move_deadzone, mv)
+                        && near(s.look_deadzone, lk)
+                        && near(s.trigger_threshold, trigger)
+                        && s.toggle_sneak == sneak
+                })
+            })
+            .unwrap_or(Self::Custom)
+    }
+    /// Puts the preset's values into `s` (Custom changes nothing).
+    pub fn apply(self, s: &mut PadSettings) {
+        if let Some((look, mv, lk, trigger, sneak)) = self.values() {
+            s.look_sensitivity = look;
+            s.move_deadzone = mv;
+            s.look_deadzone = lk;
+            s.trigger_threshold = trigger;
+            s.toggle_sneak = sneak;
+        }
+    }
+    /// The preset after the one `s` matches (from Custom, the first).
+    pub fn next(s: &PadSettings) -> Self {
+        match Self::ALL.iter().position(|p| *p == Self::of(s)) {
+            Some(i) => Self::ALL[(i + 1) % Self::ALL.len()],
+            None => Self::ALL[0],
+        }
+    }
+}
+
 /// The controller settings (`horizon-controller.txt`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PadSettings {
@@ -1307,6 +1380,27 @@ pub fn bow_power(ticks: u32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn controller_presets_apply_and_are_recognised() {
+        let mut s = PadSettings::default();
+        assert_eq!(PadPreset::of(&s), PadPreset::Default);
+        for preset in PadPreset::ALL {
+            preset.apply(&mut s);
+            assert_eq!(PadPreset::of(&s), preset);
+            // Through the file and back, still the same preset.
+            assert_eq!(PadPreset::of(&PadSettings::parse(&s.serialize())), preset);
+        }
+        assert_eq!(PadPreset::next(&s), PadPreset::Default);
+        s.look_sensitivity = 0.9;
+        assert_eq!(PadPreset::of(&s), PadPreset::Custom);
+        assert_eq!(PadPreset::next(&s), PadPreset::Default);
+        PadPreset::Custom.apply(&mut s);
+        assert_eq!(s.look_sensitivity, 0.9);
+        s = PadSettings::default();
+        s.vibration = false;
+        PadPreset::Fast.apply(&mut s);
+        assert!(!s.vibration && !s.toggle_sneak);
+    }
     use super::*;
 
     #[test]
