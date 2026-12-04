@@ -321,8 +321,14 @@ def mod_credits(entries):
     try:
         with urllib.request.urlopen(INDEX_URL, timeout=30) as r:
             projects = {p["id"]: p for p in json.load(r)["projects"]}
-    except Exception:  # noqa: BLE001 - credits fall back to the queue's own fields
+    except Exception:  # noqa: BLE001 - credits fall back to the kept copy
         projects = {}
+    # The registry's entries as they were when it was online (it has since gone): a mod it no
+    # longer lists, or all of them while it's down, still gets its authors, license and text.
+    kept = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mod-registry.json")
+    if os.path.isfile(kept):
+        for mod_id, p in json.load(open(kept)).items():
+            projects.setdefault(mod_id, p)
     here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mod-patches")
     out = []
     for e in entries:
