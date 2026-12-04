@@ -1706,6 +1706,20 @@ fn option_widget(s: &Settings, opt: Opt, x: f32, y: f32, w: f32) -> Widget {
         Kind::Cycle => button(x, y, w, opt.label(s), Act::Cycle(opt)),
     }
 }
+/// Touch controls are in use (set by the game each frame): the option screens' columns of
+/// buttons spread over a phone's wide screen ([`touch_widening`]).
+pub static TOUCH_WIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// How much wider the option screens' buttons are drawn for `w` GUI pixels of width: vanilla's
+/// 310-wide columns are cramped on a phone (labels cut off, small targets), so with touch they
+/// grow up to 1.5 times, keeping 20 GUI pixels free at each side. 1 without touch.
+pub fn touch_widening(w: f32) -> f32 {
+    if !TOUCH_WIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        return 1.0;
+    }
+    ((w - 40.0) / 320.0).clamp(1.0, 1.5)
+}
+
 /// What a button opening one of Horizon's pages says on hover.
 fn horizon_page_tooltip(page: Page) -> Option<&'static str> {
     Some(match page {
@@ -2342,12 +2356,13 @@ impl OptionsUi {
         }
     }
     fn scrollbar_x(&self, width: f32) -> f32 {
-        (width / 2.0).floor()
-            + match self.page() {
-                Page::KeyBinds | Page::PadBinds => 178.0,
-                Page::Language => 118.0,
-                _ => 163.0,
-            }
+        let offset: f32 = match self.page() {
+            Page::KeyBinds | Page::PadBinds => 178.0,
+            Page::Language => 118.0,
+            _ => 163.0,
+        };
+        // Beside the rows, which touch spreads wider (`layout`).
+        (width / 2.0).floor() + (offset * touch_widening(width)).floor()
     }
     fn filter_option_rows(&self, rows: Vec<Row>) -> Vec<Row> {
         let query = self.settings_search.value.to_lowercase();
@@ -2486,7 +2501,7 @@ impl OptionsUi {
                 // buttons; each opens a page built from vanilla's widgets.
                 let open =
                     |key: &str, page: Page| button(0.0, 0.0, 150.0, tr(key), Act::Push(page));
-                vec![
+                let rows: Vec<Row> = vec![
                     Row::Buttons(
                         open("horizon.pages.open.graphics", Page::Graphics),
                         Some(open(
@@ -2529,7 +2544,13 @@ impl OptionsUi {
                         Row::Buttons(self.extra_button(s, crate::extras::Item::NoAi), None)
                     }),
                 )
-                .collect()
+                .collect();
+                // A phone or tablet has no Discord app to show presence in and no agent socket.
+                if cfg!(any(target_os = "ios", target_os = "android")) {
+                    rows.into_iter().take(4).collect()
+                } else {
+                    rows
+                }
             }
             Page::Agent => {
                 let mut rows = vec![Row::Buttons(
@@ -2840,6 +2861,42 @@ impl OptionsUi {
     }
     /// Build every widget of the current page.
     fn layout(&mut self, s: &Settings, w: f32, h: f32) -> (Vec<Widget>, f32, f32, f32) {
+        let (mut widgets, top, bottom, content) = self.layout_columns(s, w, h);
+        let f = touch_widening(w);
+        if f > 1.0 {
+            let cx = (w / 2.0).floor();
+            for wd in &mut widgets {
+                // Full-width widgets (titles, notes, list rows) stay as they are.
+                if wd.w >= w - 1.0 {
+                    continue;
+                }
+                wd.x = (cx + (wd.x - cx) * f).floor();
+                wd.w = (wd.w * f).floor();
+            }
+            // Buttons and sliders a little taller, into the gaps between rows (not where rows
+            // touch, as Key Binds' do).
+            let rects: Vec<[f32; 4]> = widgets.iter().map(|wd| [wd.x, wd.y, wd.w, wd.h]).collect();
+            for (i, wd) in widgets.iter_mut().enumerate() {
+                if wd.h != 20.0 || wd.w >= w - 1.0 {
+                    continue;
+                }
+                let crowded = rects.iter().enumerate().any(|(j, r)| {
+                    j != i
+                        && r[3] >= 9.0
+                        && r[0] < wd.x + wd.w
+                        && wd.x < r[0] + r[2]
+                        && r[1] < wd.y + wd.h + 2.0
+                        && wd.y - 2.0 < r[1] + r[3]
+                });
+                if !crowded {
+                    wd.y -= 1.0;
+                    wd.h = 22.0;
+                }
+            }
+        }
+        (widgets, top, bottom, content)
+    }
+    fn layout_columns(&mut self, s: &Settings, w: f32, h: f32) -> (Vec<Widget>, f32, f32, f32) {
         let mut out = Vec::new();
         let mut rows = ListRows::default();
         let page = self.page();

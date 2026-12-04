@@ -387,7 +387,7 @@ impl PackScreen {
     /// The header layout: title, drop info and search box, centred.
     fn header(&self, m: &Measure) -> [(i32, i32); 3] {
         let tw = m.width(&self.title);
-        let dw = m.width(&tr("pack.dropInfo"));
+        let dw = m.width(&drop_info());
         let col = tw.max(dw).max(200);
         let frame = self.width.max(col);
         let lx = (0.5 * (frame - col) as f32) as i32;
@@ -854,7 +854,7 @@ impl PackScreen {
         d::string_widget(
             &mut out,
             m,
-            &tr("pack.dropInfo").with_color(d::GRAY),
+            &drop_info().with_color(d::GRAY),
             dx,
             dy,
             0,
@@ -1240,5 +1240,14 @@ mod click_sound_tests {
             Action::None
         );
         assert!(!screen.confirming());
+    }
+}
+
+/// The line under the title: a phone has no window to drop files on, so it says where packs go.
+fn drop_info() -> Text {
+    if cfg!(any(target_os = "ios", target_os = "android")) {
+        Text::literal("Open Pack Folder, then copy packs into it with the Files app")
+    } else {
+        tr("pack.dropInfo")
     }
 }

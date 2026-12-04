@@ -417,6 +417,15 @@ impl super::Game<'_> {
             _ => vec![],
         };
         let description = substitute(self.translate(description_key, description), &desc_args);
+        // Touch controls have no keys or mouse to name: the hints say what the finger does.
+        let (title, description) = match hint {
+            _ if !self.touch_shown() => (title, description),
+            Hint::Move => ("Move with the joystick".to_owned(), "Jump with the jump button".to_owned()),
+            Hint::Look => (title, "Swipe the screen to turn".to_owned()),
+            Hint::PunchTree => (title, "Hold your finger on it to break".to_owned()),
+            Hint::OpenInventory => (title, "Tap the ... beside the hotbar".to_owned()),
+            _ => (title, description),
+        };
         let font = &self.gui.atlas.font;
         let mut lines = font.split_lines(&Text::literal(title), 126.0);
         let title_lines = lines.len();

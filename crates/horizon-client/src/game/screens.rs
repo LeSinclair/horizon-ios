@@ -111,6 +111,15 @@ fn pause_buttons(
             true,
         ),
     ]);
+    // With touch the grid spreads wider, as the option screens do.
+    let f = horizon_client::options_ui::touch_widening(w);
+    if f > 1.0 {
+        let cx = (w / 2.0).floor();
+        for b in &mut v {
+            b.0 = (cx + (b.0 - cx) * f).floor();
+            b.2 = (b.2 * f).floor();
+        }
+    }
     v
 }
 

@@ -8,3 +8,6 @@ Fixed: Fullbright did nothing while the other Fullbright mod was installed, and 
 New: the Native mods tab sorts the built-in mods into sections (HUD & visuals, Camera, Inventory & items, World & gameplay, Chat & multiplayer) with a search field, and shows how many are on in each.
 Changed: duplicate mods removed; one of each kept (AppleSkin, Fullbright, Freecam, Zoom, Recipes, Blockscope).
 New: when an instance needs Horizon reopened (different content mods), the dialog has a Close Horizon button.
+New: settings and the pause menu use the phone's width with touch controls (wider, slightly taller buttons, no cut-off labels), and a tap just beside a button still presses it.
+Fixed: a hover tooltip stayed on screen after you tapped something and moved on.
+Changed: phone-only wording (resource packs go in through the Files app; the first-steps hints talk about the joystick and swipes, not W A S D and the mouse); Discord and AI Agent buttons hidden on the phone.

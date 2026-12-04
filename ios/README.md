@@ -77,6 +77,12 @@ The app starts in its own launcher (`crates/horizon-client/src/launcher.rs`), af
   built in (dropped duplicates: appleskin_horizon, fullbright, freecam_plus, fair_freecam,
   classic_zoom, lookat, jei). Different content mods than the run loaded: a Reopen dialog whose
   Close Horizon button exits the app.
+- Touch menus: `options_ui::touch_widening` spreads the option screens' and pause menu's columns
+  up to 1.5x (buttons 22 tall where rows have gaps; `TOUCH_WIDE` set by `touch_frame`); a menu
+  tap within 6 GUI px of a button snaps onto it (`snap_to_target`); when the finger lifts the
+  pointer moves off screen so hover tooltips go (not while carrying a stack). Try it on Linux:
+  `HORIZON_SAFE_AREA=141,0,141,63 horizon-client --width 2532 --height 1170` with
+  `touchControls:on` in horizon-controller.txt (screenshots via `--control-socket` + `screenshot`).
 - Resource packs' `core/lightmap.fsh` (Fullbright packs) draw the lightmap on the GPU
   (`pack_lightmap.rs`); Horizon Extras' fullbright still wins.
 - Mods made for other Horizon revisions get small API fixes from `ios/mod-patches/<id>-<version>/`

@@ -157,6 +157,8 @@ impl Game<'_> {
                     // A scroll bar under the fingertip (8 GUI px either side of it) is taken
                     // hold of, as by the mouse.
                     let bar = horizon_client::ui::scrollbar_near(at, 8.0);
+                    // A fingertip just beside a button (in the gaps between rows) presses it.
+                    let at = if bar.is_none() { snap_to_target(at) } else { at };
                     let out = self.touch.controls.menu_down(id, at, now, bar);
                     // On a slider (last frame's targets): sliding sideways moves it at once.
                     if let Some(row) = slider_row(at) {
@@ -217,6 +219,7 @@ impl Game<'_> {
             return;
         };
         let shown = self.touch_shown();
+        horizon_client::options_ui::TOUCH_WIDE.store(shown, std::sync::atomic::Ordering::Relaxed);
         if !shown && (self.touch.controls.playing_fingers() || self.touch.controls.menu_fingers()) {
             let layout = self.touch_layout(&batch);
             let out = self.touch.controls.release_all();
@@ -442,6 +445,7 @@ impl Game<'_> {
                 MouseButton::Left
             }
         };
+        let lifted = out.iter().any(|m| matches!(m, Menu::Release(_)));
         for menu in out {
             let event = match menu {
                 Menu::Move(x, y) => WindowEvent::CursorMoved {
@@ -487,6 +491,16 @@ impl Game<'_> {
                     horizon_client::ui::TOUCH_SCROLL.store(false, std::sync::atomic::Ordering::Relaxed);
                     continue;
                 }
+            };
+            self.handle_window_event(event_loop, id, event);
+        }
+        // The finger left the glass: no pointer stays behind it, so hover tooltips and
+        // highlights go (a mouse would still hover there; a finger doesn't). A stack being
+        // carried keeps following the last spot.
+        if lifted && !self.touch.controls.menu_fingers() && !self.touch_carrying() {
+            let event = WindowEvent::CursorMoved {
+                device_id: DeviceId::dummy(),
+                position: PhysicalPosition::new(-10_000.0, -10_000.0),
             };
             self.handle_window_event(event_loop, id, event);
         }
@@ -787,6 +801,31 @@ impl Game<'_> {
 }
 
 /// The middle row (GUI px) of the slider under `at`, if any, with a little room above and below.
+/// `at` moved onto the nearest of last frame's buttons and sliders when it misses them all by
+/// at most 6 GUI pixels: a finger is wider than a mouse pointer, and vanilla's rows have 4-pixel
+/// gaps between 20-pixel buttons.
+fn snap_to_target(at: (f32, f32)) -> (f32, f32) {
+    const REACH: f32 = 6.0;
+    let targets = horizon_client::widgets::last_targets();
+    let inside = |[x, y, w, h]: [f32; 4]| at.0 >= x && at.0 < x + w && at.1 >= y && at.1 < y + h;
+    if targets.iter().any(|t| inside(t.rect)) {
+        return at;
+    }
+    let distance = |[x, y, w, h]: [f32; 4]| {
+        let dx = (x - at.0).max(at.0 - (x + w)).max(0.0);
+        let dy = (y - at.1).max(at.1 - (y + h)).max(0.0);
+        dx.hypot(dy)
+    };
+    targets
+        .iter()
+        .map(|t| (distance(t.rect), t.rect))
+        .filter(|(d, _)| *d <= REACH)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or(at, |(_, [x, y, w, h])| {
+            (at.0.clamp(x + 1.0, x + w - 1.0), at.1.clamp(y + 1.0, y + h - 1.0))
+        })
+}
+
 fn slider_row(at: (f32, f32)) -> Option<f32> {
     horizon_client::widgets::last_targets().iter().find_map(|t| {
         let [x, y, w, h] = t.rect;
