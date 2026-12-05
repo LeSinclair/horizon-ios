@@ -7,7 +7,6 @@
 fn tooltip_component_size(size: Option<[f32; 2]>) -> Option<[f32; 2]> {
     size.filter(|size| size.iter().all(|v| v.is_finite() && *v > 0.0))
 }
-
 fn tooltip_position(
     (x, y): (f32, f32),
     (width, height): (f32, f32),
@@ -24,19 +23,14 @@ fn tooltip_position(
     y = y.max(4.0);
     (x, y)
 }
-
 use super::{Game, Screen};
 use horizon_client::{
-    block_entity_item, brewing,
-    containers::BlockEntity,
-    enchant::Enchantments,
+    block_entity_item, brewing, containers::BlockEntity, enchant::Enchantments,
     hud::{HudBatch, rgba},
-    items::ItemStack,
-    stations::{self, AnvilResult, EnchantOffers},
+    items::ItemStack, stations::{self, AnvilResult, EnchantOffers},
     text::Text,
 };
 use horizon_core::random::{LegacyRandom, RandomSource};
-
 /// The book above the enchanting table's offers: `EnchantmentScreen`'s
 /// `time`, `flip`, `oFlip`, `flipT`, `flipA`, `open`, `oOpen` and `last`.
 pub(super) struct EnchantBook {
@@ -95,11 +89,9 @@ impl EnchantBook {
         )
     }
 }
-
 /// Slot ids of the open station: inputs from 600, the result at 650.
 pub(super) const INPUT: usize = 600;
 pub(super) const RESULT: usize = 650;
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Kind {
     Enchanting,
@@ -118,19 +110,20 @@ pub(super) enum Kind {
 }
 impl Kind {
     pub(super) fn from_block(name: &str) -> Option<Self> {
-        Some(match name {
-            "minecraft:enchanting_table" => Self::Enchanting,
-            "minecraft:anvil" | "minecraft:chipped_anvil" | "minecraft:damaged_anvil" => {
-                Self::Anvil
-            }
-            "minecraft:grindstone" => Self::Grindstone,
-            "minecraft:smithing_table" => Self::Smithing,
-            "minecraft:stonecutter" => Self::Stonecutter,
-            "minecraft:beacon" => Self::Beacon,
-            "minecraft:cartography_table" => Self::Cartography,
-            "minecraft:loom" => Self::Loom,
-            _ => return None,
-        })
+        Some(
+            match name {
+                "minecraft:enchanting_table" => Self::Enchanting,
+                "minecraft:anvil" | "minecraft:chipped_anvil"
+                | "minecraft:damaged_anvil" => Self::Anvil,
+                "minecraft:grindstone" => Self::Grindstone,
+                "minecraft:smithing_table" => Self::Smithing,
+                "minecraft:stonecutter" => Self::Stonecutter,
+                "minecraft:beacon" => Self::Beacon,
+                "minecraft:cartography_table" => Self::Cartography,
+                "minecraft:loom" => Self::Loom,
+                _ => return None,
+            },
+        )
     }
     pub(super) fn inputs(self) -> usize {
         match self {
@@ -207,7 +200,6 @@ impl Kind {
         }
     }
 }
-
 /// `CyclingSlotBackground`: the icons an empty slot cycles through, one every
 /// 30 ticks, the next fading in over 4 (`CyclingSlotBackground.tick` in
 /// `advance`, `CyclingSlotBackground.extractRenderState` in `shown`).
@@ -277,54 +269,57 @@ fn smithing_slot_icons(
 ) -> ([&'static str; 11], usize, [&'static str; 7], usize) {
     let none = ([""; 11], 0, [""; 7], 0);
     match template.map(|t| t.trim_start_matches("minecraft:")) {
-        Some("netherite_upgrade_smithing_template") => (
-            [
-                "helmet",
-                "sword",
-                "chestplate",
-                "pickaxe",
-                "leggings",
-                "axe",
-                "boots",
-                "hoe",
-                "shovel",
-                "nautilus_armor",
-                "spear",
-            ],
-            11,
-            ["ingot", "", "", "", "", "", ""],
-            1,
-        ),
-        Some(t) if t.ends_with("_armor_trim_smithing_template") => (
-            [
-                "helmet",
-                "chestplate",
-                "leggings",
-                "boots",
-                "",
-                "",
-                "",
-                "",
-                "",
-                "",
-                "",
-            ],
-            4,
-            [
-                "ingot",
-                "redstone_dust",
-                "lapis_lazuli",
-                "quartz",
-                "diamond",
-                "emerald",
-                "amethyst_shard",
-            ],
-            7,
-        ),
+        Some("netherite_upgrade_smithing_template") => {
+            (
+                [
+                    "helmet",
+                    "sword",
+                    "chestplate",
+                    "pickaxe",
+                    "leggings",
+                    "axe",
+                    "boots",
+                    "hoe",
+                    "shovel",
+                    "nautilus_armor",
+                    "spear",
+                ],
+                11,
+                ["ingot", "", "", "", "", "", ""],
+                1,
+            )
+        }
+        Some(t) if t.ends_with("_armor_trim_smithing_template") => {
+            (
+                [
+                    "helmet",
+                    "chestplate",
+                    "leggings",
+                    "boots",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                ],
+                4,
+                [
+                    "ingot",
+                    "redstone_dust",
+                    "lapis_lazuli",
+                    "quartz",
+                    "diamond",
+                    "emerald",
+                    "amethyst_shard",
+                ],
+                7,
+            )
+        }
         _ => none,
     }
 }
-
 pub(super) struct Station {
     pub(super) kind: Kind,
     pub(super) pos: [i32; 3],
@@ -389,9 +384,9 @@ impl Station {
             beacon_levels: None,
             loom: Default::default(),
             cycling: Default::default(),
-            book: EnchantBook::new(LegacyRandom::new(
-                horizon_client::sound_engine::unique_seed(),
-            )),
+            book: EnchantBook::new(
+                LegacyRandom::new(horizon_client::sound_engine::unique_seed()),
+            ),
         }
     }
     pub(super) fn new_kind(kind: Kind, pos: [i32; 3]) -> Self {
@@ -416,21 +411,20 @@ impl Station {
         self.start = stonecutter_start(self.stone.recipes.len(), self.scroll);
     }
 }
-
 /// `StonecutterScreen.getOffscreenRows`: the recipe rows below the 4x3 grid.
 fn stonecutter_offscreen_rows(recipes: usize) -> i32 {
     recipes.div_ceil(4) as i32 - 3
 }
 /// `startIndex` for a scroller position: the first recipe of the nearest row.
 fn stonecutter_start(recipes: usize, offs: f32) -> usize {
-    ((offs * stonecutter_offscreen_rows(recipes) as f32 + 0.5) as i32).max(0) as usize * 4
+    ((offs * stonecutter_offscreen_rows(recipes) as f32 + 0.5) as i32).max(0) as usize
+        * 4
 }
 /// `StonecutterScreen.mouseDragged`: the scroller position under the cursor,
 /// `y` relative to the GUI origin (the 54-px track starts at 14).
 fn stonecutter_drag_offs(y: f32) -> f32 {
     ((y - 14.0 - 7.5) / (54.0 - 15.0)).clamp(0.0, 1.0)
 }
-
 /// The 108x19 enchantment button `i` (relative to the GUI origin).
 fn enchant_button(i: usize) -> (f32, f32, f32, f32) {
     (60.0, 14.0 + 19.0 * i as f32, 108.0, 19.0)
@@ -513,7 +507,6 @@ fn argb(c: i32) -> u32 {
         (c >> 24 & 255) as u8,
     )
 }
-
 /// A text style's `0xRRGGBB` colour from a HUD colour (`rgba`).
 fn rgb_of(rgba: u32) -> u32 {
     (rgba & 0xFF) << 16 | (rgba >> 8 & 0xFF) << 8 | (rgba >> 16 & 0xFF)
@@ -545,7 +538,6 @@ impl Game<'_> {
         self.station = Some(Station::new(kind, pos));
         self.station_changed();
         self.beacon_opened();
-        // The block's interaction statistic.
         let stat = match name {
             "minecraft:crafting_table" => "interact_with_crafting_table",
             "minecraft:furnace" => "interact_with_furnace",
@@ -568,12 +560,7 @@ impl Game<'_> {
     }
     /// `AbstractContainerMenu.clearContainer`: inputs go back to the player.
     pub(super) fn close_station(&mut self) {
-        if self
-            .station
-            .as_ref()
-            .is_some_and(|s| s.kind == Kind::Merchant)
-        {
-            // MerchantMenu.removed: the carried stack and the payment go back.
+        if self.station.as_ref().is_some_and(|s| s.kind == Kind::Merchant) {
             self.menu_session(|menu, env, _| {
                 menu.merchant_close(env);
                 Some(true)
@@ -583,7 +570,6 @@ impl Game<'_> {
             return;
         };
         if self.remote.is_some() && station.kind != Kind::Merchant {
-            // A server's workstation: its removed() gives the inputs back.
             return;
         }
         if let Some(m) = station.merchant.as_mut() {
@@ -636,25 +622,25 @@ impl Game<'_> {
         }
         match i {
             RESULT => s.kind.result_pos(),
-            _ if i >= INPUT && i < INPUT + s.inputs.len() => Some(s.kind.input_pos(i - INPUT)),
+            _ if i >= INPUT && i < INPUT + s.inputs.len() => {
+                Some(s.kind.input_pos(i - INPUT))
+            }
             _ => None,
         }
     }
     pub(super) fn station_slot_mut(&mut self, i: usize) -> &mut Option<ItemStack> {
         match self.station.as_mut() {
             Some(s) if i == RESULT => &mut s.result,
-            Some(s) if i >= INPUT && i < INPUT + s.inputs.len() => &mut s.inputs[i - INPUT],
+            Some(s) if i >= INPUT && i < INPUT + s.inputs.len() => {
+                &mut s.inputs[i - INPUT]
+            }
             _ => &mut self.scratch_slot,
         }
     }
     pub(super) fn count_bookshelves(&self, pos: [i32; 3]) -> i32 {
         let tags = &self.items().block_tags;
         let is = |p: [i32; 3], tag: &str| {
-            let name = &self
-                .res
-                .facts()
-                .get(self.world.block(p[0], p[1], p[2]))
-                .name;
+            let name = &self.res.facts().get(self.world.block(p[0], p[1], p[2])).name;
             tags.get(tag).is_some_and(|t| t.contains(&**name))
         };
         stations::bookshelf_offsets()
@@ -663,22 +649,21 @@ impl Game<'_> {
                 is(
                     [pos[0] + o[0], pos[1] + o[1], pos[2] + o[2]],
                     "minecraft:enchantment_power_provider",
-                ) && is(
-                    [pos[0] + o[0] / 2, pos[1] + o[1], pos[2] + o[2] / 2],
-                    "minecraft:enchantment_power_transmitter",
                 )
+                    && is(
+                        [pos[0] + o[0] / 2, pos[1] + o[1], pos[2] + o[2] / 2],
+                        "minecraft:enchantment_power_transmitter",
+                    )
             })
             .count() as i32
     }
     /// The anvil name the menu works with (`AnvilScreen.onNameChanged`).
     pub(super) fn anvil_item_name(&self, s: &Station) -> String {
         match &s.inputs[0] {
-            Some(input)
-                if input.custom_name().is_none()
-                    && s.name == self.pack.names.display_item(&input.item) =>
-            {
-                String::new()
-            }
+            Some(
+                input,
+            ) if input.custom_name().is_none()
+                && s.name == self.pack.names.display_item(&input.item) => String::new(),
             Some(_) => s.name.clone(),
             None => String::new(),
         }
@@ -692,12 +677,14 @@ impl Game<'_> {
         let data = self.stations();
         let items = self.items();
         match s.kind {
-            // A server's table: its data slots carry the offers, and its
-            // client menu only clears them without an enchantable item.
             Kind::Enchanting if self.remote.is_some() => {
-                let enchantable = s.inputs[0].as_ref().is_some_and(|i| {
-                    data.enchantments.enchantable(&i.item) > 0 && i.enchantments().is_empty()
-                });
+                let enchantable = s
+                    .inputs[0]
+                    .as_ref()
+                    .is_some_and(|i| {
+                        data.enchantments.enchantable(&i.item) > 0
+                            && i.enchantments().is_empty()
+                    });
                 if !enchantable {
                     s.offers = Default::default();
                 }
@@ -714,9 +701,13 @@ impl Game<'_> {
             }
             Kind::Anvil => {
                 let name = self.anvil_item_name(&s);
-                let hover = s.inputs[0]
+                let hover = s
+                    .inputs[0]
                     .as_ref()
-                    .map(|i| stations::hover_name(&|id| self.pack.names.display_item(id), i))
+                    .map(|i| stations::hover_name(
+                        &|id| self.pack.names.display_item(id),
+                        i,
+                    ))
                     .unwrap_or_default();
                 s.anvil = stations::anvil_result(
                     &data.enchantments,
@@ -738,27 +729,23 @@ impl Game<'_> {
                 );
             }
             Kind::Smithing => {
-                s.result = data.recipes.smithing_result(
-                    &data.enchantments,
-                    s.inputs[0].as_ref(),
-                    s.inputs[1].as_ref(),
-                    s.inputs[2].as_ref(),
-                );
+                s.result = data
+                    .recipes
+                    .smithing_result(
+                        &data.enchantments,
+                        s.inputs[0].as_ref(),
+                        s.inputs[1].as_ref(),
+                        s.inputs[2].as_ref(),
+                    );
             }
-            // The menu engine keeps the merchant's result (Game::menu_session).
             Kind::Merchant => {}
             Kind::Beacon => {}
-            // The menu engine keeps the cartography table's, the loom's and
-            // the stonecutter's state (Game::menu_session).
             Kind::Cartography | Kind::Loom | Kind::Stonecutter => {}
         }
         self.station = Some(s);
     }
     pub(super) fn max_stack(&self, stack: &ItemStack) -> u32 {
-        self.res
-            .items()
-            .get(&stack.item)
-            .map_or(64, |i| i.max_stack)
+        self.res.items().get(&stack.item).map_or(64, |i| i.max_stack)
     }
     /// `Slot.mayPlace` and `getMaxStackSize` for station slots.
     fn slot_rules(&self, slot: usize, stack: &ItemStack) -> (bool, u32) {
@@ -768,11 +755,11 @@ impl Game<'_> {
         if let Some(BlockEntity::Crafter(c)) = self.container_kind()
             && (300..309).contains(&slot)
         {
-            // CrafterSlot.mayPlace: not a disabled slot.
             return (!c.disabled[slot - 300], 64);
         }
-        if (300..400).contains(&slot) && !self.brewing_open() && self.refuses(slot, stack) {
-            // ShulkerBoxSlot.mayPlace.
+        if (300..400).contains(&slot) && !self.brewing_open()
+            && self.refuses(slot, stack)
+        {
             return (false, 64);
         }
         let Some(s) = self.station.as_ref() else {
@@ -804,11 +791,9 @@ impl Game<'_> {
             (Some(mut c), None) => {
                 let (ok, cap) = self.slot_rules(slot, &c);
                 if ok {
-                    let n = if right { 1 } else { c.count }.min(cap.min(self.max_stack(&c)));
-                    let placed = ItemStack {
-                        count: n,
-                        ..c.clone()
-                    };
+                    let n = if right { 1 } else { c.count }
+                        .min(cap.min(self.max_stack(&c)));
+                    let placed = ItemStack { count: n, ..c.clone() };
                     c.count -= n;
                     (Some(placed), (c.count > 0).then_some(c))
                 } else {
@@ -925,16 +910,18 @@ impl Game<'_> {
         let state = self.world.block(pos[0], pos[1], pos[2]);
         let name = self.res.facts().get(state).name.clone();
         let anvil = matches!(
-            &*name,
-            "minecraft:anvil" | "minecraft:chipped_anvil" | "minecraft:damaged_anvil"
+            &* name, "minecraft:anvil" | "minecraft:chipped_anvil" |
+            "minecraft:damaged_anvil"
         );
         if !creative && anvil && self.world.random.next_float() < 0.12 {
             match &*name {
                 "minecraft:anvil" => {
-                    let _ = self.set_state_named(pos, "minecraft:chipped_anvil", &["facing"]);
+                    let _ = self
+                        .set_state_named(pos, "minecraft:chipped_anvil", &["facing"]);
                 }
                 "minecraft:chipped_anvil" => {
-                    let _ = self.set_state_named(pos, "minecraft:damaged_anvil", &["facing"]);
+                    let _ = self
+                        .set_state_named(pos, "minecraft:damaged_anvil", &["facing"]);
                 }
                 _ => {
                     let _ = self.world.set(pos[0], pos[1], pos[2], self.world.air);
@@ -967,10 +954,7 @@ impl Game<'_> {
         self.audio.play(sound, Some(at), volume, pitch);
     }
     pub(super) fn give_or_drop(&mut self, stack: ItemStack) {
-        if let Some(rest) = self.give(stack)
-            && let Some(eye) = self.eye_position()
-        {
-            // Inventory.placeItemBackInInventory: `player.drop(stack, false)`.
+        if let Some(rest) = self.give(stack) && let Some(eye) = self.eye_position() {
             self.throw_from_eyes(rest, eye, false);
         }
     }
@@ -991,7 +975,8 @@ impl Game<'_> {
         };
         match s.kind {
             Kind::Anvil => {
-                (self.creative || self.experience.level >= s.anvil.cost) && s.anvil.cost > 0
+                (self.creative || self.experience.level >= s.anvil.cost)
+                    && s.anvil.cost > 0
             }
             _ => true,
         }
@@ -1011,13 +996,12 @@ impl Game<'_> {
             return;
         }
         if cost <= 0
-            || (self.experience.level < lapis_needed as i32 || self.experience.level < cost)
-                && !self.creative
+            || (self.experience.level < lapis_needed as i32
+                || self.experience.level < cost) && !self.creative
         {
             return;
         }
         if self.remote.is_some() {
-            // EnchantmentScreen.mouseClicked: the client menu took it, the server enchants.
             self.remote_station_button(button as i32);
             return;
         }
@@ -1033,14 +1017,11 @@ impl Game<'_> {
         };
         let pos = s.pos;
         let enchanted_item = enchanted.clone();
-        // Player.onEnchantmentPerformed
         self.give_levels(-(lapis_needed as i32));
         self.level.xp_seed = self.world.random.next_int();
         if let Some(s) = self.station.as_mut() {
             s.inputs[0] = Some(enchanted);
-            if !self.creative
-                && let Some(l) = s.inputs[1].as_mut()
-            {
+            if !self.creative && let Some(l) = s.inputs[1].as_mut() {
                 l.count -= lapis_needed;
                 if l.count == 0 {
                     s.inputs[1] = None;
@@ -1065,37 +1046,38 @@ impl Game<'_> {
             Kind::Merchant => self.merchant_targets(),
             Kind::Loom => self.loom_targets(),
             Kind::Beacon => self.beacon_targets(),
-            Kind::Enchanting => (0..3)
-                .map(|i| {
-                    let (x, y, w, h) = enchant_button(i);
-                    [x, y, w, h]
-                })
-                .collect(),
-            Kind::Stonecutter if s.inputs[0].is_some() => (s.start
-                ..(s.start + 12).min(s.stone.recipes.len()))
-                .map(|index| {
-                    let p = index - s.start;
-                    [
-                        52.0 + (p % 4) as f32 * 16.0,
-                        14.0 + (p / 4) as f32 * 18.0,
-                        16.0,
-                        18.0,
-                    ]
-                })
-                .collect(),
+            Kind::Enchanting => {
+                (0..3)
+                    .map(|i| {
+                        let (x, y, w, h) = enchant_button(i);
+                        [x, y, w, h]
+                    })
+                    .collect()
+            }
+            Kind::Stonecutter if s.inputs[0].is_some() => {
+                (s.start..(s.start + 12).min(s.stone.recipes.len()))
+                    .map(|index| {
+                        let p = index - s.start;
+                        [
+                            52.0 + (p % 4) as f32 * 16.0,
+                            14.0 + (p / 4) as f32 * 18.0,
+                            16.0,
+                            18.0,
+                        ]
+                    })
+                    .collect()
+            }
             _ => Vec::new(),
         }
     }
     pub(super) fn station_click(&mut self, right: bool) -> bool {
-        // A server's brewing stand: its slots are the server's.
         if self.station.is_none() && (!self.brewing_open() || self.remote.is_some()) {
             return false;
         }
         let Some(size) = self
             .renderer
             .as_ref()
-            .map(|r| [r.config.width, r.config.height])
-        else {
+            .map(|r| [r.config.width, r.config.height]) else {
             return true;
         };
         let batch = HudBatch::new(size);
@@ -1107,7 +1089,6 @@ impl Game<'_> {
                 return true;
             }
             if kind == Kind::Merchant && self.remote.is_some() {
-                // A server's trading window: its slots are the server's.
                 return false;
             }
             if kind == Kind::Loom && !right && self.loom_click(local) {
@@ -1135,8 +1116,6 @@ impl Game<'_> {
         let Some(slot) = self.slot_at(&batch, self.cursor.0, self.cursor.1) else {
             return true;
         };
-        // Every station's clicks (and the brewing stand's) run on the
-        // verified menu engine.
         let input = if shift {
             horizon_client::menu::Input::QuickMove
         } else {
@@ -1151,9 +1130,9 @@ impl Game<'_> {
             return;
         };
         if s.kind == Kind::Anvil && s.inputs[0] != s.anvil_last {
-            // AnvilScreen.slotChanged: the box shows the new input's name.
             s.anvil_last = s.inputs[0].clone();
-            s.name = s.inputs[0]
+            s.name = s
+                .inputs[0]
                 .as_ref()
                 .map(|i| stations::hover_name(&|id| self.pack.names.display_item(id), i))
                 .unwrap_or_default();
@@ -1177,9 +1156,7 @@ impl Game<'_> {
                 return true;
             }
         }
-        if inside(local, 119.0, 9.0, 12.0, 54.0)
-            && let Some(s) = self.station.as_mut()
-        {
+        if inside(local, 119.0, 9.0, 12.0, 54.0) && let Some(s) = self.station.as_mut() {
             s.scrolling = true;
             return true;
         }
@@ -1228,17 +1205,13 @@ impl Game<'_> {
         let Some(size) = self
             .renderer
             .as_ref()
-            .map(|r| [r.config.width, r.config.height])
-        else {
+            .map(|r| [r.config.width, r.config.height]) else {
             return;
         };
         let (_, oy) = self.inventory_origin(&HudBatch::new(size));
         let y = self.cursor.1 - oy;
-        // `StonecutterScreen.mouseDragged`.
-        if let Some(s) = self.station.as_mut()
-            && s.kind == Kind::Stonecutter
-            && s.scrolling
-            && s.stonecutter_scrolls()
+        if let Some(s) = self.station.as_mut() && s.kind == Kind::Stonecutter
+            && s.scrolling && s.stonecutter_scrolls()
         {
             s.stonecutter_scroll_to(stonecutter_drag_offs(y));
         }
@@ -1262,7 +1235,6 @@ impl Game<'_> {
                 .is_some_and(|s| s.kind == Kind::Anvil && s.inputs[0].is_some())
     }
     pub(super) fn station_text(&mut self, text: Option<&str>, backspace: bool) {
-        // The recipe book's search box takes scripted typing too.
         if self.recipe_search_focused() {
             self.recipe_text(text, backspace);
             return;
@@ -1295,7 +1267,10 @@ impl Game<'_> {
     }
     /// Ctrl+A/C/V/X in the anvil's rename box (an `EditBox` of 50) or the
     /// recipe book's search box.
-    pub(super) fn station_shortcut(&mut self, shortcut: horizon_client::clipboard::EditShortcut) {
+    pub(super) fn station_shortcut(
+        &mut self,
+        shortcut: horizon_client::clipboard::EditShortcut,
+    ) {
         if self.recipe_search_focused() {
             self.recipe_shortcut(shortcut);
             return;
@@ -1349,9 +1324,6 @@ impl Game<'_> {
         edit.max_length = ANVIL_NAME_CHARS;
         edit.draw(batch, &self.gui.atlas, None);
     }
-
-    // ---------------------------------------------------------------- drawing
-
     fn part(
         batch: &mut HudBatch,
         atlas: &horizon_client::hud::HudAtlas,
@@ -1370,7 +1342,15 @@ impl Game<'_> {
         }
     }
     /// Text in the Standard Galactic alphabet (`minecraft:alt`), cut to `max` pixels.
-    fn galactic(&self, batch: &mut HudBatch, text: &str, x: f32, y: f32, max: f32, color: u32) {
+    fn galactic(
+        &self,
+        batch: &mut HudBatch,
+        text: &str,
+        x: f32,
+        y: f32,
+        max: f32,
+        color: u32,
+    ) {
         let atlas = &self.gui.atlas;
         let Some(sheet) = atlas.sprites.get("font/ascii_sga").copied() else {
             batch.text(atlas, text, x, y, color, false);
@@ -1394,9 +1374,13 @@ impl Game<'_> {
                 let (cx, cy) = (px + col * cell, py + row * cell);
                 let mut used = 0;
                 for dx in (0..cell).rev() {
-                    if (0..cell).any(|dy| {
-                        atlas.pixels[(((cy + dy) * atlas.width + cx + dx) * 4 + 3) as usize] != 0
-                    }) {
+                    if (0..cell)
+                        .any(|dy| {
+                            atlas
+                                .pixels[(((cy + dy) * atlas.width + cx + dx) * 4 + 3)
+                                as usize] != 0
+                        })
+                    {
                         used = dx + 1;
                         break;
                     }
@@ -1424,18 +1408,10 @@ impl Game<'_> {
     }
     /// Draws the open station or brewing stand screen; false when none is open.
     pub(super) fn draw_station(&mut self, batch: &mut HudBatch) -> bool {
-        if self
-            .station
-            .as_ref()
-            .is_some_and(|s| s.kind == Kind::Merchant)
-        {
+        if self.station.as_ref().is_some_and(|s| s.kind == Kind::Merchant) {
             return self.draw_merchant(batch);
         }
-        if self
-            .station
-            .as_ref()
-            .is_some_and(|s| s.kind == Kind::Beacon)
-        {
+        if self.station.as_ref().is_some_and(|s| s.kind == Kind::Beacon) {
             self.draw_beacon(batch);
             return true;
         }
@@ -1443,12 +1419,12 @@ impl Game<'_> {
         if self.station.is_none() && !brewing {
             return false;
         }
-        // `SmithingScreen.containerTick`: the icons of the empty slots follow the template.
         let (now, partial) = (self.ticks, self.clock.camera_fraction() as f32);
         if let Some(s) = self.station.as_mut().filter(|s| s.kind == Kind::Smithing) {
             let template = s.inputs[0].as_ref().map(|t| t.item.clone());
-            let (base, base_len, additions, additions_len) =
-                smithing_slot_icons(template.as_deref());
+            let (base, base_len, additions, additions_len) = smithing_slot_icons(
+                template.as_deref(),
+            );
             let lists: [&[&'static str]; 3] = [
                 &EMPTY_TEMPLATE_ICONS,
                 &base[..base_len],
@@ -1462,27 +1438,23 @@ impl Game<'_> {
         let local = (self.cursor.0 - ox, self.cursor.1 - oy);
         let mut tooltip: Option<Vec<(horizon_client::text::Text, u32)>> = None;
         let mut anvil_name = false;
-        // Keep item tooltips as stacks until drawing: text alone loses the
-        // bundle contents component (including in the player's inventory).
         let mut tooltip_stack: Option<ItemStack> = None;
         {
             let atlas = &self.gui.atlas;
-            batch.fill(
-                atlas,
-                0.0,
-                0.0,
-                batch.width,
-                batch.height,
-                rgba(16, 16, 16, 160),
-            );
+            batch
+                .fill(atlas, 0.0, 0.0, batch.width, batch.height, rgba(16, 16, 16, 160));
         }
         let inventory_label = self.translate("container.inventory", "Inventory");
         if brewing {
             let Some(BlockEntity::Brewing(b)) = self.container_kind() else {
                 return true;
             };
-            let (fuel, total_fuel, brew, total_brew) =
-                (b.fuel, b.total_fuel, b.brew_time, b.total_brew_time);
+            let (fuel, total_fuel, brew, total_brew) = (
+                b.fuel,
+                b.total_fuel,
+                b.brew_time,
+                b.total_brew_time,
+            );
             let atlas = &self.gui.atlas;
             Self::part(
                 batch,
@@ -1532,25 +1504,29 @@ impl Game<'_> {
                 }
             }
             let default = self.translate("container.brewing", "Brewing Stand");
-            let title = self.remote_menu_title().unwrap_or_else(|| {
-                let named = self
-                    .station
-                    .as_ref()
-                    .and_then(|s| self.world.block_names.get(&(s.pos[0], s.pos[1], s.pos[2])));
-                Text::literal(named.cloned().unwrap_or(default)).resolve_legacy()
-            });
+            let title = self
+                .remote_menu_title()
+                .unwrap_or_else(|| {
+                    let named = self
+                        .station
+                        .as_ref()
+                        .and_then(|s| {
+                            self.world.block_names.get(&(s.pos[0], s.pos[1], s.pos[2]))
+                        });
+                    Text::literal(named.cloned().unwrap_or(default)).resolve_legacy()
+                });
             super::screen_info::name_container(|| title.plain());
             let tw = atlas.font.width_text(&title);
-            batch.text_styled(
-                atlas,
-                &title,
-                ox + (176.0 - tw) / 2.0,
-                oy + 6.0,
-                GREY,
-                false,
-            );
+            batch
+                .text_styled(
+                    atlas,
+                    &title,
+                    ox + (176.0 - tw) / 2.0,
+                    oy + 6.0,
+                    GREY,
+                    false,
+                );
             batch.text(atlas, &inventory_label, ox + 8.0, oy + 72.0, GREY, false);
-            // Empty-slot icons.
             for (i, icon) in [
                 (300, "potion"),
                 (301, "potion"),
@@ -1559,16 +1535,16 @@ impl Game<'_> {
             ] {
                 if self.slot_mut(i).is_none() {
                     let (sx, sy) = self.station_slot_position(i).unwrap_or_default();
-                    batch.sprite(
-                        &self.gui.atlas,
-                        &format!("gui/sprites/container/slot/{icon}"),
-                        ox + sx,
-                        oy + sy,
-                    );
+                    batch
+                        .sprite(
+                            &self.gui.atlas,
+                            &format!("gui/sprites/container/slot/{icon}"),
+                            ox + sx,
+                            oy + sy,
+                        );
                 }
             }
         } else if let Some(kind) = self.station.as_ref().map(|s| s.kind) {
-            // A server's menu has the title it was given.
             let title = self
                 .remote_menu_title()
                 .unwrap_or_else(|| Text::literal(self.translate(kind.title_key(), "")));
@@ -1609,12 +1585,13 @@ impl Game<'_> {
                         flip,
                     );
                     if s.inputs[1].is_none() {
-                        batch.sprite(
-                            atlas,
-                            "gui/sprites/container/slot/lapis_lazuli",
-                            ox + 35.0,
-                            oy + 47.0,
-                        );
+                        batch
+                            .sprite(
+                                atlas,
+                                "gui/sprites/container/slot/lapis_lazuli",
+                                ox + 35.0,
+                                oy + 47.0,
+                            );
                     }
                     let mut names = LegacyRandom::new(i64::from(self.level.xp_seed));
                     let gold = s.inputs[1].as_ref().map_or(0, |l| l.count as i32);
@@ -1624,15 +1601,16 @@ impl Game<'_> {
                         let (bx, by, bw, bh) = enchant_button(i);
                         let cost = offers.costs[i];
                         if cost == 0 {
-                            batch.sprite_scaled(
-                                atlas,
-                                "gui/sprites/container/enchanting_table/enchantment_slot_disabled",
-                                ox + bx,
-                                oy + by,
-                                bw,
-                                bh,
-                                u32::MAX,
-                            );
+                            batch
+                                .sprite_scaled(
+                                    atlas,
+                                    "gui/sprites/container/enchanting_table/enchantment_slot_disabled",
+                                    ox + bx,
+                                    oy + by,
+                                    bw,
+                                    bh,
+                                    u32::MAX,
+                                );
                             continue;
                         }
                         let cost_text = cost.to_string();
@@ -1640,31 +1618,34 @@ impl Game<'_> {
                         let count = names.next_int_bound(2).unwrap_or(0) + 3;
                         let words: Vec<&str> = (0..count)
                             .map(|_| {
-                                WORDS
-                                    [names.next_int_bound(WORDS.len() as i32).unwrap_or(0) as usize]
+                                WORDS[names.next_int_bound(WORDS.len() as i32).unwrap_or(0)
+                                    as usize]
                             })
                             .collect();
                         let message = words.join(" ");
-                        let disabled = (gold < i as i32 + 1 || level < cost) && !self.creative;
+                        let disabled = (gold < i as i32 + 1 || level < cost)
+                            && !self.creative;
                         let col: i32 = if disabled {
-                            batch.sprite_scaled(
-                                atlas,
-                                "gui/sprites/container/enchanting_table/enchantment_slot_disabled",
-                                ox + bx,
-                                oy + by,
-                                bw,
-                                bh,
-                                u32::MAX,
-                            );
-                            batch.sprite(
-                                atlas,
-                                &format!(
-                                    "gui/sprites/container/enchanting_table/level_{}_disabled",
-                                    i + 1
-                                ),
-                                ox + bx + 1.0,
-                                oy + by + 1.0,
-                            );
+                            batch
+                                .sprite_scaled(
+                                    atlas,
+                                    "gui/sprites/container/enchanting_table/enchantment_slot_disabled",
+                                    ox + bx,
+                                    oy + by,
+                                    bw,
+                                    bh,
+                                    u32::MAX,
+                                );
+                            batch
+                                .sprite(
+                                    atlas,
+                                    &format!(
+                                        "gui/sprites/container/enchanting_table/level_{}_disabled",
+                                        i + 1
+                                    ),
+                                    ox + bx + 1.0,
+                                    oy + by + 1.0,
+                                );
                             let c = ((-9937334i32) & 16711422) >> 1;
                             let msg_color = argb(c | 0xFF00_0000u32 as i32);
                             self.galactic_deferred(
@@ -1683,21 +1664,25 @@ impl Game<'_> {
                             } else {
                                 "enchantment_slot"
                             };
-                            batch.sprite_scaled(
-                                atlas,
-                                &format!("gui/sprites/container/enchanting_table/{sprite}"),
-                                ox + bx,
-                                oy + by,
-                                bw,
-                                bh,
-                                u32::MAX,
-                            );
-                            batch.sprite(
-                                atlas,
-                                &format!("gui/sprites/container/enchanting_table/level_{}", i + 1),
-                                ox + bx + 1.0,
-                                oy + by + 1.0,
-                            );
+                            batch
+                                .sprite_scaled(
+                                    atlas,
+                                    &format!("gui/sprites/container/enchanting_table/{sprite}"),
+                                    ox + bx,
+                                    oy + by,
+                                    bw,
+                                    bh,
+                                    u32::MAX,
+                                );
+                            batch
+                                .sprite(
+                                    atlas,
+                                    &format!(
+                                        "gui/sprites/container/enchanting_table/level_{}", i + 1
+                                    ),
+                                    ox + bx + 1.0,
+                                    oy + by + 1.0,
+                                );
                             let msg_color = if hover { -128 } else { -9937334 };
                             self.galactic_deferred(
                                 batch,
@@ -1711,15 +1696,15 @@ impl Game<'_> {
                         };
                         let atlas = &self.gui.atlas;
                         let cw = HudBatch::text_width(atlas, &cost_text);
-                        batch.text(
-                            atlas,
-                            &cost_text,
-                            ox + bx + 20.0 + 86.0 - cw,
-                            oy + by + 9.0,
-                            argb(col),
-                            true,
-                        );
-                        // Tooltip with the clue (EnchantmentScreen.extractRenderState).
+                        batch
+                            .text(
+                                atlas,
+                                &cost_text,
+                                ox + bx + 20.0 + 86.0 - cw,
+                                oy + by + 9.0,
+                                argb(col),
+                                true,
+                            );
                         if inside(local, bx, by, bw, 17.0)
                             && let Some((id, l)) = &offers.clues[i]
                         {
@@ -1728,21 +1713,25 @@ impl Game<'_> {
                             let clue = self
                                 .translate("container.enchant.clue", "%s . . . ?")
                                 .replace("%s", &name);
-                            let mut lines =
-                                vec![(horizon_client::text::Text::literal(clue), u32::MAX)];
+                            let mut lines = vec![
+                                (horizon_client::text::Text::literal(clue), u32::MAX)
+                            ];
                             if !self.creative {
-                                lines.push((horizon_client::text::Text::literal(""), u32::MAX));
+                                lines
+                                    .push((horizon_client::text::Text::literal(""), u32::MAX));
                                 if level < cost {
-                                    lines.push((
-                                        horizon_client::text::Text::literal(
-                                            self.translate(
-                                                "container.enchant.level.requirement",
-                                                "Level Requirement: %s",
-                                            )
-                                            .replace("%s", &cost.to_string()),
-                                        ),
-                                        rgba(255, 85, 85, 255),
-                                    ));
+                                    lines
+                                        .push((
+                                            horizon_client::text::Text::literal(
+                                                self
+                                                    .translate(
+                                                        "container.enchant.level.requirement",
+                                                        "Level Requirement: %s",
+                                                    )
+                                                    .replace("%s", &cost.to_string()),
+                                            ),
+                                            rgba(255, 85, 85, 255),
+                                        ));
                                 } else {
                                     let n = i + 1;
                                     let lapis = if n == 1 {
@@ -1752,19 +1741,20 @@ impl Game<'_> {
                                         )
                                     } else {
                                         self.translate(
-                                            "container.enchant.lapis.many",
-                                            "%s Lapis Lazuli",
-                                        )
-                                        .replace("%s", &n.to_string())
+                                                "container.enchant.lapis.many",
+                                                "%s Lapis Lazuli",
+                                            )
+                                            .replace("%s", &n.to_string())
                                     };
-                                    lines.push((
-                                        horizon_client::text::Text::literal(lapis),
-                                        if gold >= n as i32 {
-                                            rgba(170, 170, 170, 255)
-                                        } else {
-                                            rgba(255, 85, 85, 255)
-                                        },
-                                    ));
+                                    lines
+                                        .push((
+                                            horizon_client::text::Text::literal(lapis),
+                                            if gold >= n as i32 {
+                                                rgba(170, 170, 170, 255)
+                                            } else {
+                                                rgba(255, 85, 85, 255)
+                                            },
+                                        ));
                                     let levels = if n == 1 {
                                         self.translate(
                                             "container.enchant.level.one",
@@ -1772,15 +1762,16 @@ impl Game<'_> {
                                         )
                                     } else {
                                         self.translate(
-                                            "container.enchant.level.many",
-                                            "%s Enchantment Levels",
-                                        )
-                                        .replace("%s", &n.to_string())
+                                                "container.enchant.level.many",
+                                                "%s Enchantment Levels",
+                                            )
+                                            .replace("%s", &n.to_string())
                                     };
-                                    lines.push((
-                                        horizon_client::text::Text::literal(levels),
-                                        rgba(170, 170, 170, 255),
-                                    ));
+                                    lines
+                                        .push((
+                                            horizon_client::text::Text::literal(levels),
+                                            rgba(170, 170, 170, 255),
+                                        ));
                                 }
                             }
                             tooltip = Some(lines);
@@ -1793,25 +1784,26 @@ impl Game<'_> {
                     } else {
                         "text_field_disabled"
                     };
-                    batch.sprite_scaled(
-                        atlas,
-                        &format!("gui/sprites/container/anvil/{field}"),
-                        ox + 59.0,
-                        oy + 20.0,
-                        110.0,
-                        16.0,
-                        u32::MAX,
-                    );
-                    if has_input && s.result.is_none() {
-                        batch.sprite(
+                    batch
+                        .sprite_scaled(
                             atlas,
-                            "gui/sprites/container/anvil/error",
-                            ox + 99.0,
-                            oy + 45.0,
+                            &format!("gui/sprites/container/anvil/{field}"),
+                            ox + 59.0,
+                            oy + 20.0,
+                            110.0,
+                            16.0,
+                            u32::MAX,
                         );
+                    if has_input && s.result.is_none() {
+                        batch
+                            .sprite(
+                                atlas,
+                                "gui/sprites/container/anvil/error",
+                                ox + 99.0,
+                                oy + 45.0,
+                            );
                     }
                     if s.inputs[0].is_some() {
-                        // Drawn once this borrow of the station ends.
                         anvil_name = true;
                     }
                     let cost = s.anvil.cost;
@@ -1819,7 +1811,10 @@ impl Game<'_> {
                         let mut color = argb(-8323296);
                         let line = if cost >= 40 && !self.creative {
                             color = argb(-40864);
-                            Some(self.translate("container.repair.expensive", "Too Expensive!"))
+                            Some(
+                                self
+                                    .translate("container.repair.expensive", "Too Expensive!"),
+                            )
                         } else if s.result.is_none() {
                             None
                         } else {
@@ -1827,7 +1822,11 @@ impl Game<'_> {
                                 color = argb(-40864);
                             }
                             Some(
-                                self.translate("container.repair.cost", "Enchantment Cost: %1$s")
+                                self
+                                    .translate(
+                                        "container.repair.cost",
+                                        "Enchantment Cost: %1$s",
+                                    )
                                     .replace("%1$s", &cost.to_string()),
                             )
                         };
@@ -1835,26 +1834,28 @@ impl Game<'_> {
                             let atlas = &self.gui.atlas;
                             let tw = HudBatch::text_width(atlas, &line);
                             let tx = 176.0 - 8.0 - tw - 2.0;
-                            batch.fill(
-                                atlas,
-                                ox + tx - 2.0,
-                                oy + 67.0,
-                                176.0 - 8.0 - (tx - 2.0),
-                                12.0,
-                                argb(1325400064),
-                            );
+                            batch
+                                .fill(
+                                    atlas,
+                                    ox + tx - 2.0,
+                                    oy + 67.0,
+                                    176.0 - 8.0 - (tx - 2.0),
+                                    12.0,
+                                    argb(1325400064),
+                                );
                             batch.text(atlas, &line, ox + tx, oy + 69.0, color, true);
                         }
                     }
                 }
                 Kind::Grindstone => {
                     if has_input && s.result.is_none() {
-                        batch.sprite(
-                            atlas,
-                            "gui/sprites/container/grindstone/error",
-                            ox + 92.0,
-                            oy + 31.0,
-                        );
+                        batch
+                            .sprite(
+                                atlas,
+                                "gui/sprites/container/grindstone/error",
+                                ox + 92.0,
+                                oy + 31.0,
+                            );
                     }
                 }
                 Kind::Smithing => {
@@ -1864,59 +1865,63 @@ impl Game<'_> {
                         [ox + 121.0, oy + 20.0, ox + 161.0, oy + 80.0],
                     );
                     let mut onboarding: Option<String> = None;
-                    // `CyclingSlotBackground.extractRenderState`: an empty slot shows the
-                    // icons of what the template in the table takes.
                     for (i, cycling) in s.cycling.iter().enumerate() {
                         if s.inputs[i].is_some() {
                             continue;
                         }
                         let (sx, sy) = kind.input_pos(i);
                         for (icon, alpha) in cycling.shown(partial) {
-                            batch.sprite_scaled(
-                                atlas,
-                                &format!("gui/sprites/container/slot/{icon}"),
-                                ox + sx,
-                                oy + sy,
-                                16.0,
-                                16.0,
-                                ((alpha.clamp(0.0, 1.0) * 255.0).round() as u32) << 24
-                                    | 0x00FF_FFFF,
-                            );
+                            batch
+                                .sprite_scaled(
+                                    atlas,
+                                    &format!("gui/sprites/container/slot/{icon}"),
+                                    ox + sx,
+                                    oy + sy,
+                                    16.0,
+                                    16.0,
+                                    ((alpha.clamp(0.0, 1.0) * 255.0).round() as u32) << 24
+                                        | 0x00FF_FFFF,
+                                );
                         }
                     }
                     if s.inputs.iter().all(Option::is_some) && s.result.is_none() {
-                        batch.sprite(
-                            atlas,
-                            "gui/sprites/container/smithing/error",
-                            ox + 65.0,
-                            oy + 46.0,
-                        );
+                        batch
+                            .sprite(
+                                atlas,
+                                "gui/sprites/container/smithing/error",
+                                ox + 65.0,
+                                oy + 46.0,
+                            );
                         if inside(local, 65.0, 46.0, 28.0, 21.0) {
-                            onboarding = Some(self.translate(
-                                "container.upgrade.error_tooltip",
-                                "Item can't be upgraded this way",
-                            ));
+                            onboarding = Some(
+                                self
+                                    .translate(
+                                        "container.upgrade.error_tooltip",
+                                        "Item can't be upgraded this way",
+                                    ),
+                            );
                         }
                     }
-                    // SmithingScreen.extractOnboardingTooltips: an empty template
-                    // slot asks for a template; an empty base or addition slot says
-                    // what the template wants there.
-                    let hovered = (0..3).find(|&i| {
-                        // AbstractContainerScreen.isHovering: a pixel round the slot.
-                        let (sx, sy) = kind.input_pos(i);
-                        inside(local, sx - 1.0, sy - 1.0, 18.0, 18.0)
-                    });
+                    let hovered = (0..3)
+                        .find(|&i| {
+                            let (sx, sy) = kind.input_pos(i);
+                            inside(local, sx - 1.0, sy - 1.0, 18.0, 18.0)
+                        });
                     match (hovered, &s.inputs[0]) {
                         (Some(0), None) => {
-                            onboarding = Some(self.translate(
-                                "container.upgrade.missing_template_tooltip",
-                                "Add Smithing Template",
-                            ));
+                            onboarding = Some(
+                                self
+                                    .translate(
+                                        "container.upgrade.missing_template_tooltip",
+                                        "Add Smithing Template",
+                                    ),
+                            );
                         }
-                        (Some(slot @ (1 | 2)), Some(template))
-                            if s.inputs[slot].is_none()
-                                && template.item.ends_with("_smithing_template") =>
-                        {
+                        (
+                            Some(slot @ (1 | 2)),
+                            Some(template),
+                        ) if s.inputs[slot].is_none()
+                            && template.item.ends_with("_smithing_template") => {
                             let name = if &*template.item
                                 == "minecraft:netherite_upgrade_smithing_template"
                             {
@@ -1933,12 +1938,15 @@ impl Game<'_> {
                         _ => {}
                     }
                     if let Some(text) = onboarding {
-                        // font.split(component, 115).
                         tooltip = Some(
-                            self.gui
+                            self
+                                .gui
                                 .atlas
                                 .font
-                                .split_lines(&horizon_client::text::Text::literal(text), 115.0)
+                                .split_lines(
+                                    &horizon_client::text::Text::literal(text),
+                                    115.0,
+                                )
                                 .into_iter()
                                 .map(|(line, _)| (line, u32::MAX))
                                 .collect(),
@@ -1950,28 +1958,27 @@ impl Game<'_> {
                     let display = s.inputs[0].is_some() && !s.stone.recipes.is_empty();
                     let active = display && s.stone.recipes.len() > 12;
                     let offs = if active { s.scroll } else { 0.0 };
-                    let scroller = if active {
-                        "scroller"
-                    } else {
-                        "scroller_disabled"
-                    };
-                    batch.sprite(
-                        atlas,
-                        &format!("gui/sprites/container/stonecutter/{scroller}"),
-                        ox + 119.0,
-                        oy + 15.0 + (41.0 * offs).floor(),
-                    );
+                    let scroller = if active { "scroller" } else { "scroller_disabled" };
+                    batch
+                        .sprite(
+                            atlas,
+                            &format!("gui/sprites/container/stonecutter/{scroller}"),
+                            ox + 119.0,
+                            oy + 15.0 + (41.0 * offs).floor(),
+                        );
                     if display {
                         let (start, selected) = (s.start, s.selected);
-                        // graphics.item: the icon only, without the count.
-                        let shown: Vec<(usize, ItemStack)> = (start
-                            ..(start + 12).min(s.stone.recipes.len()))
+                        let shown: Vec<(usize, ItemStack)> = (start..(start + 12)
+                            .min(s.stone.recipes.len()))
                             .map(|i| {
                                 (
                                     i,
                                     ItemStack {
                                         count: 1,
-                                        ..self.stations().recipes.stonecutting[s.stone.recipes[i]]
+                                        ..self
+                                            .stations()
+                                            .recipes
+                                            .stonecutting[s.stone.recipes[i]]
                                             .result
                                             .clone()
                                     },
@@ -1992,15 +1999,16 @@ impl Game<'_> {
                             } else {
                                 "recipe"
                             };
-                            batch.sprite_scaled(
-                                &self.gui.atlas,
-                                &format!("gui/sprites/container/stonecutter/{sprite}"),
-                                ox + x,
-                                oy + y - 1.0,
-                                16.0,
-                                18.0,
-                                u32::MAX,
-                            );
+                            batch
+                                .sprite_scaled(
+                                    &self.gui.atlas,
+                                    &format!("gui/sprites/container/stonecutter/{sprite}"),
+                                    ox + x,
+                                    oy + y - 1.0,
+                                    16.0,
+                                    18.0,
+                                    u32::MAX,
+                                );
                             self.draw_item(batch, &result, ox + x, oy + y);
                             if hover {
                                 tooltip_stack = Some(result);
@@ -2024,8 +2032,7 @@ impl Game<'_> {
         }
         self.draw_hovered_slot_highlight(batch, true, ox, oy);
         if let Some(slot) = self.slot_at(batch, self.cursor.0, self.cursor.1)
-            && tooltip.is_none()
-            && tooltip_stack.is_none()
+            && tooltip.is_none() && tooltip_stack.is_none()
             && let Some(stack) = self.slot_mut(slot).clone()
             && self.tooltip_with_carried(&stack)
         {
@@ -2055,18 +2062,31 @@ impl Game<'_> {
         self.galactic(batch, text, x, y, max, color);
     }
     fn slot_position_any(&self, i: usize) -> Option<(f32, f32)> {
-        self.station_slot_position(i)
-            .or_else(|| (i < 36).then(|| self.slot_position(i)))
+        self.station_slot_position(i).or_else(|| (i < 36).then(|| self.slot_position(i)))
     }
-
-    // ---------------------------------------------------------------- tooltips
-
     /// `ItemStack.getTooltipLines` subset: name in rarity colour, lore,
     /// potion effects, enchantments (gray, curses red), stored enchantments, trims.
     pub(super) fn stack_tooltip(
         &self,
         stack: &ItemStack,
     ) -> Vec<(horizon_client::text::Text, u32)> {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn enchantmenthints_tooltip(
+                game: &crate::game::Game<'_>,
+                stack: &horizon_client::items::ItemStack,
+            ) -> core::ops::ControlFlow<Vec<(horizon_client::text::Text, u32)>> {
+                if !::horizon_client_render::mod_list::native_gate("enchantmenthints") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                match game.enchantmenthints_tooltip(stack) {
+                    Some(lines) => core::ops::ControlFlow::Break(lines),
+                    None => core::ops::ControlFlow::Continue(()),
+                }
+            }
+            enchantmenthints_tooltip(self, stack)
+        } {
+            return __horizon_mixins_return;
+        }
         self.stack_tooltip_lines(stack, false, false)
     }
     /// `ItemStack.getRarity`'s colour for the name line and a `[name]` link.
@@ -2100,15 +2120,16 @@ impl Game<'_> {
         } else if stack.data().is_some_and(|d| d.ominous_banner) {
             self.translate("block.minecraft.ominous_banner", "Ominous Banner")
         } else if stack.data().and_then(|d| d.potion.as_ref()).is_some()
-            || stack.item.ends_with("potion")
-            || &*stack.item == "minecraft:tipped_arrow"
+            || stack.item.ends_with("potion") || &*stack.item == "minecraft:tipped_arrow"
         {
             let key = brewing::potion_name_key(&stack.item, stack.potion());
             self.pack
                 .names
                 .display_get(&key)
                 .unwrap_or_else(|| self.pack.names.display_item(&stack.item))
-        } else if let Some(head) = horizon_client::item_tooltip::player_head_name(stack) {
+        } else if let Some(head) = horizon_client::item_tooltip::player_head_name(
+            stack,
+        ) {
             head.title(&|key| self.pack.names.display_get(key))
         } else {
             self.pack.names.display_item(&stack.item)
@@ -2130,28 +2151,38 @@ impl Game<'_> {
         let display = horizon_client::item_tooltip::TooltipDisplay::for_stack(stack);
         let mut lines = Vec::new();
         if !nested && display.name_visible(self.screen == Screen::Creative) {
-            let name =
-                horizon_client::item_tooltip::styled_name(stack, || self.stack_hover_name(stack));
+            let name = horizon_client::item_tooltip::styled_name(
+                stack,
+                || self.stack_hover_name(stack),
+            );
             lines.push((name, color));
         }
         let translate = |k: &str| self.pack.names.display_get(k);
-        let push = |lines: &mut Vec<(horizon_client::text::Text, u32)>, s: String, c: u32| {
+        let push = |
+            lines: &mut Vec<(horizon_client::text::Text, u32)>,
+            s: String,
+            c: u32|
+        {
             lines.push((horizon_client::text::Text::legacy(&s), c));
         };
         let gray = rgba(170, 170, 170, 255);
         let item_info = self.items().get(&stack.item);
-        // SmithingTemplateItem.appendHoverText: `Item.appendHoverText` comes
-        // before the components.
-        for (text, c) in horizon_client::item_tooltip::smithing_template_lines(stack, &translate) {
+        for (text, c) in horizon_client::item_tooltip::smithing_template_lines(
+            stack,
+            &translate,
+        ) {
             push(&mut lines, text, c);
         }
-        // HangingEntityItem.appendHoverText: a painting's variant, its title,
-        // author and size, or in a creative tab "Random variant".
-        if &*stack.item == "minecraft:painting" && display.shows("minecraft:painting/variant") {
+        if &*stack.item == "minecraft:painting"
+            && display.shows("minecraft:painting/variant")
+        {
             use horizon_client::text::Text;
             if let Some(v) = self.painting_variants.of_stack(stack) {
                 for part in [&v.title, &v.author].into_iter().flatten() {
-                    let text = horizon_client::component::to_text(part, &mut |_| Text::empty());
+                    let text = horizon_client::component::to_text(
+                        part,
+                        &mut |_| Text::empty(),
+                    );
                     lines.push((text, u32::MAX));
                 }
                 let size = [v.width, v.height].map(|n| Text::literal(n.to_string()));
@@ -2166,86 +2197,92 @@ impl Game<'_> {
                 lines.push((random.with_color(horizon_client::text::GRAY), u32::MAX));
             }
         }
-        // TropicalFish.Pattern.addToTooltip.
         for text in horizon_client::item_tooltip::tropical_fish_lines(stack, &display) {
             lines.push((text, gray));
         }
-        // InstrumentComponent.addToTooltip.
-        if let Some(text) =
-            horizon_client::item_tooltip::instrument_line(stack, &display, &translate)
-        {
+        if let Some(text) = horizon_client::item_tooltip::instrument_line(
+            stack,
+            &display,
+            &translate,
+        ) {
             push(&mut lines, text, gray);
         }
-        // MapId.addToTooltip: the saved data's lock and scale, when it is known.
         let map = stack
             .data()
             .and_then(|d| d.map_id)
             .and_then(|id| self.maps.data.get(&id))
             .map(|m| (m.locked, m.scale));
-        for text in
-            horizon_client::item_tooltip::map_id_lines(stack, &display, advanced, map, &translate)
-        {
+        for text in horizon_client::item_tooltip::map_id_lines(
+            stack,
+            &display,
+            advanced,
+            map,
+            &translate,
+        ) {
             push(&mut lines, text, gray);
         }
-        // Bees.addToTooltip.
-        if let Some(text) = horizon_client::item_tooltip::bees_line(stack, &display, &translate) {
+        if let Some(text) = horizon_client::item_tooltip::bees_line(
+            stack,
+            &display,
+            &translate,
+        ) {
             push(&mut lines, text, gray);
         }
-        // ItemContainerContents.addToTooltip.
         let hover_name = |s: &ItemStack| {
             s.custom_name()
                 .or_else(|| s.item_name())
                 .unwrap_or_else(|| self.pack.names.display_item(&s.item))
         };
         if display.shows("minecraft:container") {
-            for text in
-                horizon_client::item_tooltip::container_lines(stack, &hover_name, &translate)
-            {
+            for text in horizon_client::item_tooltip::container_lines(
+                stack,
+                &hover_name,
+                &translate,
+            ) {
                 push(&mut lines, text, u32::MAX);
             }
         }
-        // BannerPatternLayers.addToTooltip: up to six layer names.
         if display.shows("minecraft:banner_patterns") {
             for layer in horizon_client::banner::tooltip_layers(stack).iter().take(6) {
                 let key = self.stations().banners.layer_key(layer);
-                push(
-                    &mut lines,
-                    self.translate(&key, &key),
-                    rgba(170, 170, 170, 255),
-                );
+                push(&mut lines, self.translate(&key, &key), rgba(170, 170, 170, 255));
             }
         }
-        // WrittenBookContent.addToTooltip.
-        for text in horizon_client::item_tooltip::written_book_lines(stack, &display, &translate) {
+        for text in horizon_client::item_tooltip::written_book_lines(
+            stack,
+            &display,
+            &translate,
+        ) {
             push(&mut lines, text, gray);
         }
-        // ChargedProjectiles.addToTooltip: each run of equal projectiles, then
-        // the projectile's own details indented under it.
         if display.shows("minecraft:charged_projectiles") {
             let charged = stack.data().map_or(&[][..], |d| &d.charged[..]);
             for run in charged.chunk_by(|a, b| a.same_item_same_components(b)) {
                 let projectile = &run[0];
                 let name = self.stack_hover_name(projectile);
                 let line = if run.len() == 1 {
-                    // `getDisplayName`: `[name]` in the rarity colour.
-                    let mut shown = horizon_client::text::Text::literal(format!("[{name}]"))
+                    let mut shown = horizon_client::text::Text::literal(
+                            format!("[{name}]"),
+                        )
                         .with_color(rgb_of(self.rarity_color(projectile)));
                     if projectile.custom_name().is_some() {
                         shown = shown.italic();
                     }
                     horizon_client::text::format_translation(
-                        &self.translate(
-                            "item.minecraft.crossbow.projectile.single",
-                            "Projectile: %s",
-                        ),
+                        &self
+                            .translate(
+                                "item.minecraft.crossbow.projectile.single",
+                                "Projectile: %s",
+                            ),
                         &[shown],
                     )
                 } else {
                     horizon_client::text::format_translation(
-                        &self.translate(
-                            "item.minecraft.crossbow.projectile.multiple",
-                            "Projectile: %s x %s",
-                        ),
+                        &self
+                            .translate(
+                                "item.minecraft.crossbow.projectile.multiple",
+                                "Projectile: %s x %s",
+                            ),
                         &[
                             horizon_client::text::Text::literal(run.len().to_string()),
                             horizon_client::text::Text::literal(name),
@@ -2254,8 +2291,6 @@ impl Game<'_> {
                 };
                 lines.push((line, u32::MAX));
                 for (text, c) in self.stack_tooltip_lines(projectile, true, false) {
-                    // `literal("  ").append(line).withStyle(GRAY)`: the line's
-                    // own colours win over the gray.
                     let rgb = if c == u32::MAX {
                         horizon_client::text::GRAY
                     } else {
@@ -2268,20 +2303,18 @@ impl Game<'_> {
                 }
             }
         }
-        // Fireworks / FireworkExplosion.addToTooltip.
         for text in horizon_client::item_tooltip::firework_lines(stack, &translate) {
             push(&mut lines, text, rgba(170, 170, 170, 255));
         }
         if display.shows("minecraft:potion_contents")
-            && (stack.item.ends_with("potion") || &*stack.item == "minecraft:tipped_arrow")
+            && (stack.item.ends_with("potion")
+                || &*stack.item == "minecraft:tipped_arrow")
         {
             let scale = match &*stack.item {
                 "minecraft:lingering_potion" => 0.25,
                 "minecraft:tipped_arrow" => 0.125,
                 _ => 1.0,
             };
-            // PotionContents.getPotionDescription: the effect names are
-            // translatable, read in the selected language like every other line.
             for (text, cat) in brewing::tooltip(stack.potion(), scale, &translate) {
                 let c = match cat {
                     brewing::Category::Beneficial => rgba(85, 85, 255, 255),
@@ -2290,16 +2323,19 @@ impl Game<'_> {
                 };
                 push(&mut lines, text, c);
             }
-            // The attribute modifiers of the effects (`When Applied:`).
-            for (text, c) in horizon_client::item_tooltip::potion_modifier_lines(stack, &translate)
-            {
+            for (text, c) in horizon_client::item_tooltip::potion_modifier_lines(
+                stack,
+                &translate,
+            ) {
                 push(&mut lines, text, c);
             }
         }
-        // JukeboxPlayable.addToTooltip.
-        if let Some(text) =
-            horizon_client::item_tooltip::jukebox_line(stack, item_info, &display, &translate)
-        {
+        if let Some(text) = horizon_client::item_tooltip::jukebox_line(
+            stack,
+            item_info,
+            &display,
+            &translate,
+        ) {
             push(&mut lines, text, gray);
         }
         if display.shows("minecraft:trim")
@@ -2312,9 +2348,9 @@ impl Game<'_> {
                 rgba(170, 170, 170, 255),
             );
             let short = |s: &str| s.trim_start_matches("minecraft:").to_owned();
-            let p = translate(&format!("trim_pattern.minecraft.{}", short(&pattern)))
+            let p = translate(&format!("trim_pattern.minecraft.{}", short(& pattern)))
                 .unwrap_or_else(|| short(&pattern));
-            let m = translate(&format!("trim_material.minecraft.{}", short(&material)))
+            let m = translate(&format!("trim_material.minecraft.{}", short(& material)))
                 .unwrap_or_else(|| short(&material));
             push(&mut lines, format!(" {p}"), rgba(170, 170, 170, 255));
             push(&mut lines, format!(" {m}"), rgba(170, 170, 170, 255));
@@ -2324,11 +2360,7 @@ impl Game<'_> {
                 push(
                     &mut lines,
                     text,
-                    if curse {
-                        rgba(255, 85, 85, 255)
-                    } else {
-                        rgba(170, 170, 170, 255)
-                    },
+                    if curse { rgba(255, 85, 85, 255) } else { rgba(170, 170, 170, 255) },
                 );
             }
         }
@@ -2337,32 +2369,28 @@ impl Game<'_> {
                 push(
                     &mut lines,
                     text,
-                    if curse {
-                        rgba(255, 85, 85, 255)
-                    } else {
-                        rgba(170, 170, 170, 255)
-                    },
+                    if curse { rgba(255, 85, 85, 255) } else { rgba(170, 170, 170, 255) },
                 );
             }
         }
-        // DyedItemColor.addToTooltip.
-        if let Some((text, italic)) =
-            horizon_client::item_tooltip::dyed_line(stack, &display, advanced, &translate)
-        {
+        if let Some((text, italic)) = horizon_client::item_tooltip::dyed_line(
+            stack,
+            &display,
+            advanced,
+            &translate,
+        ) {
             let text = horizon_client::text::Text::legacy(&text);
             lines.push((if italic { text.italic() } else { text }, gray));
         }
-        // ItemLore.addToTooltip: after the enchantments, before the attributes
-        // (ItemStack.addDetailsToTooltip).
         if display.shows("minecraft:lore") {
             for text in horizon_client::item_tooltip::lore_texts(stack) {
                 lines.push((text, u32::MAX));
             }
         }
         if display.shows("minecraft:attribute_modifiers") {
-            // The item's own modifiers, then its enchantments' for each slot
-            // group (`ItemStack.forEachModifier`).
-            let mut modifiers = item_info.map(|i| i.modifiers.clone()).unwrap_or_default();
+            let mut modifiers = item_info
+                .map(|i| i.modifiers.clone())
+                .unwrap_or_default();
             modifiers.extend(e.modifier_rows(stack));
             let base = |name: &str, default| {
                 self.player
@@ -2378,35 +2406,38 @@ impl Game<'_> {
                     })
                     .unwrap_or(default)
             };
-            let player_base = (!nested).then(|| {
-                [
-                    base("minecraft:attack_damage", 1.0),
-                    base(
-                        "minecraft:attack_speed",
-                        horizon_client::attack_strength::BASE_ATTACK_SPEED,
-                    ),
-                ]
-            });
-            for (text, c) in
-                horizon_client::item_tooltip::attribute_lines(&modifiers, player_base, &translate)
-            {
+            let player_base = (!nested)
+                .then(|| {
+                    [
+                        base("minecraft:attack_damage", 1.0),
+                        base(
+                            "minecraft:attack_speed",
+                            horizon_client::attack_strength::BASE_ATTACK_SPEED,
+                        ),
+                    ]
+                });
+            for (text, c) in horizon_client::item_tooltip::attribute_lines(
+                &modifiers,
+                player_base,
+                &translate,
+            ) {
                 push(&mut lines, text, c);
             }
         }
-        // ItemStack.UNBREAKABLE_TOOLTIP.
-        if let Some(text) =
-            horizon_client::item_tooltip::unbreakable_line(stack, &display, &translate)
-        {
+        if let Some(text) = horizon_client::item_tooltip::unbreakable_line(
+            stack,
+            &display,
+            &translate,
+        ) {
             push(&mut lines, text, rgba(85, 85, 255, 255));
         }
-        // OminousBottleAmplifier.addToTooltip.
-        if let Some((text, c)) =
-            horizon_client::item_tooltip::ominous_bottle_line(stack, &display, &translate)
-        {
+        if let Some((text, c)) = horizon_client::item_tooltip::ominous_bottle_line(
+            stack,
+            &display,
+            &translate,
+        ) {
             push(&mut lines, text, c);
         }
-        // SuspiciousStewEffects.addToTooltip: the creative flag, which vanilla
-        // sets for the creative screen's own slots, as `name_visible` above.
         for (text, c) in horizon_client::item_tooltip::stew_lines(
             stack,
             !nested && self.screen == Screen::Creative,
@@ -2415,30 +2446,31 @@ impl Game<'_> {
         ) {
             push(&mut lines, text, c);
         }
-        // BlockItemStateProperties.addToTooltip.
-        if let Some(text) = horizon_client::item_tooltip::honey_line(stack, &display, &translate) {
+        if let Some(text) = horizon_client::item_tooltip::honey_line(
+            stack,
+            &display,
+            &translate,
+        ) {
             push(&mut lines, text, gray);
         }
-        // TypedEntityData.addToTooltip: a spawn egg of a monster in Peaceful.
         if let Some(text) = horizon_client::item_tooltip::spawn_egg_peaceful_line(
             stack,
             self.ui.difficulty == 0,
             &display,
             &|id| {
-                self.res.mob_types().get(id).is_none_or(|t| {
-                    horizon_client::mobs::spawn_rules::allowed_in_peaceful(t.species)
-                })
+                self.res
+                    .mob_types()
+                    .get(id)
+                    .is_none_or(|t| {
+                        horizon_client::mobs::spawn_rules::allowed_in_peaceful(t.species)
+                    })
             },
             &translate,
         ) {
             push(&mut lines, text, rgba(255, 85, 85, 255));
         }
-        // Spawner.appendHoverText: what a spawner or trial spawner item spawns.
         if display.shows("minecraft:block_entity_data")
-            && matches!(
-                &*stack.item,
-                "minecraft:spawner" | "minecraft:trial_spawner"
-            )
+            && matches!(&* stack.item, "minecraft:spawner" | "minecraft:trial_spawner")
         {
             let gray = rgba(170, 170, 170, 255);
             match block_entity_item::spawner_entity(stack) {
@@ -2448,54 +2480,47 @@ impl Game<'_> {
                 }
                 None => {
                     push(&mut lines, String::new(), u32::MAX);
-                    let desc1 =
-                        self.translate("block.minecraft.spawner.desc1", "Interact with Spawn Egg:");
+                    let desc1 = self
+                        .translate(
+                            "block.minecraft.spawner.desc1",
+                            "Interact with Spawn Egg:",
+                        );
                     push(&mut lines, desc1, gray);
-                    let desc2 = self.translate("block.minecraft.spawner.desc2", "Sets Mob Type");
+                    let desc2 = self
+                        .translate("block.minecraft.spawner.desc2", "Sets Mob Type");
                     push(&mut lines, format!(" {desc2}"), rgba(85, 85, 255, 255));
                 }
             }
         }
-        if display.shows("minecraft:damage")
-            && let Some(info) = item_info
-            && info.max_damage > 0
-            && stack.damage > 0
-            && advanced
+        if display.shows("minecraft:damage") && let Some(info) = item_info
+            && info.max_damage > 0 && stack.damage > 0 && advanced
         {
-            // `item.durability`, in the selected language.
-            lines.push((
-                horizon_client::text::Text::translate(
-                    "item.durability",
-                    &[
-                        horizon_client::text::Text::literal(
-                            info.max_damage.saturating_sub(stack.damage).to_string(),
-                        ),
-                        horizon_client::text::Text::literal(info.max_damage.to_string()),
-                    ],
-                ),
-                u32::MAX,
-            ));
+            lines
+                .push((
+                    horizon_client::text::Text::translate(
+                        "item.durability",
+                        &[
+                            horizon_client::text::Text::literal(
+                                info.max_damage.saturating_sub(stack.damage).to_string(),
+                            ),
+                            horizon_client::text::Text::literal(
+                                info.max_damage.to_string(),
+                            ),
+                        ],
+                    ),
+                    u32::MAX,
+                ));
         }
-        // ItemStack.addDetailsToTooltipTail: with advanced tooltips the item id
-        // and how many components the stack has.
         if advanced {
             let dark_gray = rgba(85, 85, 85, 255);
             push(&mut lines, stack.item.to_string(), dark_gray);
             let count = horizon_client::item_tooltip::component_count(stack, item_info);
             if count > 0 {
                 let text = self.translate("item.components", "%s component(s)");
-                push(
-                    &mut lines,
-                    text.replacen("%s", &count.to_string(), 1),
-                    dark_gray,
-                );
+                push(&mut lines, text.replacen("%s", &count.to_string(), 1), dark_gray);
             }
         }
-        // ItemStack.OP_NBT_WARNING: `BlockItem` and `SpawnEggItem`
-        // `.shouldPrintOpWarning` for a player with game master permission;
-        // a nested projectile has no player. The first line is bold.
-        if !nested
-            && self.ui.registries.permission >= 2
+        if !nested && self.ui.registries.permission >= 2
             && (item_info.is_some_and(|i| i.block.is_some())
                 && block_entity_item::op_warning(stack)
                 || block_entity_item::spawn_egg_op_warning(stack))
@@ -2511,18 +2536,19 @@ impl Game<'_> {
                     "Do not use unless you know the exact contents!",
                 ),
             ]
-            .into_iter()
-            .enumerate()
+                .into_iter()
+                .enumerate()
             {
-                let text = horizon_client::text::Text::legacy(&self.translate(key, fallback));
-                lines.push((
-                    if i == 0 { text.bold() } else { text },
-                    rgba(255, 85, 85, 255),
-                ));
+                let text = horizon_client::text::Text::legacy(
+                    &self.translate(key, fallback),
+                );
+                lines
+                    .push((
+                        if i == 0 { text.bold() } else { text },
+                        rgba(255, 85, 85, 255),
+                    ));
             }
         }
-        // Native mods last, once getTooltipLines has built every line; a
-        // tooltip the stack hides stays hidden.
         if !nested && !lines.is_empty() {
             self.native_tooltip(stack, &mut lines);
         }
@@ -2533,21 +2559,20 @@ impl Game<'_> {
         let Some(s) = self.station.as_ref() else {
             return match self.container_kind() {
                 Some(BlockEntity::Brewing(b)) => {
-                    serde_json::json!({ "brew_time": b.brew_time, "fuel": b.fuel })
+                    serde_json::json!({ "brew_time" : b.brew_time, "fuel" : b.fuel })
                 }
                 _ => serde_json::Value::Null,
             };
         };
         let recipes = &self.stations().recipes.stonecutting;
-        serde_json::json!({
-            "costs": s.offers.costs,
-            "clues": s.offers.clues.iter().map(|c| c.as_ref().map(|(e, l)| format!("{e} {l}"))).collect::<Vec<_>>(),
-            "bookcases": s.bookcases,
-            "anvil_cost": s.anvil.cost,
-            "result": s.result.as_ref().map(|r| format!("{} x{}", r.item, r.count)),
-            "recipes": s.stone.recipes.iter().map(|&i| recipes[i].id.clone()).collect::<Vec<_>>(),
-            "selected": s.selected,
-        })
+        serde_json::json!(
+            { "costs" : s.offers.costs, "clues" : s.offers.clues.iter().map(| c | c
+            .as_ref().map(| (e, l) | format!("{e} {l}"))).collect::< Vec < _ >> (),
+            "bookcases" : s.bookcases, "anvil_cost" : s.anvil.cost, "result" : s.result
+            .as_ref().map(| r | format!("{} x{}", r.item, r.count)), "recipes" : s.stone
+            .recipes.iter().map(|& i | recipes[i].id.clone()).collect::< Vec < _ >> (),
+            "selected" : s.selected, }
+        )
     }
     /// Options.advancedItemTooltips (F3+H).
     fn options_advanced_tooltips(&self) -> bool {
@@ -2566,8 +2591,13 @@ impl Game<'_> {
         }
         let lines = Self::resolved(lines);
         let atlas = &self.gui.atlas;
-        let (x, y, w, h) =
-            Self::tooltip_geometry(atlas, &lines, (x, y), (batch.width, batch.height), [0.0; 2]);
+        let (x, y, w, h) = Self::tooltip_geometry(
+            atlas,
+            &lines,
+            (x, y),
+            (batch.width, batch.height),
+            [0.0; 2],
+        );
         Self::tooltip_box(batch, atlas, x, y, w, h);
         Self::tooltip_text(batch, atlas, &lines, x, y);
     }
@@ -2616,40 +2646,12 @@ impl Game<'_> {
         h: f32,
     ) {
         batch.fill(atlas, x - 3.0, y - 4.0, w + 6.0, 1.0, rgba(16, 0, 16, 240));
-        batch.fill(
-            atlas,
-            x - 3.0,
-            y + h + 3.0,
-            w + 6.0,
-            1.0,
-            rgba(16, 0, 16, 240),
-        );
-        batch.fill(
-            atlas,
-            x - 4.0,
-            y - 3.0,
-            w + 8.0,
-            h + 6.0,
-            rgba(16, 0, 16, 240),
-        );
+        batch.fill(atlas, x - 3.0, y + h + 3.0, w + 6.0, 1.0, rgba(16, 0, 16, 240));
+        batch.fill(atlas, x - 4.0, y - 3.0, w + 8.0, h + 6.0, rgba(16, 0, 16, 240));
         batch.fill(atlas, x - 3.0, y - 3.0, w + 6.0, 1.0, rgba(80, 0, 255, 80));
-        batch.fill(
-            atlas,
-            x - 3.0,
-            y + h + 2.0,
-            w + 6.0,
-            1.0,
-            rgba(40, 0, 127, 80),
-        );
+        batch.fill(atlas, x - 3.0, y + h + 2.0, w + 6.0, 1.0, rgba(40, 0, 127, 80));
         batch.fill(atlas, x - 3.0, y - 2.0, 1.0, h + 4.0, rgba(60, 0, 190, 80));
-        batch.fill(
-            atlas,
-            x + w + 2.0,
-            y - 2.0,
-            1.0,
-            h + 4.0,
-            rgba(60, 0, 190, 80),
-        );
+        batch.fill(atlas, x + w + 2.0, y - 2.0, 1.0, h + 4.0, rgba(60, 0, 190, 80));
     }
     pub(super) fn tooltip_text(
         batch: &mut HudBatch,
@@ -2674,6 +2676,101 @@ impl Game<'_> {
         x: f32,
         y: f32,
     ) {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn shulker_peek_tooltip(
+                game: &mut crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                stack: &horizon_client::items::ItemStack,
+                x: f32,
+                y: f32,
+            ) -> core::ops::ControlFlow<()> {
+                if !::horizon_client_render::mod_list::native_gate("shulker_peek") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                use crate::game::shulker_peek as m;
+                use core::ops::ControlFlow::{Break, Continue};
+                use winit::keyboard::KeyCode;
+                if !m::is_shulker_box(&stack.item) {
+                    return Continue(());
+                }
+                let on = game.native_on(m::ID);
+                horizon_client::lan::hub::shulker_peek_sync::ENABLED
+                    .store(on, std::sync::atomic::Ordering::Relaxed);
+                if !on {
+                    return Continue(());
+                }
+                let data = stack.data();
+                if data.is_some_and(|d| !d.bundle_contents.is_empty())
+                    || !horizon_client::item_tooltip::TooltipDisplay::for_stack(stack)
+                        .shows("minecraft:container")
+                {
+                    return Continue(());
+                }
+                let settings = m::settings();
+                let held = |k| game.keys.contains(&k);
+                if settings.shift && !held(KeyCode::ShiftLeft)
+                    && !held(KeyCode::ShiftRight)
+                {
+                    return Continue(());
+                }
+                let contents = data.map_or(&[][..], |d| &d.container[..]);
+                let grid = m::Grid::new(
+                    contents
+                        .iter()
+                        .map(|(slot, s)| (
+                            *slot,
+                            s.count > 0 && &*s.item != "minecraft:air",
+                        )),
+                );
+                if grid.is_empty() && !settings.empty {
+                    return Continue(());
+                }
+                let game = &*game;
+                let lines = game.stack_tooltip(stack);
+                if lines.is_empty() {
+                    return Continue(());
+                }
+                let lines = crate::game::Game::resolved(&lines);
+                let atlas = &game.gui.atlas;
+                let text_w = lines
+                    .iter()
+                    .map(|(t, _)| atlas.font.width_text(t))
+                    .fold(0.0, f32::max);
+                let at = m::layout(
+                    text_w,
+                    lines.len(),
+                    (x, y),
+                    (batch.width, batch.height),
+                );
+                crate::game::Game::tooltip_box(batch, atlas, at.x, at.y, at.w, at.h);
+                crate::game::Game::tooltip_text(batch, atlas, &lines, at.x, at.y);
+                let [gx, gy] = at.grid;
+                let tint = m::tint(&stack.item).filter(|_| settings.dyed);
+                let color = tint
+                    .map_or(
+                        u32::MAX,
+                        |[r, g, b]| { horizon_client::hud::rgba(r, g, b, 255) },
+                    );
+                if let Some(mut r) = atlas.sprites.get(m::TEXTURE).copied() {
+                    [r.u0, r.v0, r.u1, r.v1] = m::region_uv([r.u0, r.v0, r.u1, r.v1]);
+                    batch.rect_uv(gx, gy, m::GRID_W, m::GRID_H, r, color);
+                } else {
+                    let slot = horizon_client::hud::rgba(139, 139, 139, 255);
+                    for i in 0..m::SLOTS {
+                        let [ox, oy] = m::item_offset(i);
+                        batch.fill(atlas, gx + ox, gy + oy, 16.0, 16.0, slot);
+                    }
+                }
+                for (i, entry) in grid.occupied() {
+                    let [ox, oy] = m::item_offset(i);
+                    game.draw_item(batch, &contents[entry].1, gx + ox, gy + oy);
+                }
+                Break(())
+            }
+            shulker_peek_tooltip(&mut *self, &mut *batch, stack, x, y)
+        } {
+            return __horizon_mixins_return;
+        }
         self.draw_stack_tooltip_with(batch, stack, false, x, y, Vec::new());
     }
     /// [`Self::draw_stack_tooltip`] with `TooltipFlag.isCreative` set when
@@ -2694,9 +2791,13 @@ impl Game<'_> {
         }
         lines.splice(1..1, after_name);
         let lines = Self::resolved(&lines);
-        // The component's height does not depend on where it is drawn, so a
-        // probe at the origin gives the box its extra height.
-        let probe = horizon_client::bundle::tooltip_layout(self.items(), stack, 0.0, 0.0, 96.0);
+        let probe = horizon_client::bundle::tooltip_layout(
+            self.items(),
+            stack,
+            0.0,
+            0.0,
+            96.0,
+        );
         let bundle_extra = probe.as_ref().map_or(0.0, |l| l.height + 2.0);
         let mut component = None;
         self.native_tooltip_component(stack, &mut component);
@@ -2715,9 +2816,13 @@ impl Game<'_> {
         Self::tooltip_box(batch, atlas, x, y, w, h);
         let text_h = h - extra;
         Self::tooltip_text(batch, atlas, &lines, x, y);
-        if let Some(layout) =
-            horizon_client::bundle::tooltip_layout(self.items(), stack, x, y + text_h + 2.0, w)
-        {
+        if let Some(layout) = horizon_client::bundle::tooltip_layout(
+            self.items(),
+            stack,
+            x,
+            y + text_h + 2.0,
+            w,
+        ) {
             self.draw_bundle_tooltip(batch, &layout);
             self.draw_bundle_selected_name(batch, &layout, x, y + text_h + 2.0, w);
         }
@@ -2745,8 +2850,10 @@ impl Game<'_> {
         let Some((_, stack)) = layout.selected.and_then(|i| layout.slots.get(i)) else {
             return;
         };
-        let name =
-            horizon_client::item_tooltip::styled_name(stack, || self.stack_hover_name(stack));
+        let name = horizon_client::item_tooltip::styled_name(
+            stack,
+            || self.stack_hover_name(stack),
+        );
         let lines = Self::resolved(&[(name, self.rarity_color(stack))]);
         let atlas = &self.gui.atlas;
         let tw = atlas.font.width_text(&lines[0].0);
@@ -2772,15 +2879,12 @@ impl Game<'_> {
         for (i, (at, stack)) in layout.slots.iter().enumerate() {
             let selected = layout.selected == Some(i);
             let sprite = |name: &str| format!("gui/sprites/container/bundle/{name}");
-            // Each draw takes the atlas on its own: the item's needs `&mut self`.
             horizon_client::ui::nine_slice(
                 batch,
                 &self.gui.atlas,
-                &sprite(if selected {
-                    "slot_highlight_back"
-                } else {
-                    "slot_background"
-                }),
+                &sprite(
+                    if selected { "slot_highlight_back" } else { "slot_background" },
+                ),
                 at[0],
                 at[1],
                 24.0,
@@ -2807,14 +2911,15 @@ impl Game<'_> {
         if let Some((at, hidden)) = layout.overflow {
             let label = horizon_client::text::Text::literal(format!("+{hidden}"));
             let w = atlas.font.width_text(&label);
-            batch.text_styled(
-                atlas,
-                &label,
-                at[0] + 12.0 - (w / 2.0).floor(),
-                at[1] + 10.0,
-                u32::MAX,
-                true,
-            );
+            batch
+                .text_styled(
+                    atlas,
+                    &label,
+                    at[0] + 12.0 - (w / 2.0).floor(),
+                    at[1] + 10.0,
+                    u32::MAX,
+                    true,
+                );
         }
         if let Some((at, description)) = layout
             .empty_description
@@ -2856,14 +2961,15 @@ impl Game<'_> {
         if let Some(key) = layout.label {
             let label = horizon_client::text::Text::translate(key, &[]);
             let w = atlas.font.width_text(&label);
-            batch.text_styled(
-                atlas,
-                &label,
-                bx + 48.0 - (w / 2.0).floor(),
-                by + 3.0,
-                u32::MAX,
-                true,
-            );
+            batch
+                .text_styled(
+                    atlas,
+                    &label,
+                    bx + 48.0 - (w / 2.0).floor(),
+                    by + 3.0,
+                    u32::MAX,
+                    true,
+                );
         }
     }
     /// `AbstractContainerScreen.showTooltipWithItemInHand`: a hovered stack's
@@ -2878,13 +2984,14 @@ impl Game<'_> {
         let Some(slot) = self.slot_at(batch, self.cursor.0, self.cursor.1) else {
             return;
         };
-        // The recipe book's tooltip is drawn after the slot's own, so a ghost wins.
         if let Some(ghost) = self.ghost_stack(slot) {
             self.draw_stack_tooltip(batch, &ghost, self.cursor.0, self.cursor.1);
             return;
         }
         let stack = self.slot_view(slot);
-        if self.carried.is_some() && !stack.as_ref().is_some_and(|s| self.tooltip_with_carried(s)) {
+        if self.carried.is_some()
+            && !stack.as_ref().is_some_and(|s| self.tooltip_with_carried(s))
+        {
             return;
         }
         if let Some(stack) = stack {
@@ -2898,9 +3005,6 @@ impl Game<'_> {
             );
         }
     }
-
-    // ---------------------------------------------------------------- brewing stand
-
     /// `BrewingStandBlockEntity.serverTick` of the brewing stand at `pos`, in
     /// its place among the level's block entity tickers.
     pub(super) fn tick_brewing_stand(
@@ -2910,11 +3014,12 @@ impl Game<'_> {
         let Some(BlockEntity::Brewing(b)) = self.world.block_entities.get_mut(&pos) else {
             return Ok(());
         };
-        let out = b.tick(
-            &world_stations!(self).brewing,
-            world_items!(self),
-            self.res.providers(),
-        );
+        let out = b
+            .tick(
+                &world_stations!(self).brewing,
+                world_items!(self),
+                self.res.providers(),
+            );
         if out != brewing::BrewTick::default() {
             let (x, y, z) = pos;
             self.world.modified.insert((x >> 4, z >> 4));
@@ -2930,8 +3035,7 @@ impl Game<'_> {
                     && AsRef::<str>::as_ref(&s.name) == "minecraft:brewing_stand"
                 {
                     for (i, has) in bottles.iter().enumerate() {
-                        s.properties
-                            .insert(format!("has_bottle_{i}"), has.to_string());
+                        s.properties.insert(format!("has_bottle_{i}"), has.to_string());
                     }
                     if let Ok(id) = self.pack.assets.registry.resolve(&s) {
                         self.level_set_with_flags(
@@ -2946,10 +3050,8 @@ impl Game<'_> {
         Ok(())
     }
 }
-
 /// The anvil's rename box (`AnvilScreen`: `setMaxLength(50)`).
 const ANVIL_NAME_CHARS: usize = 50;
-
 fn anvil_box() -> horizon_client::ui::EditBox {
     let mut edit = horizon_client::ui::EditBox::new(0.0, 0.0, 103.0, 12.0);
     edit.message = super::screen_info::tr("container.repair", &[]);
@@ -2959,35 +3061,26 @@ fn anvil_box() -> horizon_client::ui::EditBox {
     edit.focused = true;
     edit
 }
-
 #[cfg(test)]
 mod tests {
     #[test]
     fn measured_image_tooltips_position_the_whole_box() {
         use super::tooltip_position;
         assert_eq!(
-            tooltip_position((50.0, 90.0), (200.0, 160.0), (40.0, 8.0)),
-            (62.0, 78.0)
+            tooltip_position((50.0, 90.0), (200.0, 160.0), (40.0, 8.0)), (62.0, 78.0)
         );
-        // A wide image makes the whole tooltip move to the other side.
         assert_eq!(
-            tooltip_position((90.0, 90.0), (200.0, 160.0), (128.0, 42.0)),
-            (4.0, 78.0)
+            tooltip_position((90.0, 90.0), (200.0, 160.0), (128.0, 42.0)), (4.0, 78.0)
         );
-        // Its height participates in the existing bottom-edge adjustment too.
         assert_eq!(
-            tooltip_position((90.0, 90.0), (200.0, 80.0), (128.0, 42.0)),
-            (4.0, 35.0)
+            tooltip_position((90.0, 90.0), (200.0, 80.0), (128.0, 42.0)), (4.0, 35.0)
         );
     }
     #[test]
     fn image_tooltip_measurements_are_finite_and_nonempty() {
         use super::tooltip_component_size;
         assert_eq!(tooltip_component_size(None), None);
-        assert_eq!(
-            tooltip_component_size(Some([128.0, 32.0])),
-            Some([128.0, 32.0])
-        );
+        assert_eq!(tooltip_component_size(Some([128.0, 32.0])), Some([128.0, 32.0]));
         for size in [
             [0.0, 32.0],
             [32.0, -1.0],
@@ -2998,15 +3091,11 @@ mod tests {
         }
     }
     use super::*;
-
     #[test]
     fn enchanting_book_opens_with_offers_and_turns_for_a_new_item() {
         let mut book = EnchantBook::new(LegacyRandom::new(0));
-        // No offers: the book stays shut and on its page.
         book.tick(None, [0; 3]);
         assert_eq!(book.at(1.0), (0.0, 0.0));
-        // An item with offers: it opens 0.2 a tick and picks a page
-        // more than one away to turn to.
         let sword = ItemStack::new("minecraft:diamond_sword", 1);
         book.tick(Some(&sword), [3, 10, 30]);
         assert!((book.open - 0.2).abs() < 1e-6);
@@ -3016,13 +3105,7 @@ mod tests {
             book.tick(Some(&sword), [3, 10, 30]);
         }
         assert_eq!(book.open, 1.0);
-        assert!(
-            (book.flip - target).abs() < 0.05,
-            "{} {}",
-            book.flip,
-            target
-        );
-        // The same item keeps the page; taking it out closes the book.
+        assert!((book.flip - target).abs() < 0.05, "{} {}", book.flip, target);
         assert_eq!(book.flip_t, target);
         for _ in 0..6 {
             book.tick(None, [0; 3]);
@@ -3032,10 +3115,8 @@ mod tests {
         let (open, _) = book.at(0.5);
         assert!(open < 1e-6);
     }
-
     #[test]
     fn stonecutter_scroller_rows() {
-        // 26 recipes = 7 rows, 4 below the grid.
         assert_eq!(stonecutter_offscreen_rows(26), 4);
         assert_eq!(stonecutter_start(26, 0.0), 0);
         assert_eq!(stonecutter_start(26, 0.5), 8);
@@ -3045,7 +3126,6 @@ mod tests {
     }
     #[test]
     fn stonecutter_drag_follows_the_cursor() {
-        // The scroller's middle sits under the cursor, within its track.
         assert_eq!(stonecutter_drag_offs(0.0), 0.0);
         assert_eq!(stonecutter_drag_offs(21.5), 0.0);
         assert_eq!(stonecutter_drag_offs(21.5 + 39.0 / 2.0), 0.5);
@@ -3063,45 +3143,39 @@ mod tests {
         s.stonecutter_scroll_to(s.scroll + 5.0);
         assert_eq!((s.scroll, s.start), (1.0, 16));
         s.stone.recipes.truncate(12);
-        assert!(!s.stonecutter_scrolls());
+        assert!(! s.stonecutter_scrolls());
     }
 }
-
 #[cfg(test)]
 mod cycling_tests {
     use super::*;
-
     #[test]
     fn an_empty_slot_cycles_its_icons_every_30_ticks_and_fades_the_next_in_over_4() {
         let icons = ["helmet", "sword", "chestplate"];
         let mut slot = CyclingSlot::default();
         slot.advance(100, &icons);
-        // The first icon, fully shown, until the 30th tick.
         assert_eq!(slot.shown(0.5), vec![("helmet", 1.0)]);
         slot.advance(129, &icons);
         assert_eq!(slot.shown(0.5), vec![("helmet", 1.0)]);
-        // The 30th tick moves to the next icon, which fades in over 4 ticks while the
-        // one before fades out.
         slot.advance(130, &icons);
         assert_eq!(slot.shown(0.0), vec![("helmet", 1.0), ("sword", 0.0)]);
         assert_eq!(slot.shown(2.0), vec![("helmet", 0.5), ("sword", 0.5)]);
         assert_eq!(slot.shown(4.0), vec![("sword", 1.0)]);
-        // A new list starts again from its first icon, keeping the tick count.
         slot.advance(131, &["ingot"]);
         assert_eq!(slot.shown(0.0), vec![("ingot", 1.0)]);
-        // No icons, nothing shown.
         slot.advance(132, &[]);
         assert!(slot.shown(0.0).is_empty());
     }
-
     #[test]
     fn the_icons_of_a_smithing_slot_follow_the_template() {
-        let (base, n, additions, m) =
-            smithing_slot_icons(Some("minecraft:netherite_upgrade_smithing_template"));
+        let (base, n, additions, m) = smithing_slot_icons(
+            Some("minecraft:netherite_upgrade_smithing_template"),
+        );
         assert_eq!(base[..n].len(), 11);
         assert_eq!(additions[..m], ["ingot"]);
-        let (base, n, additions, m) =
-            smithing_slot_icons(Some("minecraft:coast_armor_trim_smithing_template"));
+        let (base, n, additions, m) = smithing_slot_icons(
+            Some("minecraft:coast_armor_trim_smithing_template"),
+        );
         assert_eq!(base[..n], ["helmet", "chestplate", "leggings", "boots"]);
         assert_eq!(additions[..m].len(), 7);
         assert_eq!(smithing_slot_icons(Some("minecraft:stick")).1, 0);

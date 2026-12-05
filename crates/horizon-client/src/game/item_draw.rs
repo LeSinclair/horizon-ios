@@ -11,12 +11,10 @@ use horizon_client::{
     block_entity_render::{diffuse_lights, vertex_light},
     hud::{HudBatch, Rect},
     item_render::{self, ItemRenderState, SpecialHost, WorldSink},
-    items::ItemStack,
-    mesher::Vertex,
+    items::ItemStack, mesher::Vertex,
 };
 use serde_json::Value;
 use std::{cell::RefCell, collections::HashMap};
-
 /// The game's answers to what the resolver cannot read from the stack.
 pub(super) struct Env<'a, 'g> {
     game: &'a Game<'g>,
@@ -26,7 +24,6 @@ impl ItemEnv for Env<'_, '_> {
         self.game.stations().enchantments.in_tag(tag, enchantment)
     }
     fn potion_effect_color(&self, contents: &Value) -> Option<i32> {
-        // `PotionContents.getColorOr`: the effect mix when any effect is visible.
         let id = contents["potion"].as_str();
         let effects = id
             .and_then(horizon_client::brewing::potion)
@@ -34,17 +31,12 @@ impl ItemEnv for Env<'_, '_> {
         effects.then(|| (0xFF00_0000 | horizon_client::brewing::potion_color(id)) as i32)
     }
     fn grass_color(&self, temperature: f64, downfall: f64) -> i32 {
-        self.game
-            .pack
-            .item_renderer
-            .grass_color(temperature, downfall)
+        self.game.pack.item_renderer.grass_color(temperature, downfall)
     }
     fn bundle_fullness(&self, _stack: &StackView, components: &Components) -> f32 {
-        // `BundleContents.weight`: count / max stack size, summed.
         let Some(items) = components
             .get("minecraft:bundle_contents")
-            .and_then(Value::as_array)
-        else {
+            .and_then(Value::as_array) else {
             return 0.0;
         };
         let prototypes = &self.game.pack.item_renderer.models.prototypes;
@@ -64,7 +56,12 @@ impl ItemEnv for Env<'_, '_> {
     fn has_shift_down(&self) -> bool {
         self.game.has_shift_down()
     }
-    fn local_time(&self, pattern: &str, _locale: &str, _time_zone: Option<&str>) -> String {
+    fn local_time(
+        &self,
+        pattern: &str,
+        _locale: &str,
+        _time_zone: Option<&str>,
+    ) -> String {
         local_time(pattern)
     }
     fn random_float(&self) -> f32 {
@@ -111,7 +108,6 @@ pub(super) fn local_time(pattern: &str) -> String {
             'm' => out += &num(mi),
             's' => out += &num(se),
             '\'' => {
-                // Quoted literal text.
                 let end = chars[i + 1..].iter().position(|&x| x == '\'');
                 if let Some(e) = end {
                     out.extend(&chars[i + 1..i + 1 + e]);
@@ -126,7 +122,6 @@ pub(super) fn local_time(pattern: &str) -> String {
     }
     out
 }
-
 /// Banner and shield pattern textures from the banner pattern registry.
 pub(super) struct Host<'a> {
     banners: &'a horizon_client::banner::Banners,
@@ -136,29 +131,22 @@ pub(super) struct Host<'a> {
 }
 impl SpecialHost for Host<'_> {
     fn banner_texture(&self, pattern: &str) -> Option<String> {
-        self.banners
-            .pattern(pattern)
-            .map(|_| self.banners.banner_texture(pattern))
+        self.banners.pattern(pattern).map(|_| self.banners.banner_texture(pattern))
     }
     fn shield_texture(&self, pattern: &str) -> Option<String> {
-        self.banners
-            .pattern(pattern)
-            .map(|_| self.banners.shield_texture(pattern))
+        self.banners.pattern(pattern).map(|_| self.banners.shield_texture(pattern))
     }
     fn player_skin(&self, profile: &Value) -> Option<String> {
-        // SkullBlockRenderer.getPlayerSkin: SkinManager.getInsecureSkinInformation
-        // accepts a texture property without a signature, unlike the tab list.
-        // A `Dynamic` profile (a name or id only) resolves through the
-        // services (`PlayerSkinRenderCache.getOrDefault`).
-        Some(horizon_client::skins::head_skin(
-            profile,
-            &mut self.profiles.borrow_mut(),
-            &mut self.skins.borrow_mut(),
-            |location| self.sprites.contains_key(location),
-        ))
+        Some(
+            horizon_client::skins::head_skin(
+                profile,
+                &mut self.profiles.borrow_mut(),
+                &mut self.skins.borrow_mut(),
+                |location| self.sprites.contains_key(location),
+            ),
+        )
     }
 }
-
 /// `ItemOwner` of an entity holding or showing an item.
 pub(super) fn owner_at(position: [f64; 3], yaw: f32, entity_type: &str) -> OwnerState {
     OwnerState {
@@ -185,17 +173,12 @@ fn use_duration(components: &Components) -> i32 {
         .and_then(Value::as_str)
         .unwrap_or("");
     match item_model {
-        "minecraft:bow"
-        | "minecraft:crossbow"
-        | "minecraft:trident"
-        | "minecraft:spyglass"
-        | "minecraft:goat_horn" => 72_000,
-        // BrushItem.USE_DURATION.
+        "minecraft:bow" | "minecraft:crossbow" | "minecraft:trident"
+        | "minecraft:spyglass" | "minecraft:goat_horn" => 72_000,
         "minecraft:brush" => 200,
         _ => 0,
     }
 }
-
 impl Game<'_> {
     pub(super) fn item_env(&self) -> Env<'_, '_> {
         Env { game: self }
@@ -216,16 +199,9 @@ impl Game<'_> {
             Dim::Nether => "minecraft:the_nether",
             Dim::End => "minecraft:the_end",
         };
-        let key = (
-            self.frames,
-            self.world.game_time,
-            self.world.day_time,
-            dimension,
-        );
+        let key = (self.frames, self.world.game_time, self.world.day_time, dimension);
         let mut cached = self.item_level_cache.borrow_mut();
-        if let Some((at, level)) = cached.as_ref()
-            && *at == key
-        {
+        if let Some((at, level)) = cached.as_ref() && *at == key {
             return level.clone();
         }
         let level = self.level_state_now(dimension);
@@ -233,18 +209,18 @@ impl Game<'_> {
         level
     }
     fn level_state_now(&self, dimension: &'static str) -> LevelState {
-        let sky = self
-            .dim_environment()
-            .sample(self.world.day_time, None, None);
+        let sky = self.dim_environment().sample(self.world.day_time, None, None);
         LevelState {
             dimension: dimension.to_owned(),
             game_time: self.world.game_time,
             sun_angle: sky.sun_angle,
             moon_phase: (self.world.day_time.div_euclid(24_000)).rem_euclid(8) as i32,
-            respawn: self.spawn.map(|s| GlobalPos {
-                dimension: "minecraft:overworld".to_owned(),
-                pos: [s.x.floor() as i32, s.y.floor() as i32, s.z.floor() as i32],
-            }),
+            respawn: self
+                .spawn
+                .map(|s| GlobalPos {
+                    dimension: "minecraft:overworld".to_owned(),
+                    pos: [s.x.floor() as i32, s.y.floor() as i32, s.z.floor() as i32],
+                }),
             runs_normally: true,
         }
     }
@@ -268,20 +244,20 @@ impl Game<'_> {
             && self.stack_in(slot) == Some(stack)
         {
             let view = item_render::stack_view(stack);
-            let mut duration = use_duration(&self.pack.item_renderer.models.components(&view));
+            let mut duration = use_duration(
+                &self.pack.item_renderer.models.components(&view),
+            );
             self.native_use_duration(stack, &mut duration);
             owner.using_this_item = true;
             owner.use_duration = duration;
-            // getUseItemRemainingTicks: the duration the use started with,
-            // as LivingEntityUseItemEvent.Start left it (`start_using_item`).
             owner.use_item_remaining_ticks = self.use_duration - ticks as i32;
             owner.crossbow_charge_duration = Self::charge_ticks(stack).max(1) as i32;
         }
         owner.fishing_cast_with_this_item = stack
             .zip(self.cast_rod())
             .is_some_and(|(s, rod)| std::ptr::eq(s, rod));
-        owner.is_selected =
-            stack.is_some() && self.inventory.get(self.selected).and_then(Option::as_ref) == stack;
+        owner.is_selected = stack.is_some()
+            && self.inventory.get(self.selected).and_then(Option::as_ref) == stack;
         owner.is_carried = owner.is_selected;
         owner
     }
@@ -294,17 +270,46 @@ impl Game<'_> {
         seed: i32,
     ) -> ItemRenderState {
         let level = self.item_level();
-        self.pack.item_renderer.resolve(
-            &item_render::stack_view(stack),
-            display,
-            owner,
-            Some(&level),
-            seed,
-            &self.item_env(),
-        )
+        self.pack
+            .item_renderer
+            .resolve(
+                &item_render::stack_view(stack),
+                display,
+                owner,
+                Some(&level),
+                seed,
+                &self.item_env(),
+            )
     }
     /// `GuiGraphics.renderItem(player, level, stack, x, y, 0)`.
-    pub(super) fn draw_item_model(&self, batch: &mut HudBatch, stack: &ItemStack, x: f32, y: f32) {
+    pub(super) fn draw_item_model(
+        &self,
+        batch: &mut HudBatch,
+        stack: &ItemStack,
+        x: f32,
+        y: f32,
+    ) {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn itemnew_item(
+                game: &crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+                stack: &horizon_client::items::ItemStack,
+                x: f32,
+                y: f32,
+            ) -> core::ops::ControlFlow<()> {
+                if !::horizon_client_render::mod_list::native_gate("itemnew") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                if game.itemnew_draw_item(batch, stack, x, y) {
+                    core::ops::ControlFlow::Break(())
+                } else {
+                    core::ops::ControlFlow::Continue(())
+                }
+            }
+            itemnew_item(self, &mut *batch, stack, x, y)
+        } {
+            return __horizon_mixins_return;
+        }
         let owner = self.player_owner(Some(stack));
         let state = self.resolve_item(stack, DisplayContext::Gui, Some(&owner), 0);
         item_render::gui::draw(
@@ -327,11 +332,7 @@ impl Game<'_> {
             millis: self.started.elapsed().as_secs_f32() * 1000.0,
             speed: self.settings.file.double("glintSpeed") as f32,
             alpha: self.settings.file.double("glintStrength") as f32,
-            sprite: self
-                .gui
-                .atlas
-                .sprites
-                .contains_key("misc/enchanted_glint_item"),
+            sprite: self.gui.atlas.sprites.contains_key("misc/enchanted_glint_item"),
         }
     }
     /// The `ENTITY_GLINT_TEXTURING` inputs of this frame.
@@ -366,13 +367,14 @@ impl Game<'_> {
             lights: Some(lights),
             glint: self.glint(),
         };
-        state.submit(
-            &self.pack.item_renderer,
-            &self.gui.atlas.sprites,
-            &self.item_host(),
-            pose,
-            &mut sink,
-        );
+        state
+            .submit(
+                &self.pack.item_renderer,
+                &self.gui.atlas.sprites,
+                &self.item_host(),
+                pose,
+                &mut sink,
+            );
     }
     /// [`Self::submit_item_world`] without the level's diffuse shading.
     pub(super) fn submit_item_unlit(
@@ -388,13 +390,14 @@ impl Game<'_> {
             lights: None,
             glint: self.glint(),
         };
-        state.submit(
-            &self.pack.item_renderer,
-            &self.gui.atlas.sprites,
-            &self.item_host(),
-            pose,
-            &mut sink,
-        );
+        state
+            .submit(
+                &self.pack.item_renderer,
+                &self.gui.atlas.sprites,
+                &self.item_host(),
+                pose,
+                &mut sink,
+            );
     }
     /// `ItemEntityRenderer.submit` for every dropped item.
     pub(super) fn dropped_item_geometry(
@@ -403,22 +406,28 @@ impl Game<'_> {
         alpha: f64,
         out: &mut Vec<Vertex>,
     ) {
-        let live = self.dropped.iter().map(|item| {
-            let (p, q) = (item.previous, item.position);
-            let at = [
-                p.x + (q.x - p.x) * alpha,
-                p.y + (q.y - p.y) * alpha,
-                p.z + (q.z - p.z) * alpha,
-            ];
-            (item, at, alpha as f32, true)
-        });
-        // ItemPickupParticle: the render state extracted at partial tick 1.
-        let taken = self.pickups.live.iter().filter_map(|p| match &p.taken {
-            super::pickups::Taken::Item(item) => {
-                Some((&**item, super::pickups::position(p, alpha), 1.0, false))
-            }
-            _ => None,
-        });
+        let live = self
+            .dropped
+            .iter()
+            .map(|item| {
+                let (p, q) = (item.previous, item.position);
+                let at = [
+                    p.x + (q.x - p.x) * alpha,
+                    p.y + (q.y - p.y) * alpha,
+                    p.z + (q.z - p.z) * alpha,
+                ];
+                (item, at, alpha as f32, true)
+            });
+        let taken = self
+            .pickups
+            .live
+            .iter()
+            .filter_map(|p| match &p.taken {
+                super::pickups::Taken::Item(item) => {
+                    Some((&**item, super::pickups::position(p, alpha), 1.0, false))
+                }
+                _ => None,
+            });
         for (item, at, partial, entity) in live.chain(taken) {
             let entity_start = out.len();
             self.mark_motion(entity_start, (2 << 32) | u64::from(item.id));
@@ -427,8 +436,6 @@ impl Game<'_> {
             if pos.length_squared() > 64.0 * 64.0 {
                 continue;
             }
-            // EntityRenderer.shouldRender: the item's 0.25 box, grown by 0.5,
-            // in the view frustum. Checked before its model is resolved.
             if entity && let Some(view) = &self.view_frustum {
                 let feet = (glam::DVec3::new(q.x, q.y, q.z) - camera).as_vec3();
                 let half = glam::Vec3::new(0.125 + 0.5, 0.5, 0.125 + 0.5);
@@ -438,14 +445,14 @@ impl Game<'_> {
                     continue;
                 }
             }
-            // `extractItemGroupRenderState`: GROUND, seeded by the entity id.
             let owner = owner_at([q.x, q.y, q.z], 0.0, "minecraft:item");
-            let state = self.resolve_item(
-                &item.stack,
-                DisplayContext::Ground,
-                Some(&owner),
-                item.id as i32,
-            );
+            let state = self
+                .resolve_item(
+                    &item.stack,
+                    DisplayContext::Ground,
+                    Some(&owner),
+                    item.id as i32,
+                );
             if state.is_empty() {
                 continue;
             }
@@ -455,13 +462,16 @@ impl Game<'_> {
             let bob = (age / 10.0 + item.bob_offset).sin() * 0.1 + 0.1;
             let spin = item_render::item_spin(age, item.bob_offset);
             let pose = glam::Mat4::from_translation(pos.as_vec3())
-                * glam::Mat4::from_translation(glam::Vec3::new(0.0, bob + min_offset_y, 0.0))
-                * glam::Mat4::from_rotation_y(spin);
-            let packed = self.world.light(
-                q.x.floor() as i32,
-                (q.y + 0.1).floor() as i32,
-                q.z.floor() as i32,
-            );
+                * glam::Mat4::from_translation(
+                    glam::Vec3::new(0.0, bob + min_offset_y, 0.0),
+                ) * glam::Mat4::from_rotation_y(spin);
+            let packed = self
+                .world
+                .light(
+                    q.x.floor() as i32,
+                    (q.y + 0.1).floor() as i32,
+                    q.z.floor() as i32,
+                );
             let seed = i64::from(self.pack.item_renderer.item_id(&item.stack.item))
                 + i64::from(item.stack.damage);
             for copy in item_render::cluster_poses(
@@ -481,39 +491,27 @@ impl Game<'_> {
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
-
     #[test]
     fn civil_dates_follow_the_gregorian_calendar() {
         assert_eq!(civil(0), (1970, 1, 1));
         assert_eq!(civil(19_716), (2023, 12, 25));
         assert_eq!(civil(11_016), (2000, 2, 29));
     }
-
     #[test]
     fn a_shield_is_used_for_the_vanilla_s_time() {
-        // Item.getUseDuration: an item with `blocks_attacks` (a shield) is
-        // used for 72000 ticks, so its use animation (the arm held up)
-        // runs instead of ending at once (#2289).
         let mut shield = Components::new();
         shield.insert("minecraft:blocks_attacks".into(), json!({}));
-        assert_eq!(use_duration(&shield), 72_000);
-        // Food is used for as long as it takes to eat it.
+        assert_eq!(use_duration(& shield), 72_000);
         let mut food = Components::new();
-        food.insert(
-            "minecraft:consumable".into(),
-            json!({"consume_seconds": 1.6}),
-        );
-        assert_eq!(use_duration(&food), 32);
-        // The bow keeps its own use time.
+        food.insert("minecraft:consumable".into(), json!({ "consume_seconds" : 1.6 }));
+        assert_eq!(use_duration(& food), 32);
         let mut bow = Components::new();
         bow.insert("minecraft:item_model".into(), json!("minecraft:bow"));
-        assert_eq!(use_duration(&bow), 72_000);
-        // Anything else is not used at all.
-        assert_eq!(use_duration(&Components::new()), 0);
+        assert_eq!(use_duration(& bow), 72_000);
+        assert_eq!(use_duration(& Components::new()), 0);
     }
 }

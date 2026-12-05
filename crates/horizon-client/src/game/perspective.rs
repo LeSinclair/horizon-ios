@@ -4,15 +4,12 @@
 //! and in the inventory (`InventoryScreen.extractEntityInInventoryFollowsMouse`).
 use super::{Game, Screen, shoulders::shoulder_variants};
 use horizon_client::{
-    blocks::BlockFacts,
-    camera::{CameraEntity, LivingCamera},
+    blocks::BlockFacts, camera::{CameraEntity, LivingCamera},
     collisions::SceneCollisions,
 };
 use horizon_client::{
-    hud::HudBatch,
-    mobs::{Anim, Brain, Mob, MobType},
-    mouse::Rotation,
-    pose::Pose,
+    hud::HudBatch, mobs::{Anim, Brain, Mob, MobType},
+    mouse::Rotation, pose::Pose,
 };
 use horizon_core::{
     geometry::{Aabb, ShapeOp, Vec3, VoxelShape},
@@ -20,16 +17,13 @@ use horizon_core::{
 };
 use horizon_world::{
     collision_context::{CollisionContext, CollisionEntity, CollisionItem},
-    entity_obstruction::EntityIdentity,
-    registry::BlockStateId,
+    entity_obstruction::EntityIdentity, registry::BlockStateId,
     world_ray::{RayBlockMode, RayFluidMode, RayWorld, clip_world},
 };
 use std::{
-    io,
-    path::{Path, PathBuf},
+    io, path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-
 /// `Level.clip` with `ClipContext.Block.VISUAL` and no fluids:
 /// `BlockBehaviour.getVisualShape` is the collision shape except for the
 /// blocks that override it.
@@ -56,14 +50,8 @@ impl RayWorld for VisualRays<'_, '_> {
     ) -> io::Result<VoxelShape> {
         let facts = self.facts.get(state);
         let name = &*facts.name;
-        // TransparentBlock (glass, stained and tinted glass, copper grates),
-        // IronBarsBlock (bars and panes) and PowderSnowBlock: nothing;
-        // SoulSandBlock and MudBlock: a full block; SnowLayerBlock and
-        // FenceBlock: their outline.
-        if name.ends_with("glass")
-            || name.ends_with("glass_pane")
-            || name.ends_with("_bars")
-            || name.ends_with("copper_grate")
+        if name.ends_with("glass") || name.ends_with("glass_pane")
+            || name.ends_with("_bars") || name.ends_with("copper_grate")
             || name == "minecraft:powder_snow"
         {
             return Ok(VoxelShape::empty());
@@ -75,11 +63,13 @@ impl RayWorld for VisualRays<'_, '_> {
             let mut shape = VoxelShape::empty();
             for b in facts.outline.iter() {
                 let b = b.map(f64::from);
-                let part = VoxelShape::from_box(Aabb::new(
-                    Vec3::new(b[0], b[1], b[2]),
-                    Vec3::new(b[3], b[4], b[5]),
-                ))
-                .map_err(|e| io::Error::other(format!("{e:?}")))?;
+                let part = VoxelShape::from_box(
+                        Aabb::new(
+                            Vec3::new(b[0], b[1], b[2]),
+                            Vec3::new(b[3], b[4], b[5]),
+                        ),
+                    )
+                    .map_err(|e| io::Error::other(format!("{e:?}")))?;
                 shape = shape
                     .join(&part, ShapeOp::OR)
                     .map_err(|e| io::Error::other(format!("{e:?}")))?;
@@ -91,7 +81,11 @@ impl RayWorld for VisualRays<'_, '_> {
             .collision_shape_with_context(&mut self.scene, state, p, &self.context)
             .map_err(|e| io::Error::other(format!("{e:?}")))
     }
-    fn interaction_shape(&mut self, _: BlockStateId, _: BlockPos) -> io::Result<VoxelShape> {
+    fn interaction_shape(
+        &mut self,
+        _: BlockStateId,
+        _: BlockPos,
+    ) -> io::Result<VoxelShape> {
         Ok(VoxelShape::empty())
     }
     fn fluid_is_source(&mut self, _: ()) -> io::Result<bool> {
@@ -107,7 +101,6 @@ impl RayWorld for VisualRays<'_, '_> {
         Ok(VoxelShape::empty())
     }
 }
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum CameraType {
     #[default]
@@ -131,19 +124,26 @@ impl CameraType {
 /// sets it (`shared_flag`), with the Invisibility effect or by a plugin's
 /// `setInvisible` alone, as pose plugins hide the real body under the pose
 /// (#3788); a world in the frame has only the effect.
-fn own_invisible(effects: &horizon_client::effects::PlayerEffects, shared_flag: bool) -> bool {
+fn own_invisible(
+    effects: &horizon_client::effects::PlayerEffects,
+    shared_flag: bool,
+) -> bool {
     shared_flag || effects.get("invisibility").is_some()
 }
 /// `LivingEntityRenderer.isBodyVisible` and `isInvisibleTo` for the player's
 /// own body, seen by itself: an invisible player (`own_invisible`) hides it
 /// unless its team sees friendly invisibles, where vanilla draws it
 /// translucent.
-fn body_visible(invisible: bool, team: Option<&horizon_client::scoreboard::Team>) -> bool {
+fn body_visible(
+    invisible: bool,
+    team: Option<&horizon_client::scoreboard::Team>,
+) -> bool {
     !horizon_client::scoreboard::invisible_to(team, team, false, invisible)
 }
 /// The player's model type for each resources root it was asked for.
-static PLAYER_TYPES: Mutex<Vec<(PathBuf, Option<Arc<MobType>>)>> = Mutex::new(Vec::new());
-
+static PLAYER_TYPES: Mutex<Vec<(PathBuf, Option<Arc<MobType>>)>> = Mutex::new(
+    Vec::new(),
+);
 /// The player's model type (`PlayerModel` with the default skin), read once
 /// per resources root: `entity-models.json` doesn't change while the game
 /// runs, and parsing it again held every world join for about 100 ms. The
@@ -161,78 +161,91 @@ pub(super) fn player_type(root: &Path) -> Option<Arc<MobType>> {
 /// `player_type` from the document: the model and its layers from one parse.
 fn load_player_type(root: &Path) -> Option<Arc<MobType>> {
     let models = horizon_client::mobs::EntityModelDocument::load(root).ok()?;
-    models.model("minecraft:player#main").map(|model| {
-        Arc::new(MobType {
-            id: "minecraft:player".into(),
-            // Players render as a humanoid; the species only drives local AI.
-            species: horizon_client::mobs::Species::Zombie,
-            width: 0.6,
-            height: 1.8,
-            eye_height: 1.62,
-            category: "misc".into(),
-            max_health: 20.0,
-            speed: 0.1,
-            flying_speed: 0.02,
-            attack_damage: 1.0,
-            attack_knockback: 0.0,
-            follow_range: 0.0,
-            step_height: 0.6,
-            armor: 0.0,
-            armor_toughness: 0.0,
-            knockback_resistance: 0.0,
-            jump_strength: 0.42,
-            attributes: Default::default(),
-            gravity: 0.08,
-            safe_fall_distance: 3.0,
-            fall_damage_multiplier: 1.0,
-            water_efficiency: 0.0,
-            water_slowdown: 0.8,
-            air_speed: 0.02,
-            baby_scale: 0.5,
-            head_rot_speed: 10.0,
-            max_head_x_rot: 40.0,
-            max_head_y_rot: 75.0,
-            ambient_interval: 80,
-            flags: Default::default(),
-            model: Arc::new(model),
-            // PlayerModel's slim arms, for slim skins, and PlayerCapeModel.
-            layers: ["player_slim#main", "player#cape"]
-                .into_iter()
-                .filter_map(|key| {
-                    let model = models.model(&format!("minecraft:{key}"))?;
-                    Some((key.to_owned(), Arc::new(model)))
-                })
-                .collect(),
-            texture: "entity/player/wide/steve".into(),
-            brain: Brain::Passive,
-            anim: Anim::Humanoid { zombie_arms: false },
-            sounds: [
-                "entity.player.hurt",
-                "entity.player.hurt",
-                "entity.player.death",
-            ],
-            step_sound: None,
-            food: Arc::from([]),
-            tempt: Arc::from([]),
+    models
+        .model("minecraft:player#main")
+        .map(|model| {
+            Arc::new(MobType {
+                id: "minecraft:player".into(),
+                species: horizon_client::mobs::Species::Zombie,
+                width: 0.6,
+                height: 1.8,
+                eye_height: 1.62,
+                category: "misc".into(),
+                max_health: 20.0,
+                speed: 0.1,
+                flying_speed: 0.02,
+                attack_damage: 1.0,
+                attack_knockback: 0.0,
+                follow_range: 0.0,
+                step_height: 0.6,
+                armor: 0.0,
+                armor_toughness: 0.0,
+                knockback_resistance: 0.0,
+                jump_strength: 0.42,
+                attributes: Default::default(),
+                gravity: 0.08,
+                safe_fall_distance: 3.0,
+                fall_damage_multiplier: 1.0,
+                water_efficiency: 0.0,
+                water_slowdown: 0.8,
+                air_speed: 0.02,
+                baby_scale: 0.5,
+                head_rot_speed: 10.0,
+                max_head_x_rot: 40.0,
+                max_head_y_rot: 75.0,
+                ambient_interval: 80,
+                flags: Default::default(),
+                model: Arc::new(model),
+                layers: ["player_slim#main", "player#cape"]
+                    .into_iter()
+                    .filter_map(|key| {
+                        let model = models.model(&format!("minecraft:{key}"))?;
+                        Some((key.to_owned(), Arc::new(model)))
+                    })
+                    .collect(),
+                texture: "entity/player/wide/steve".into(),
+                brain: Brain::Passive,
+                anim: Anim::Humanoid {
+                    zombie_arms: false,
+                },
+                sounds: [
+                    "entity.player.hurt",
+                    "entity.player.hurt",
+                    "entity.player.death",
+                ],
+                step_sound: None,
+                food: Arc::from([]),
+                tempt: Arc::from([]),
+            })
         })
-    })
 }
 fn wrap(d: f32) -> f32 {
     let d = d % 360.0;
-    if d >= 180.0 {
-        d - 360.0
-    } else if d < -180.0 {
-        d + 360.0
-    } else {
-        d
-    }
+    if d >= 180.0 { d - 360.0 } else if d < -180.0 { d + 360.0 } else { d }
 }
 impl Game<'_> {
     /// `key.togglePerspective`.
     pub(super) fn cycle_camera(&mut self) {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn freecam_cycle(
+                game: &crate::game::Game<'_>,
+            ) -> core::ops::ControlFlow<()> {
+                if !::horizon_client_render::mod_list::native_gate("freecam") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                use crate::game::freecam as freecam;
+                if game.native_on(freecam::ID) && freecam::is_active() {
+                    core::ops::ControlFlow::Break(())
+                } else {
+                    core::ops::ControlFlow::Continue(())
+                }
+            }
+            freecam_cycle(&*self)
+        } {
+            return __horizon_mixins_return;
+        }
         let previous = self.camera_type;
         self.camera_type = self.camera_type.cycle();
-        // Minecraft.handleKeybinds: the chain follows the first-person view.
         if previous.first_person() != self.camera_type.first_person() {
             self.check_entity_post_effect(self.camera_type.first_person());
         }
@@ -241,21 +254,103 @@ impl Game<'_> {
     /// interpolated eye, or a point up to the camera distance behind (or in
     /// front of) it, pulled in where visual shapes are in the way. Returns the
     /// position, yaw and pitch to render from.
-    pub(super) fn camera_view(&mut self, partial: f32) -> Option<(glam::DVec3, f32, f32)> {
-        // Minecraft.cameraEntity: a server's spectator camera on a mob or
-        // another player.
+    pub(super) fn camera_view(
+        &mut self,
+        partial: f32,
+    ) -> Option<(glam::DVec3, f32, f32)> {
+        {
+            fn astral_camera(game: &mut crate::game::Game<'_>, partial: f32) {
+                if !::horizon_client_render::mod_list::native_gate("astral_cruiser") {
+                    return;
+                }
+                crate::game::astral_cruiser::camera(game, partial);
+            }
+            astral_camera(&mut *self, partial)
+        };
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn freecam_camera(
+                game: &crate::game::Game<'_>,
+            ) -> core::ops::ControlFlow<Option<(glam::DVec3, f32, f32)>> {
+                if !::horizon_client_render::mod_list::native_gate("freecam") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                use crate::game::freecam as freecam;
+                if !game.native_on(freecam::ID) {
+                    return core::ops::ControlFlow::Continue(());
+                }
+                match freecam::view() {
+                    Some(([x, y, z], yaw, pitch)) => {
+                        core::ops::ControlFlow::Break(
+                            Some((glam::DVec3::new(x, y, z), yaw, pitch)),
+                        )
+                    }
+                    None => core::ops::ControlFlow::Continue(()),
+                }
+            }
+            freecam_camera(&*self)
+        } {
+            return __horizon_mixins_return;
+        }
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn freelook_camera(
+                game: &mut crate::game::Game<'_>,
+                partial: f32,
+            ) -> std::ops::ControlFlow<Option<(glam::DVec3, f32, f32)>> {
+                if !::horizon_client_render::mod_list::native_gate("freelook") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                use crate::game::freelook as m;
+                use crate::game::perspective::CameraType;
+                if !game.native_on(m::ID) || !game.native_window() || !m::begin() {
+                    return std::ops::ControlFlow::Continue(());
+                }
+                let (yaw, pitch) = (game.yaw, game.pitch);
+                let kind = game.camera_type;
+                let (look_yaw, look_pitch) = m::look(yaw, pitch);
+                game.yaw = look_yaw;
+                game.pitch = look_pitch;
+                let mut view = game.camera_view(partial);
+                if let Some(wanted) = m::distance() {
+                    game.camera_type = CameraType::FirstPerson;
+                    let eye = game.camera_view(partial);
+                    game.camera_type = CameraType::ThirdPersonBack;
+                    let back = game.camera_view(partial);
+                    if let (Some((eye, _, _)), Some((back, y, p))) = (eye, back) {
+                        let line = back - eye;
+                        let clipped = line.length() as f32;
+                        if clipped > 1e-4 {
+                            let far = m::length(wanted, clipped);
+                            view = Some((
+                                eye + line / f64::from(clipped) * f64::from(far),
+                                y,
+                                p,
+                            ));
+                        }
+                    }
+                }
+                game.camera_type = kind;
+                game.yaw = yaw;
+                game.pitch = pitch;
+                m::end();
+                std::ops::ControlFlow::Break(view)
+            }
+            freelook_camera(&mut *self, partial)
+        } {
+            return __horizon_mixins_return;
+        }
         let (entity, descending) = match self.camera_mob() {
             Some(m) => (super::remote_camera::mob_camera_entity(m), false),
-            None => (
-                self.player_camera_entity()?,
-                self.player.as_ref()?.shift_key_down,
-            ),
+            None => (self.player_camera_entity()?, self.player.as_ref()?.shift_key_down),
         };
         let mut view = self.view;
         let kind = match self.camera_type {
             CameraType::FirstPerson => horizon_client::camera::CameraType::FirstPerson,
-            CameraType::ThirdPersonBack => horizon_client::camera::CameraType::ThirdPersonBack,
-            CameraType::ThirdPersonFront => horizon_client::camera::CameraType::ThirdPersonFront,
+            CameraType::ThirdPersonBack => {
+                horizon_client::camera::CameraType::ThirdPersonBack
+            }
+            CameraType::ThirdPersonFront => {
+                horizon_client::camera::CameraType::ThirdPersonFront
+            }
         };
         let context = CollisionContext::for_entity(
             CollisionEntity {
@@ -275,24 +370,30 @@ impl Game<'_> {
             facts: self.res.facts(),
             context,
         };
-        view.align_with_entity(&entity, partial, kind, |from, to| {
-            let hit = clip_world(
-                &mut rays,
-                Vec3::new(from[0], from[1], from[2]),
-                Vec3::new(to[0], to[1], to[2]),
-                RayBlockMode::Visual,
-                RayFluidMode::None,
-                4096,
-            )
-            .ok()?;
-            (!hit.miss).then_some([hit.hit.location.x, hit.hit.location.y, hit.hit.location.z])
-        });
+        view.align_with_entity(
+            &entity,
+            partial,
+            kind,
+            |from, to| {
+                let hit = clip_world(
+                        &mut rays,
+                        Vec3::new(from[0], from[1], from[2]),
+                        Vec3::new(to[0], to[1], to[2]),
+                        RayBlockMode::Visual,
+                        RayFluidMode::None,
+                        4096,
+                    )
+                    .ok()?;
+                (!hit.miss)
+                    .then_some([
+                        hit.hit.location.x,
+                        hit.hit.location.y,
+                        hit.hit.location.z,
+                    ])
+            },
+        );
         self.view = view;
-        Some((
-            glam::DVec3::from_array(view.position),
-            view.y_rot,
-            view.x_rot,
-        ))
+        Some((glam::DVec3::from_array(view.position), view.y_rot, view.x_rot))
     }
     /// The player as `Camera.alignWithEntity` sees it.
     fn player_camera_entity(&mut self) -> Option<CameraEntity> {
@@ -304,25 +405,25 @@ impl Game<'_> {
             )
         };
         let p = self.player.as_ref()?;
-        let sleeping = self.sleeping.map(|head| {
-            let state = self.world.block(head[0], head[1], head[2]);
-            let props = self
-                .pack
-                .assets
-                .registry
-                .state(state)
-                .map(|s| &s.properties);
-            // BedBlock.getBedOrientation as Direction.toYRot.
-            props.and_then(|props| match props.get("facing").map(String::as_str) {
-                Some("south") => Some(0.0),
-                Some("west") => Some(90.0),
-                Some("north") => Some(180.0),
-                Some("east") => Some(270.0),
-                _ => None,
-            })
-        });
-        // Camera.setup: the living mount's scale and camera distance
-        // attributes (the happy ghast's is 8, the default 4).
+        let sleeping = self
+            .sleeping
+            .map(|head| {
+                let state = self.world.block(head[0], head[1], head[2]);
+                let props = self
+                    .pack
+                    .assets
+                    .registry
+                    .state(state)
+                    .map(|s| &s.properties);
+                props
+                    .and_then(|props| match props.get("facing").map(String::as_str) {
+                        Some("south") => Some(0.0),
+                        Some("west") => Some(90.0),
+                        Some("north") => Some(180.0),
+                        Some("east") => Some(270.0),
+                        _ => None,
+                    })
+            });
         let mount = self
             .riding
             .and_then(|id| self.mobs.iter().find(|m| m.id == id))
@@ -335,10 +436,6 @@ impl Game<'_> {
                     attribute("minecraft:camera_distance", 4.0),
                 )
             });
-        // AbstractBoat.positionRider turns a passenger by the boat's
-        // deltaRotation after its yRotO was saved, and LocalPlayer.getViewYRot
-        // interpolates a passenger's yaw: the boat's turn is spread over the
-        // frames of a tick.
         let ride_turn = self
             .riding
             .and_then(|id| self.boats.iter().find(|b| b.id == id))
@@ -350,8 +447,6 @@ impl Game<'_> {
                 self.previous_position.y,
                 self.previous_position.z,
             ],
-            // Entity.turn moves the old rotation with the new: the mouse
-            // turns the view every frame without interpolation.
             x_rot: self.pitch,
             y_rot: self.yaw,
             x_rot_o: self.pitch,
@@ -390,7 +485,11 @@ impl Game<'_> {
         let pose = p.pose;
         let crouching = pose == Pose::Crouching;
         let position = p.position;
-        let (fall_flying, fly_ticks, velocity) = (p.fall_flying, p.fall_fly_ticks, p.velocity);
+        let (fall_flying, fly_ticks, velocity) = (
+            p.fall_flying,
+            p.fall_fly_ticks,
+            p.velocity,
+        );
         let spinning = p.auto_spin_attack_ticks > 0;
         let using = self.using.map(|(_, ticks)| ticks as i32 + 1).unwrap_or(0);
         let using_off_hand = self
@@ -400,22 +499,23 @@ impl Game<'_> {
             .using
             .and_then(|(slot, _)| self.stack_in(slot))
             .is_some_and(|stack| self.blocks_attacks(stack).is_some());
-        let charged = self.inventory[self.selected]
+        let charged = self
+            .inventory[self.selected]
             .as_ref()
             .is_some_and(|s| s.data().is_some_and(|d| !d.charged.is_empty()));
-        let charge_duration = self.inventory[self.selected]
+        let charge_duration = self
+            .inventory[self.selected]
             .as_ref()
             .map_or(25, |s| Self::charge_ticks(s).max(1)) as i32;
         let attack = (self.swing.old_animation, self.swing.animation);
         let swinging = self.swing.swinging();
-        // currentSwing.hand().asArm(mainArm).
-        let swing_right_arm = swinging.then(|| {
-            (self.swing.attack_hand() == horizon_client::first_person::Hand::Main)
-                != self.settings.main_hand_left
-        });
-        // LivingEntity.isVisuallySwimming and Entity.isInWater.
-        let visually_swimming =
-            p.pose == Pose::Swimming || (!p.fall_flying && p.pose == Pose::FallFlying);
+        let swing_right_arm = swinging
+            .then(|| {
+                (self.swing.attack_hand() == horizon_client::first_person::Hand::Main)
+                    != self.settings.main_hand_left
+            });
+        let visually_swimming = p.pose == Pose::Swimming
+            || (!p.fall_flying && p.pose == Pose::FallFlying);
         let in_water = p.fluids.was_touching_water;
         let (yaw, pitch) = (self.yaw, self.pitch);
         let main = self.inventory[self.selected].clone();
@@ -425,8 +525,6 @@ impl Game<'_> {
         let hurt = p.health.hurt_animation_time;
         let avatar = self.avatar;
         let previous_position = self.previous_position;
-        // LivingEntity.getBedOrientation: the model lies in the bed as
-        // another player's does (`villager::sleep_pose`).
         let bed = self.sleeping.map_or(0, |head| self.bed_facing(head));
         let spectator = self.spectator();
         let Some(m) = self.player_model.as_mut() else {
@@ -434,9 +532,12 @@ impl Game<'_> {
         };
         m.extra.ints[1] = bed;
         m.extra.model_scale = scale;
-        // The crouch flag is still last tick's here.
-        let (from, at) =
-            player_model_positions(previous_position, position, m.extra.crouching, crouching);
+        let (from, at) = player_model_positions(
+            previous_position,
+            position,
+            m.extra.crouching,
+            crouching,
+        );
         m.previous = from;
         m.position = at;
         let (dx, dz) = (at.x - m.previous.x, at.z - m.previous.z);
@@ -450,26 +551,18 @@ impl Game<'_> {
         m.head_pitch = pitch;
         let mut target = m.body_yaw;
         if dx * dx + dz * dz > 0.002_500_000_2 {
-            // LivingEntity.tick: walking backwards the body faces away from
-            // the walk direction, not along it.
             let walk = (dz.atan2(dx) as f32).to_degrees() - 90.0;
             let facing = (wrap(yaw) - walk).abs();
-            target = if 95.0 < facing && facing < 265.0 {
-                walk - 180.0
-            } else {
-                walk
-            };
+            target = if 95.0 < facing && facing < 265.0 { walk - 180.0 } else { walk };
         }
         if swinging {
             target = yaw;
         }
-        // tickHeadTurn: ease toward the target, within 50 degrees of the head.
         m.body_yaw += wrap(target - m.body_yaw) * 0.3;
         let diff = wrap(yaw - m.body_yaw);
         if diff.abs() > 50.0 {
             m.body_yaw += diff - diff.signum() * 50.0;
         }
-        // WalkAnimationState.update(min(distance * 4, 1), 0.4).
         m.previous_limb_speed = m.limb_speed;
         m.limb_speed += ((walked * 4.0).min(1.0) - m.limb_speed) * 0.4;
         m.limb_position += m.limb_speed;
@@ -482,10 +575,8 @@ impl Game<'_> {
         m.extra.chest = self.armor[1].as_ref().map(|s| s.item.clone());
         m.extra.legs = self.armor[2].as_ref().map(|s| s.item.clone());
         m.extra.feet = self.armor[3].as_ref().map(|s| s.item.clone());
-        // The worn stacks, for the elytra's glint (`WingsLayer`).
         m.extra.armor = armor;
         m.extra.crouching = crouching;
-        // Guests and server players take their pose from DATA_POSE, not here.
         m.extra.avatar_pose = pose;
         m.extra.passenger = riding;
         m.extra.previous_velocity = m.velocity;
@@ -493,8 +584,6 @@ impl Game<'_> {
         m.extra.fall_flying = fall_flying;
         m.extra.fall_fly_ticks = fly_ticks;
         m.extra.auto_spin_attack = spinning;
-        // LivingEntity.DATA_ARROW_COUNT_ID and DATA_STINGER_COUNT_ID: as the
-        // server synced them, else the local body's own.
         (m.extra.arrow_count, m.extra.stinger_count) = match &self.remote {
             Some(r) => (r.own_arrows, r.own_stingers),
             None => (self.combat.stuck.arrows, self.combat.stuck.stingers),
@@ -513,8 +602,6 @@ impl Game<'_> {
         m.extra.ints[5] = charge_duration;
         m.extra.elytra.tick(fall_flying, crouching, velocity);
         m.extra.swim.tick(visually_swimming, in_water);
-        // The local player's ClientAvatarState, its cloak in the model's frame
-        // (the model stands 0.125 lower while crouching).
         m.extra.avatar = avatar;
         if crouching {
             m.extra.avatar.cloak[1] -= 0.125;
@@ -529,6 +616,26 @@ impl Game<'_> {
     /// The model's old pitch is the player's `xRotO`, which the turn moves
     /// with `xRot` (`turn_rotation`).
     pub(super) fn turn_player(&mut self, xo: f64, yo: f64) {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn freecam_turn(
+                game: &crate::game::Game<'_>,
+                xo: f64,
+                yo: f64,
+            ) -> core::ops::ControlFlow<()> {
+                if !::horizon_client_render::mod_list::native_gate("freecam") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                use crate::game::freecam as freecam;
+                if game.native_on(freecam::ID) && freecam::turn(xo, yo) {
+                    core::ops::ControlFlow::Break(())
+                } else {
+                    core::ops::ControlFlow::Continue(())
+                }
+            }
+            freecam_turn(&*self, xo, yo)
+        } {
+            return __horizon_mixins_return;
+        }
         let pitch_o = self.player_model.as_ref().map(|m| m.previous_head_pitch);
         let rotation = turn_rotation(self.yaw, self.pitch, pitch_o, xo, yo);
         self.yaw = rotation.y_rot;
@@ -537,9 +644,6 @@ impl Game<'_> {
             m.previous_head_pitch = rotation.x_rot_o;
             m.head_pitch = rotation.x_rot;
         }
-        // Entity.turn ends in AbstractBoat.onPassengerTurned: clampRotation
-        // keeps the view within 105 degrees of the boat at every turn, not
-        // only at the tick, so it never swings past and back.
         if let Some(b) = self
             .riding
             .and_then(|id| self.boats.iter().find(|b| b.id == id))
@@ -561,17 +665,31 @@ impl Game<'_> {
     /// `LevelExtractor`'s skip of the camera entity: the player's own body
     /// is drawn unless the camera is in first person, or while it sleeps.
     pub(super) fn own_body_in_view(&self) -> bool {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn freecam_body(
+                game: &crate::game::Game<'_>,
+            ) -> core::ops::ControlFlow<bool> {
+                if !::horizon_client_render::mod_list::native_gate("freecam") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                use crate::game::freecam as freecam;
+                if game.native_on(freecam::ID) && freecam::hides_player() {
+                    core::ops::ControlFlow::Break(false)
+                } else {
+                    core::ops::ControlFlow::Continue(())
+                }
+            }
+            freecam_body(&*self)
+        } {
+            return __horizon_mixins_return;
+        }
         !self.camera_type.first_person() || self.sleeping.is_some()
     }
     /// Whether the player's own model shows in the world view (its body or,
     /// while invisible, only its armour and held items).
     pub(super) fn player_model_shown(&self) -> bool {
-        // A shader pack's shadow pass draws the player in first person too (shadowPlayer).
         (self.own_body_in_view() || self.pack_shadow_casters.1)
-            && self
-                .player
-                .as_ref()
-                .is_some_and(|p| !p.health.dead_or_dying())
+            && self.player.as_ref().is_some_and(|p| !p.health.dead_or_dying())
     }
     /// The player's own team: a server's client is in it by its profile name.
     fn own_team(&self) -> Option<&horizon_client::scoreboard::Team> {
@@ -612,13 +730,11 @@ impl Game<'_> {
         let light = self.world.light(probe[0], probe[1], probe[2]);
         let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
         let atlas = &self.gui.atlas;
-        let lookup = |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
+        let lookup = |name: &str| {
+            atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1])
+        };
         let start = out.len();
         let body = self.own_body_visible();
-        // A spectator still draws its own model in third person: the poses'
-        // visibility (set by player_model_visibility) hides body parts, and
-        // translucent_body marks the body OIT for the ghostly look. Only first
-        // person and dead players skip it.
         let render = if body || self.spectator() {
             horizon_client::mobs::render::render_with
         } else {
@@ -635,7 +751,6 @@ impl Game<'_> {
             out,
         );
         let chest = self.armor[1].as_ref().map(|s| &*s.item);
-        // CapeLayer: no cape on an invisible player (`isInvisible`, whoever looks).
         if !self.own_invisible() {
             self.player_cape_geometry(m, chest, camera, alpha as f32, packed, out);
         }
@@ -650,15 +765,18 @@ impl Game<'_> {
         self.player_elytra_geometry(m, chest, camera, alpha as f32, packed, out);
         self.spin_attack_geometry(m, camera, alpha as f32, packed, out);
         self.shoulder_parrots_geometry(m, camera, alpha as f32, packed, out);
-        self.stuck_in_body_geometry(m, self.own_entity_id(), camera, alpha as f32, packed, out);
+        self.stuck_in_body_geometry(
+            m,
+            self.own_entity_id(),
+            camera,
+            alpha as f32,
+            packed,
+            out,
+        );
         self.held_item_geometry(m, camera, alpha, packed, true, out);
-        // CustomHeadLayer: a pumpkin, skull or other head item.
         self.head_item_geometry(m, camera, alpha, packed, true, out);
-        // LivingEntity.isCurrentlyGlowing: the Glowing effect.
         if self.potions.effects.get("glowing").is_some() {
             let color = super::glowing::team_color(self.own_team());
-            // LivingEntityRenderer.getRenderType: an invisible glowing body
-            // still draws its outline.
             if !body {
                 let mut silhouette = Vec::new();
                 horizon_client::mobs::render::render(
@@ -692,21 +810,14 @@ impl Game<'_> {
         let Some(m) = self.player_model.as_ref() else {
             return;
         };
-        if self
-            .player
-            .as_ref()
-            .is_some_and(|p| p.health.dead_or_dying())
-        {
+        if self.player.as_ref().is_some_and(|p| p.health.dead_or_dying()) {
             return;
         }
         let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
         let x_angle = ((cx - self.cursor.0) / 40.0).atan();
         let y_angle = ((cy - self.cursor.1) / 40.0).atan();
         let mut m = m.clone();
-        // `extractEntityInInventory` divides the size by the entity's scale: the
-        // preview is the same size whatever the player's scale.
         m.extra.model_scale = 0.0;
-        // The render state: still, facing out, the head toward the cursor.
         m.previous = m.position;
         m.body_yaw = 180.0 + x_angle * 20.0;
         m.previous_body_yaw = m.body_yaw;
@@ -718,10 +829,10 @@ impl Game<'_> {
         m.previous = m.position;
         let camera = glam::DVec3::new(m.position.x, m.position.y, m.position.z);
         let atlas = &self.gui.atlas;
-        let lookup = |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
+        let lookup = |name: &str| {
+            atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1])
+        };
         let mut verts = Vec::new();
-        // A spectator preview still draws its own model: the poses'
-        // visibility hides body parts, leaving the head and its layers.
         let render = if self.own_body_visible() || self.spectator() {
             horizon_client::mobs::render::render_with
         } else {
@@ -739,7 +850,14 @@ impl Game<'_> {
         );
         let chest = self.armor[1].as_ref().map(|s| &*s.item);
         if !self.own_invisible() {
-            self.player_cape_geometry(&m, chest, camera, 1.0, 240 | 240 << 8, &mut verts);
+            self.player_cape_geometry(
+                &m,
+                chest,
+                camera,
+                1.0,
+                240 | 240 << 8,
+                &mut verts,
+            );
         }
         self.player_ears_geometry(
             &m,
@@ -754,12 +872,11 @@ impl Game<'_> {
         self.held_item_geometry(&m, camera, 1.0, 240 | 240 << 8, false, &mut verts);
         self.head_item_geometry(&m, camera, 1.0, 240 | 240 << 8, false, &mut verts);
         let height = if m.extra.crouching { 1.5 } else { 1.8 };
-        // PictureInPictureRenderer: the box centre, (size, size, -size);
-        // then the translation and Rz(pi) * Rx(y_angle * 20 degrees).
         let gui = glam::Mat4::from_translation(glam::Vec3::new(cx, cy, 0.0))
             * glam::Mat4::from_scale(glam::Vec3::new(size, size, -size))
-            * glam::Mat4::from_translation(glam::Vec3::new(0.0, height / 2.0 + offset_y, 0.0))
-            * glam::Mat4::from_rotation_z(std::f32::consts::PI)
+            * glam::Mat4::from_translation(
+                glam::Vec3::new(0.0, height / 2.0 + offset_y, 0.0),
+            ) * glam::Mat4::from_rotation_z(std::f32::consts::PI)
             * glam::Mat4::from_rotation_x((y_angle * 20.0).to_radians());
         let fire = self
             .player
@@ -788,7 +905,6 @@ impl Game<'_> {
         }
     }
 }
-
 impl Game<'_> {
     /// `WingsLayer` for a player wearing `chest`.
     pub(super) fn player_elytra_geometry(
@@ -808,23 +924,27 @@ impl Game<'_> {
             m.extra.elytra.angles(partial),
             m.extra.crouching,
             light,
-            self.wings_overlay(
-                m.extra.armor[1]
-                    .as_ref()
-                    .filter(|s| chest == Some(&*s.item)),
-            ),
+            self
+                .wings_overlay(
+                    m.extra.armor[1].as_ref().filter(|s| chest == Some(&*s.item)),
+                ),
             out,
         );
     }
     /// `WingsLayer` draws through `EquipmentLayerRenderer.renderLayers`: the
     /// armour glint when the worn elytra `hasFoil()`.
-    pub(super) fn wings_overlay(&self, stack: Option<&horizon_client::items::ItemStack>) -> u32 {
+    pub(super) fn wings_overlay(
+        &self,
+        stack: Option<&horizon_client::items::ItemStack>,
+    ) -> u32 {
         let item_glint = |item: &str| {
             let props = &self.res.items().enchantments.props;
             props.get(item).is_some_and(|p| p.glint)
         };
         match stack {
-            Some(s) if s.has_foil(item_glint(&s.item)) => horizon_client::mobs::render::ARMOR_GLINT,
+            Some(s) if s.has_foil(item_glint(&s.item)) => {
+                horizon_client::mobs::render::ARMOR_GLINT
+            }
             _ => 0,
         }
     }
@@ -847,8 +967,7 @@ impl Game<'_> {
     ) {
         let Some(asset) = chest
             .and_then(|item| self.items().get(item))
-            .and_then(|i| i.equip_asset.as_ref())
-        else {
+            .and_then(|i| i.equip_asset.as_ref()) else {
             return;
         };
         let assets = &self.armor_stand_assets;
@@ -856,16 +975,13 @@ impl Game<'_> {
             .equipment
             .get(asset)
             .and_then(|k| k.get("wings"))
-            .and_then(|layers| layers.first())
-        else {
+            .and_then(|layers| layers.first()) else {
             return;
         };
         let sprites = &self.gui.atlas.sprites;
         let rect = cape.and_then(|c| sprites.get(c));
         let (Some(model), Some(rect)) = (
-            assets
-                .player
-                .get(if baby { "elytra_baby" } else { "elytra" }),
+            assets.player.get(if baby { "elytra_baby" } else { "elytra" }),
             rect.or_else(|| sprites.get(texture)),
         ) else {
             return;
@@ -902,10 +1018,7 @@ impl Game<'_> {
         light: u32,
         out: &mut Vec<horizon_client::mesher::Vertex>,
     ) {
-        let Some(rect) = m
-            .cape
-            .as_deref()
-            .and_then(|c| self.gui.atlas.sprites.get(c))
+        let Some(rect) = m.cape.as_deref().and_then(|c| self.gui.atlas.sprites.get(c))
         else {
             return;
         };
@@ -921,7 +1034,10 @@ impl Game<'_> {
         }
         let mut base = horizon_client::mobs::render::base_transform(m, partial, camera);
         if layers.is_some_and(|k| k.contains_key("humanoid")) {
-            base *= glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.053125, 0.06875));
+            base
+                *= glam::Mat4::from_translation(
+                    glam::Vec3::new(0.0, -0.053125, 0.06875),
+                );
         }
         horizon_client::mobs::render::cape(
             m,
@@ -948,13 +1064,11 @@ impl Game<'_> {
             return;
         }
         let sprites = &self.gui.atlas.sprites;
-        // The body's own fallback: a skin with no sprite draws the default.
         let Some(rect) = m
             .skin
             .as_deref()
             .and_then(|s| sprites.get(s))
-            .or_else(|| sprites.get(&m.kind.texture))
-        else {
+            .or_else(|| sprites.get(&m.kind.texture)) else {
             return;
         };
         horizon_client::mobs::render::ears(
@@ -1003,7 +1117,11 @@ impl Game<'_> {
             ),
         ];
         for (count, on_surface, model, texture) in layers {
-            let (true, Some(model), Some(rect)) = (count > 0, model, sprites.get(texture)) else {
+            let (true, Some(model), Some(rect)) = (
+                count > 0,
+                model,
+                sprites.get(texture),
+            ) else {
                 continue;
             };
             horizon_client::mobs::render::stuck_in_body(
@@ -1035,12 +1153,22 @@ impl Game<'_> {
             return;
         };
         let atlas = &self.gui.atlas;
-        let lookup = |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
+        let lookup = |name: &str| {
+            atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1])
+        };
         let base = horizon_client::mobs::render::base_transform(m, partial, camera);
         for left in [true, false] {
             if let Some(variant) = m.extra.shoulder_parrots[usize::from(!left)] {
                 horizon_client::mobs::render::shoulder_parrot(
-                    m, parrot, variant, left, partial, base, &lookup, light, out,
+                    m,
+                    parrot,
+                    variant,
+                    left,
+                    partial,
+                    base,
+                    &lookup,
+                    light,
+                    out,
                 );
             }
         }
@@ -1087,7 +1215,6 @@ impl Game<'_> {
         );
     }
 }
-
 /// `Lighting.Entry.ENTITY_IN_UI` through the entity shader's
 /// `minecraft_mix_light`: the two inventory lights, (0.2, -1, 1) and
 /// (-0.2, -1, 0), with the 0.6 light power and 0.4 ambient. `normal` is the
@@ -1096,10 +1223,10 @@ impl Game<'_> {
 fn entity_in_ui_shade(normal: glam::Vec3) -> f32 {
     const LIGHT_0: glam::Vec3 = glam::Vec3::new(0.2, -1.0, 1.0);
     const LIGHT_1: glam::Vec3 = glam::Vec3::new(-0.2, -1.0, 0.0);
-    let light = LIGHT_0.normalize().dot(normal).max(0.0) + LIGHT_1.normalize().dot(normal).max(0.0);
+    let light = LIGHT_0.normalize().dot(normal).max(0.0)
+        + LIGHT_1.normalize().dot(normal).max(0.0);
     (light * 0.6 + 0.4).min(1.0)
 }
-
 pub(super) fn player_preview_quads(
     mut verts: Vec<horizon_client::mesher::Vertex>,
     gui: glam::Mat4,
@@ -1121,41 +1248,42 @@ pub(super) fn player_preview_quads(
     }
     let mut quads: Vec<(f32, [[f32; 3]; 4], [[f32; 2]; 4], u32)> = Vec::new();
     for (index, q) in verts.as_chunks::<4>().0.iter().enumerate() {
-        let p: [glam::Vec3; 4] =
-            std::array::from_fn(|i| gui.transform_point3(glam::Vec3::from_array(q[i].pos)));
+        let p: [glam::Vec3; 4] = std::array::from_fn(|i| {
+            gui.transform_point3(glam::Vec3::from_array(q[i].pos))
+        });
         let n = (p[1] - p[0]).cross(p[2] - p[0]);
-        // The winding gives inward normals: faces with n.z >= 0 point away.
         if n.z >= 0.0 {
             continue;
         }
         let n = n.normalize_or_zero();
-        let shade = if index * 4 >= flame_start {
-            1.0
-        } else {
-            entity_in_ui_shade(-n)
-        };
+        let shade = if index * 4 >= flame_start { 1.0 } else { entity_in_ui_shade(-n) };
         let c = q[0].color;
         let ch = |s: u32| ((((c >> s) & 255) as f32 * shade) as u32) << s;
         let color = (c & 0xFF00_0000) | ch(0) | ch(8) | ch(16);
         let depth = p.iter().map(|v| v.z).sum::<f32>() / 4.0;
-        quads.push((
-            depth,
-            p.map(|v| v.to_array()),
-            std::array::from_fn(|i| q[i].uv),
-            color,
-        ));
+        quads
+            .push((
+                depth,
+                p.map(|v| v.to_array()),
+                std::array::from_fn(|i| q[i].uv),
+                color,
+            ));
     }
-    // Keep far-to-near order for translucent faces; opaque overlap uses depth.
     quads.sort_by(|a, b| a.0.total_cmp(&b.0));
     quads
 }
-
 /// `Entity.turn` adds the turn to `xRotO` as well as to `xRot`, so the local
 /// player's `getXRot(partialTick)` follows the mouse every frame instead of
 /// easing in over a tick (#3844), while a change the tick made itself (the
 /// pitch a sleeper lies at) still eases in. `pitch_o` is the model's old
 /// pitch; without a model the old pitch is the pitch.
-fn turn_rotation(yaw: f32, pitch: f32, pitch_o: Option<f32>, xo: f64, yo: f64) -> Rotation {
+fn turn_rotation(
+    yaw: f32,
+    pitch: f32,
+    pitch_o: Option<f32>,
+    xo: f64,
+    yo: f64,
+) -> Rotation {
     let mut rotation = Rotation {
         x_rot: pitch,
         y_rot: yaw,
@@ -1165,19 +1293,17 @@ fn turn_rotation(yaw: f32, pitch: f32, pitch_o: Option<f32>, xo: f64, yo: f64) -
     rotation.turn(xo, yo);
     rotation
 }
-
 /// `EntityRenderer.getPackedLightCoords` (`Entity.getLightProbePosition`):
 /// the block containing the entity's eye position, undoing
 /// `AvatarRenderer.getRenderOffset`'s 0.125 crouch drop on the model position.
-pub(super) fn entity_light_block(position: Vec3, crouching: bool, eye_height: f64) -> [i32; 3] {
+pub(super) fn entity_light_block(
+    position: Vec3,
+    crouching: bool,
+    eye_height: f64,
+) -> [i32; 3] {
     let y = position.y + if crouching { 0.125 } else { 0.0 } + eye_height;
-    [
-        position.x.floor() as i32,
-        y.floor() as i32,
-        position.z.floor() as i32,
-    ]
+    [position.x.floor() as i32, y.floor() as i32, position.z.floor() as i32]
 }
-
 /// The player's model's old and new positions for a tick: the player's old
 /// (`Entity.xo`, `yo`, `zo`) and new positions, each 0.125 lower while
 /// crouching. The model is the player itself in vanilla, so
@@ -1191,14 +1317,13 @@ fn player_model_positions(
     was_crouching: bool,
     crouching: bool,
 ) -> (Vec3, Vec3) {
-    let drop =
-        |p: Vec3, crouching: bool| Vec3::new(p.x, p.y - if crouching { 0.125 } else { 0.0 }, p.z);
-    (
-        drop(previous_position, was_crouching),
-        drop(position, crouching),
-    )
+    let drop = |p: Vec3, crouching: bool| Vec3::new(
+        p.x,
+        p.y - if crouching { 0.125 } else { 0.0 },
+        p.z,
+    );
+    (drop(previous_position, was_crouching), drop(position, crouching))
 }
-
 /// The distance `LivingEntity.calculateEntityAnimation` walks the player's
 /// model for a move from `from` to `to`. `omnidirectionalAirMover()` is false
 /// for every player (`Entity`'s, not overridden), so only the horizontal
@@ -1208,37 +1333,29 @@ fn player_walk_distance(from: Vec3, to: Vec3) -> f32 {
     let (dx, dz) = (to.x - from.x, to.z - from.z);
     (dx * dx + dz * dz).sqrt() as f32
 }
-
 #[cfg(test)]
 mod preview_tests {
     use super::*;
     #[test]
     fn the_player_model_rises_with_the_camera_at_levitation_255() {
-        // LivingEntity.travel at Levitation 255: 0.05 * 255 blocks a tick.
         let from = Vec3::new(0.5, 80.0, 0.5);
         let to = Vec3::new(0.5, 92.75, 0.5);
-        // The camera lerps from the old position: so does the body.
         assert_eq!(
-            player_model_positions(from, to, false, false),
-            (from, to),
+            player_model_positions(from, to, false, false), (from, to),
             "the body jumps instead of rising (#3616)"
         );
-        // Any distance, crouching on both ends.
         let far = Vec3::new(40.5, 80.0, 0.5);
         assert_eq!(
-            player_model_positions(from, far, true, true),
-            (Vec3::new(0.5, 79.875, 0.5), Vec3::new(40.5, 79.875, 0.5)),
+            player_model_positions(from, far, true, true), (Vec3::new(0.5, 79.875, 0.5),
+            Vec3::new(40.5, 79.875, 0.5)),
         );
-        // A teleport resets the old position to the new one: no sweep.
         assert_eq!(player_model_positions(to, to, false, false), (to, to));
     }
     #[test]
     fn flying_straight_up_does_not_walk_the_player_model() {
         let from = Vec3::new(0.5, 80.0, 0.5);
-        // Creative flight straight up (#3302) and straight down.
         assert_eq!(player_walk_distance(from, Vec3::new(0.5, 80.375, 0.5)), 0.0);
         assert_eq!(player_walk_distance(from, Vec3::new(0.5, 78.5, 0.5)), 0.0);
-        // Moving sideways while rising walks only the horizontal part.
         let d = player_walk_distance(from, Vec3::new(0.8, 81.0, 0.9));
         assert!((d - 0.5).abs() < 1e-6, "{d}");
     }
@@ -1246,37 +1363,35 @@ mod preview_tests {
     /// renderer lerps it, with turns before and after the tick.
     #[test]
     fn own_head_pitch_follows_the_mouse_between_ticks() {
-        // (pitch, the model's previous head pitch, its head pitch), as
-        // `turn_player` and `tick_player_model` move them.
         let turn = |(pitch, previous, _): (f32, f32, f32), degrees: f32| {
-            let r = turn_rotation(0.0, pitch, Some(previous), 0.0, f64::from(degrees / 0.15));
+            let r = turn_rotation(
+                0.0,
+                pitch,
+                Some(previous),
+                0.0,
+                f64::from(degrees / 0.15),
+            );
             (r.x_rot, r.x_rot_o, r.x_rot)
         };
         let tick = |(pitch, _, head): (f32, f32, f32)| (pitch, head, pitch);
-        let x_rot =
-            |(_, previous, head): (f32, f32, f32), alpha: f32| previous + (head - previous) * alpha;
+        let x_rot = |(_, previous, head): (f32, f32, f32), alpha: f32| {
+            previous + (head - previous) * alpha
+        };
         let at = |state, pitch: f32| {
             for alpha in [0.0, 0.5, 1.0] {
                 let x = x_rot(state, alpha);
                 assert!((x - pitch).abs() < 1e-3, "partial tick {alpha}: {x}");
             }
         };
-        // The arrow keys turn before the frame's ticks: the tick then copies
-        // ends that are already in step.
         let still = (10.0, 10.0, 10.0);
         let state = tick(turn(still, 30.0));
         at(state, 40.0);
-        // The mouse turns after the tick: the head is there at once.
         let state = turn(state, -30.0);
         at(state, 10.0);
-        // The tick laid the head down from 30 to 0: the turn moves both
-        // ends, and the tick's change still eases in.
         let state = turn((0.0, 30.0, 0.0), 10.0);
         assert!((x_rot(state, 0.5) - 25.0).abs() < 1e-3, "{state:?}");
-        // xRotO is clamped as xRot is.
         let r = turn_rotation(0.0, 60.0, Some(80.0), 0.0, 200.0);
         assert_eq!((r.x_rot_o, r.x_rot), (90.0, 90.0));
-        // Without a model the old pitch is the pitch.
         let r = turn_rotation(0.0, 10.0, None, 0.0, 100.0);
         assert_eq!(r.x_rot_o, r.x_rot);
     }
@@ -1297,19 +1412,21 @@ mod preview_tests {
                     color: u32::MAX,
                     light: 0,
                     normal: [0; 4],
-
                     glint_uv: [0.0, 0.0],
                 })
         };
-        // A shield and arm can intersect: neither average depth orders both ends.
         let verts = face([1.0, 1.0, -1.0, -1.0]).chain(face([0.0; 4])).collect();
-        let quads = player_preview_quads(verts, glam::Mat4::IDENTITY, None, &Default::default());
+        let quads = player_preview_quads(
+            verts,
+            glam::Mat4::IDENTITY,
+            None,
+            &Default::default(),
+        );
         assert_eq!(quads.len(), 2);
         let mut batch = HudBatch::new([320, 240]);
         for (_, p, uv, color) in quads {
             batch.quad_3d(p, uv, color);
         }
-        // Its centre is outside this scissor; the visible part must still be drawn.
         batch.depth_since(0, [1.0, 0.0, 2.0, 1.0]);
         assert_eq!(batch.vertices.len(), 12);
         let shield = &batch.vertices[..6];
@@ -1318,20 +1435,16 @@ mod preview_tests {
         assert!(shield[2].depth > arm[2].depth);
         assert_eq!(batch.runs(), vec![(0..12, Blend::Depth([1, 0, 1, 1]))]);
     }
-
     #[test]
     fn the_inventory_preview_is_lit_as_entity_in_ui() {
-        // A face looking at the viewer, up, down, to the right and to the left.
         let shade = |x, y, z| entity_in_ui_shade(glam::Vec3::new(x, y, z));
         assert!((shade(0.0, 0.0, 1.0) - 0.8195).abs() < 1e-3);
-        assert_eq!(shade(0.0, -1.0, 0.0), 1.0);
+        assert_eq!(shade(0.0, - 1.0, 0.0), 1.0);
         assert!((shade(0.0, 1.0, 0.0) - 0.4).abs() < 1e-6);
         assert!((shade(1.0, 0.0, 0.0) - 0.4839).abs() < 1e-3);
-        assert!((shade(-1.0, 0.0, 0.0) - 0.5176).abs() < 1e-3);
-        // Away from the viewer: only the ambient light.
-        assert!((shade(0.0, 0.0, -1.0) - 0.4).abs() < 1e-6);
+        assert!((shade(- 1.0, 0.0, 0.0) - 0.5176).abs() < 1e-3);
+        assert!((shade(0.0, 0.0, - 1.0) - 0.4).abs() < 1e-6);
     }
-
     #[test]
     #[ignore = "requires prepared model data in HORIZON_TEST_RESOURCES"]
     fn player_render_transform_uses_vanilla_avatar_scale() {
@@ -1341,50 +1454,45 @@ mod preview_tests {
         let mut m = Mob::new(1, player_type(&root).unwrap(), Vec3::ZERO, 0.0);
         for (id, expected) in [("minecraft:player", 0.9375), ("minecraft:zombie", 1.0)] {
             Arc::make_mut(&mut m.kind).id = id.into();
-            let transform =
-                horizon_client::mobs::render::base_transform_at(&m, 1.0, glam::Mat4::IDENTITY);
+            let transform = horizon_client::mobs::render::base_transform_at(
+                &m,
+                1.0,
+                glam::Mat4::IDENTITY,
+            );
             for axis in [glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z] {
-                assert!((transform.transform_vector3(axis).length() - expected).abs() < 1e-6);
+                assert!(
+                    (transform.transform_vector3(axis).length() - expected).abs() < 1e-6
+                );
             }
         }
     }
-
     #[test]
     fn an_invisible_player_hides_its_own_body() {
         use horizon_client::{effects::EffectInstance, scoreboard::Scoreboard};
-        // The effect as a server's UpdateMobEffect or a drunk potion adds it.
-        let id = horizon_client::brewing::effect("minecraft:invisibility")
-            .unwrap()
-            .id;
+        let id = horizon_client::brewing::effect("minecraft:invisibility").unwrap().id;
         let mut effects = horizon_client::effects::PlayerEffects::default();
-        assert!(body_visible(own_invisible(&effects, false), None));
+        assert!(body_visible(own_invisible(& effects, false), None));
         effects.add(EffectInstance::new(id, 3600, 0));
         let invisible = own_invisible(&effects, false);
-        assert!(
-            !body_visible(invisible, None),
-            "no team: the body is hidden"
-        );
-        // Entity.isInvisibleTo: a team that sees friendly invisibles sees it.
+        assert!(! body_visible(invisible, None), "no team: the body is hidden");
         let mut board = Scoreboard::default();
         let team = board.add_team("blue");
         assert!(body_visible(invisible, Some(team)));
         team.see_friendly_invisibles = false;
-        assert!(!body_visible(invisible, Some(team)));
+        assert!(! body_visible(invisible, Some(team)));
     }
-
     /// #3788: a pose plugin's `Player.setInvisible(true)` sets only the
     /// shared flag (no effect); `Entity.isInvisible` reads that flag, so the
     /// real body under the pose is not drawn.
     #[test]
     fn the_servers_invisible_flag_hides_the_own_body_without_the_effect() {
         let effects = horizon_client::effects::PlayerEffects::default();
-        assert!(own_invisible(&effects, true));
-        assert!(!body_visible(own_invisible(&effects, true), None));
+        assert!(own_invisible(& effects, true));
+        assert!(! body_visible(own_invisible(& effects, true), None));
         let mut board = horizon_client::scoreboard::Scoreboard::default();
         let team = board.add_team("blue");
-        assert!(body_visible(own_invisible(&effects, true), Some(team)));
+        assert!(body_visible(own_invisible(& effects, true), Some(team)));
     }
-
     /// LivingEntityRenderer.submit: an invisible body is not drawn, its
     /// HumanoidArmorLayer is.
     #[test]
@@ -1415,25 +1523,15 @@ mod preview_tests {
             } else {
                 horizon_client::mobs::render::render_layers
             };
-            render(
-                &m,
-                1.0,
-                glam::DVec3::ZERO,
-                &atlas,
-                0xF0F0,
-                &data,
-                &armour,
-                &mut out,
-            );
+            render(&m, 1.0, glam::DVec3::ZERO, &atlas, 0xF0F0, &data, &armour, &mut out);
             out
         };
         let (shown, hidden) = (draw(true), draw(false));
-        assert!(shown.iter().any(|v| v.uv[0] <= 0.25), "the body draws");
-        assert!(!hidden.is_empty(), "the armour still draws");
-        assert!(hidden.iter().all(|v| v.uv[0] >= 0.5), "only the armour");
+        assert!(shown.iter().any(| v | v.uv[0] <= 0.25), "the body draws");
+        assert!(! hidden.is_empty(), "the armour still draws");
+        assert!(hidden.iter().all(| v | v.uv[0] >= 0.5), "only the armour");
         assert_eq!(hidden.len() * 2, shown.len());
     }
-
     #[test]
     fn burning_inventory_preview_keeps_visible_fullbright_flames() {
         let rect = |u0| horizon_client::hud::Rect {
@@ -1452,38 +1550,27 @@ mod preview_tests {
             let gui = glam::Mat4::from_scale(glam::Vec3::new(30.0, 30.0, -30.0))
                 * glam::Mat4::from_rotation_z(std::f32::consts::PI)
                 * glam::Mat4::from_rotation_x(pitch.to_radians());
-            assert!(player_preview_quads(Vec::new(), gui, None, &sprites).is_empty());
-            let quads = player_preview_quads(Vec::new(), gui, Some((0.6, 1.8)), &sprites);
-            assert!(
-                !quads.is_empty(),
-                "inventory projection must not cull all flames"
+            assert!(player_preview_quads(Vec::new(), gui, None, & sprites).is_empty());
+            let quads = player_preview_quads(
+                Vec::new(),
+                gui,
+                Some((0.6, 1.8)),
+                &sprites,
             );
-            assert!(quads.iter().all(|q| q.3 == 0xffff_ffff));
-            assert!(quads.iter().any(|q| q.2[0][0] <= 0.1));
-            assert!(quads.iter().any(|q| q.2[0][0] >= 0.5));
-            assert!(quads.windows(2).all(|q| q[0].0 <= q[1].0));
+            assert!(! quads.is_empty(), "inventory projection must not cull all flames");
+            assert!(quads.iter().all(| q | q.3 == 0xffff_ffff));
+            assert!(quads.iter().any(| q | q.2[0] [0] <= 0.1));
+            assert!(quads.iter().any(| q | q.2[0] [0] >= 0.5));
+            assert!(quads.windows(2).all(| q | q[0].0 <= q[1].0));
         }
     }
-
     #[test]
     fn sleeping_player_light_probe_stays_below_a_two_block_ceiling() {
-        // In a 2-block-high room (bed at y = 64, air at 65, solid ceiling at 66),
-        // setPosToBed places the sleeper at y = 64 + 0.5625 + 0.125 = 64.6875.
         let in_bed = Vec3::new(10.5, 64.0 + 0.5625 + 0.125, -4.5);
         let sleeping_eye = f64::from(Pose::Sleeping.dimensions(1.0).eye_height);
-        assert_eq!(
-            entity_light_block(in_bed, false, sleeping_eye),
-            [10, 64, -5]
-        );
-        // Using the standing eye height (1.62) while in bed probed y = 66,
-        // inside the ceiling block where light is 0 (#5121).
+        assert_eq!(entity_light_block(in_bed, false, sleeping_eye), [10, 64, - 5]);
         let standing_eye = f64::from(Pose::Standing.dimensions(1.0).eye_height);
-        assert_eq!(
-            entity_light_block(in_bed, false, standing_eye),
-            [10, 66, -5]
-        );
-        // A crouching player on a 7-layer snow block (feet y = 65.75, model y
-        // dropped by 0.125, crouch eye 1.27) still probes at real y + eye = 67.02.
+        assert_eq!(entity_light_block(in_bed, false, standing_eye), [10, 66, - 5]);
         let (_, crouch_model) = player_model_positions(
             Vec3::new(10.5, 65.75, -4.5),
             Vec3::new(10.5, 65.75, -4.5),
@@ -1491,9 +1578,6 @@ mod preview_tests {
             true,
         );
         let crouch_eye = f64::from(Pose::Crouching.dimensions(1.0).eye_height);
-        assert_eq!(
-            entity_light_block(crouch_model, true, crouch_eye),
-            [10, 67, -5]
-        );
+        assert_eq!(entity_light_block(crouch_model, true, crouch_eye), [10, 67, - 5]);
     }
 }
