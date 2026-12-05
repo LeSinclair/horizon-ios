@@ -362,14 +362,22 @@ impl Settings {
                 mods,
                 ..Self::parse(&String::from_utf8_lossy(&bytes))
             },
-            Err(_) => Self {
-                horizon,
-                phone,
-                controller,
-                extras,
-                mods,
-                ..Self::default()
-            },
+            Err(_) => {
+                // The first start: iOS's language where Follow iOS Settings is on.
+                let language = crate::phone::ios_language(&phone);
+                let mut s = Self {
+                    horizon,
+                    phone,
+                    controller,
+                    extras,
+                    mods,
+                    ..Self::default()
+                };
+                if let Some(language) = language {
+                    s.language = language;
+                }
+                s
+            }
         };
         let mut settings = settings;
         // The launcher's preset for this instance, written into the settings once.

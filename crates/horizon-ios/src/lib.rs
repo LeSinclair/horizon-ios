@@ -374,6 +374,67 @@ impl MetalFx {
     }
 }
 
+// ---- iOS settings, ⌘ commands, Siri, external display, nearby play ----
+
+/// Settings › Accessibility › Motion › Reduce Motion.
+pub fn reduce_motion() -> bool {
+    imp::reduce_motion()
+}
+
+/// Dark mode on (`Some(true)`), light (`Some(false)`), unknown off iOS.
+pub fn dark_mode() -> Option<bool> {
+    imp::dark_mode()
+}
+
+/// The first preferred language as iOS writes it (`de-DE`).
+pub fn preferred_language() -> Option<String> {
+    imp::preferred_language()
+}
+
+/// Offer ⌘ + key commands with titles (an iPad lists them while ⌘ is held).
+pub fn set_key_commands(commands: &[(&str, &str)]) {
+    imp::set_key_commands(commands)
+}
+
+/// The keys of the ⌘ commands pressed since the last call.
+pub fn take_key_commands() -> Vec<String> {
+    imp::take_key_commands()
+}
+
+/// Siri suggestions and Spotlight: what the player does now (`continue-world`, `join-server`).
+pub fn donate_activity(kind: &str, title: &str) {
+    imp::donate_activity(kind, title)
+}
+
+/// Text full screen on the phone while the game is on an external display (`None` hides it).
+pub fn set_companion(text: Option<&str>) {
+    imp::set_companion(text)
+}
+
+/// Nearby play: advertise the world open to LAN on `port`.
+pub fn nearby_host(name: &str, port: u16) {
+    imp::nearby_host(name, port)
+}
+
+pub fn nearby_stop_hosting() {
+    imp::nearby_stop_hosting()
+}
+
+/// Nearby play: look for hosts (on while the multiplayer screen is open).
+pub fn nearby_browse(on: bool) {
+    imp::nearby_browse(on)
+}
+
+/// The nearby hosts found: id and name.
+pub fn nearby_hosts() -> Vec<(u32, String)> {
+    imp::nearby_hosts()
+}
+
+/// Join nearby host `id`: the local address for the game to connect to.
+pub fn nearby_join(id: u32) -> Result<String, String> {
+    imp::nearby_join(id)
+}
+
 #[cfg(not(target_os = "ios"))]
 mod imp {
     pub fn haptic(_kind: super::Haptic) {}
@@ -458,6 +519,30 @@ mod imp {
     pub fn poll_mouse() -> Option<super::MouseState> {
         None
     }
+    pub fn reduce_motion() -> bool {
+        false
+    }
+    pub fn dark_mode() -> Option<bool> {
+        None
+    }
+    pub fn preferred_language() -> Option<String> {
+        None
+    }
+    pub fn set_key_commands(_commands: &[(&str, &str)]) {}
+    pub fn take_key_commands() -> Vec<String> {
+        Vec::new()
+    }
+    pub fn donate_activity(_kind: &str, _title: &str) {}
+    pub fn set_companion(_text: Option<&str>) {}
+    pub fn nearby_host(_name: &str, _port: u16) {}
+    pub fn nearby_stop_hosting() {}
+    pub fn nearby_browse(_on: bool) {}
+    pub fn nearby_hosts() -> Vec<(u32, String)> {
+        Vec::new()
+    }
+    pub fn nearby_join(_id: u32) -> Result<String, String> {
+        Err("nearby play needs an iPhone or iPad".into())
+    }
     pub fn keys_down(_codes: &[u16]) -> Option<Vec<u16>> {
         None
     }
@@ -479,6 +564,13 @@ mod imp {
         early_setup, keys_down, poll_mouse, save_to_photos, set_pointer_locked,
         set_volume_buttons, take_quick_action, take_volume_step, watch_shortcuts,
     };
+    mod ui;
+    pub use ui::{
+        dark_mode, donate_activity, preferred_language, reduce_motion, set_companion,
+        set_key_commands, take_key_commands,
+    };
+    mod nearby;
+    pub use nearby::{nearby_browse, nearby_host, nearby_hosts, nearby_join, nearby_stop_hosting};
 
     /// The display link `request_high_frame_rate` made (null before), whose frame rate range
     /// `set_frame_rate` changes. Only touched on the main thread.

@@ -11470,6 +11470,11 @@ impl Game<'_> {
             return Ok(());
         }
         world_loading::world_data_used();
+        // iPhone: Siri suggestions and Spotlight offer this world next time.
+        #[cfg(target_os = "ios")]
+        if create.is_none() {
+            horizon_ios::donate_activity("continue-world", &format!("Continue {}", name.unwrap_or(folder)));
+        }
         if self.defer_world_entry(PendingWorldEntry::Local {
             folder: folder.to_owned(),
             name: name.map(str::to_owned),
@@ -19318,7 +19323,7 @@ fn start_game<'a>(
         settings.render_distance = d;
     }
     horizon_client::ui_style::set(settings.horizon.ui_style);
-    horizon_client::ui_style::set_animations(settings.horizon.menu_animations);
+    horizon_client::ui_style::set_animations(horizon_client::phone::menu_animations(&settings));
     let mut game = Game::new(res, pack, gui, options, settings, audio, prepared)?;
     game.rest_loader = rest_loader;
     game.ui.vanilla_root = vanilla_root;

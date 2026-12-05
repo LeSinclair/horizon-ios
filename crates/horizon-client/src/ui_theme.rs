@@ -39,29 +39,81 @@ pub fn set_preference(dir: &Path, key: &str, value: Option<&str>) {
     let _ = std::fs::write(dir.join("horizon.txt"), out);
 }
 
+/// The launcher's light palette (iPhone: while iOS is in light mode) or the dark one.
+pub fn set_light_theme(on: bool) {
+    color::set_light(on);
+}
+
 /// The dark palette (`horizon_theme::DARK`) in the HUD's colour encoding, plus the
 /// translucent plates the overlays draw over the game.
 pub(crate) mod color {
-    use horizon_theme::DARK as P;
+    use horizon_theme::{DARK, LIGHT, Palette};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static LIGHT_ON: AtomicBool = AtomicBool::new(false);
+    /// The light palette from now on (iPhone: the launcher follows iOS's appearance).
+    pub fn set_light(on: bool) {
+        LIGHT_ON.store(on, Ordering::Relaxed);
+    }
+    fn p() -> &'static Palette {
+        if LIGHT_ON.load(Ordering::Relaxed) { &LIGHT } else { &DARK }
+    }
     pub const fn hex(c: u32, a: u8) -> u32 {
         (a as u32) << 24 | (c & 0xff) << 16 | (c >> 8 & 0xff) << 8 | (c >> 16 & 0xff)
     }
     /// The page, under every veil.
-    pub const BG: u32 = hex(P.page, 255);
-    /// Hover plates, secondary buttons, fields, the segmented track: the
-    /// dark palette's soft plate, as ink over the veil so the plates read the
-    /// same over any backdrop (over the page colour they are `plate_soft`).
-    pub const RAISED: u32 = hex(P.ink, 20);
+    #[allow(non_snake_case)]
+    pub fn BG() -> u32 {
+        hex(p().page, 255)
+    }
+    /// Hover plates, secondary buttons, fields, the segmented track: the palette's soft
+    /// plate, as ink over the veil so the plates read the same over any backdrop.
+    #[allow(non_snake_case)]
+    pub fn RAISED() -> u32 {
+        hex(p().ink, 20)
+    }
     /// Pressed plates and a switch that is off (`plate`, the same way).
-    pub const HOVER: u32 = hex(P.ink, 36);
+    #[allow(non_snake_case)]
+    pub fn HOVER() -> u32 {
+        hex(p().ink, 36)
+    }
     /// One-pixel rules between rows, slider tracks.
-    pub const BORDER: u32 = hex(P.rule, 255);
+    #[allow(non_snake_case)]
+    pub fn BORDER() -> u32 {
+        hex(p().rule, 255)
+    }
     /// Text and selection (`ink`).
-    pub const TEXT: u32 = hex(P.ink, 255);
+    #[allow(non_snake_case)]
+    pub fn TEXT() -> u32 {
+        hex(p().ink, 255)
+    }
     /// Values and secondary text (`ink_soft`).
-    pub const MUTED: u32 = hex(P.ink_soft, 255);
-    pub const ACCENT: u32 = hex(P.accent, 255);
-    pub const ON_ACCENT: u32 = hex(P.on_accent, 255);
+    #[allow(non_snake_case)]
+    pub fn MUTED() -> u32 {
+        hex(p().ink_soft, 255)
+    }
+    #[allow(non_snake_case)]
+    pub fn ACCENT() -> u32 {
+        hex(p().accent, 255)
+    }
+    #[allow(non_snake_case)]
+    pub fn ON_ACCENT() -> u32 {
+        hex(p().on_accent, 255)
+    }
+    /// Cards and toasts (`plate`).
+    #[allow(non_snake_case)]
+    pub fn PLATE() -> u32 {
+        hex(p().plate, 255)
+    }
+    /// Dialogs (`surface`).
+    #[allow(non_snake_case)]
+    pub fn SURFACE() -> u32 {
+        hex(p().surface, 255)
+    }
+    /// The sidebar's plate.
+    #[allow(non_snake_case)]
+    pub fn SIDEBAR() -> u32 {
+        if LIGHT_ON.load(Ordering::Relaxed) { hex(p().plate_soft, 255) } else { hex(0x0b0c11, 255) }
+    }
     pub(crate) fn with_alpha(c: u32, a: f32) -> u32 {
         let base = (c >> 24) as f32;
         (c & 0x00ff_ffff) | ((base * a.clamp(0.0, 1.0)).round() as u32) << 24

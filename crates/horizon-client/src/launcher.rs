@@ -622,6 +622,8 @@ pub enum Action {
     CopyText(String),
     /// Install this app update: its .ipa to SideStore or AltStore, else its release page.
     InstallUpdate { ipa: String, page: String },
+    /// Share this file (the iPhone's share sheet; elsewhere its folder opens).
+    ShareFile(PathBuf),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -641,6 +643,8 @@ pub enum Filter {
     Packs,
     Shaders,
     Native,
+    /// Resource and shader packs from modrinth.com.
+    Modrinth,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -699,6 +703,12 @@ enum Hit {
     /// About: check for an app update now; Auto-update on or off.
     CheckUpdate,
     ToggleAutoUpdate,
+    /// About: zip the logs and share them.
+    SendLog,
+    /// Modrinth: resource packs or shaders; get one; search again.
+    ModrinthKind(crate::modrinth::PackKind),
+    ModrinthGet(String),
+    ModrinthRetry,
 }
 
 /// A scrolling list's offset, with a fling after the finger lets go.
@@ -755,6 +765,10 @@ pub struct Launcher {
     copied_code: Option<String>,
     /// Actions for the app besides the one a tap returns (the code copied before the page opens).
     pending_actions: Vec<Action>,
+    modrinth: crate::modrinth::Shared,
+    modrinth_kind: crate::modrinth::PackKind,
+    /// The packs installed from Modrinth, for the kind and the count of finished installs.
+    modrinth_installed: Option<(crate::modrinth::PackKind, usize, HashMap<String, String>)>,
     /// Setup's height as last drawn (its list scrolls).
     setup_height: f32,
     /// The selected instance's performance preset as last read from its `horizon-phone.txt`.
@@ -889,6 +903,9 @@ impl Launcher {
             modal_scroll: (0.0, 0.0),
             copied_code: None,
             pending_actions: Vec::new(),
+            modrinth: Arc::default(),
+            modrinth_kind: crate::modrinth::PackKind::Resource,
+            modrinth_installed: None,
             update: update_state(),
             update_prefs: crate::app_update::Prefs::load(&home_root),
             update_shown: None,
@@ -1292,6 +1309,27 @@ impl Launcher {
                 ui_sounds::play(if self.update_prefs.auto { Sfx::ToggleOn } else { Sfx::ToggleOff });
                 self.update_prefs.save(&self.home.root);
             }
+            Hit::SendLog => {
+                ui_sounds::play(Sfx::Tap);
+                let version = crate::app_update::current_version()
+                    .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
+                match crate::log_bundle::write(&self.home.root, &self.current().dir.clone(), &version) {
+                    Ok(path) => return Some(Action::ShareFile(path)),
+                    Err(e) => self.news(e, true),
+                }
+            }
+            Hit::ModrinthKind(kind) => {
+                self.modrinth_kind = kind;
+                self.scroll.entry(Tab::Browse).or_default().offset = 0.0;
+            }
+            Hit::ModrinthRetry => {
+                crate::modrinth::search(&self.modrinth, self.modrinth_kind, &self.search.clone());
+            }
+            Hit::ModrinthGet(id) => {
+                ui_sounds::play(Sfx::Tap);
+                let dir = self.home.root.join(self.modrinth_kind.folder());
+                crate::modrinth::install(&self.modrinth, &id, dir);
+            }
         }
         None
     }
@@ -1545,7 +1583,7 @@ impl Launcher {
         }
         self.hits.clear();
         let (w, h) = (ui.w, ui.h);
-        ui.rounded(0.0, 0.0, w, h, 0.0, color::BG);
+        ui.rounded(0.0, 0.0, w, h, 0.0, color::BG());
         // A violet dusk over the top, the logo's horizon.
         ui.gradient(0.0, 0.0, w, h * 0.45, color::hex(0x2a2160, 140), color::hex(0x2a2160, 0));
         let narrow = w < 760.0;
@@ -1593,18 +1631,18 @@ impl Launcher {
 
     fn draw_sidebar(&mut self, ui: &mut Ui, width: f32, dt: f32) {
         let h = ui.h;
-        ui.rounded(0.0, 0.0, width, h, 0.0, color::hex(0x0b0c11, 200));
-        ui.rounded(width - 1.0, 0.0, 1.0, h, 0.0, color::BORDER);
+        ui.rounded(0.0, 0.0, width, h, 0.0, color::with_alpha(color::SIDEBAR(), 0.78));
+        ui.rounded(width - 1.0, 0.0, 1.0, h, 0.0, color::BORDER());
         // The logo: two bars over the violet line, and the wordmark.
         let (lx, ly) = (PAD, PAD + 4.0);
-        ui.rounded(lx, ly, 5.0, 10.0, 1.0, color::TEXT);
-        ui.rounded(lx + 12.0, ly, 5.0, 10.0, 1.0, color::TEXT);
-        ui.rounded(lx - 3.0, ly + 12.0, 23.0, 2.0, 1.0, color::ACCENT);
-        ui.rounded(lx, ly + 16.0, 5.0, 8.0, 1.0, color::with_alpha(color::TEXT, 0.3));
-        ui.rounded(lx + 12.0, ly + 16.0, 5.0, 8.0, 1.0, color::with_alpha(color::TEXT, 0.3));
-        ui.text(Face::SemiBold, 22.0, lx + 32.0, ly - 4.0, color::TEXT, "Horizon");
+        ui.rounded(lx, ly, 5.0, 10.0, 1.0, color::TEXT());
+        ui.rounded(lx + 12.0, ly, 5.0, 10.0, 1.0, color::TEXT());
+        ui.rounded(lx - 3.0, ly + 12.0, 23.0, 2.0, 1.0, color::ACCENT());
+        ui.rounded(lx, ly + 16.0, 5.0, 8.0, 1.0, color::with_alpha(color::TEXT(), 0.3));
+        ui.rounded(lx + 12.0, ly + 16.0, 5.0, 8.0, 1.0, color::with_alpha(color::TEXT(), 0.3));
+        ui.text(Face::SemiBold, 22.0, lx + 32.0, ly - 4.0, color::TEXT(), "Horizon");
         let mut y = ly + 44.0;
-        ui.text(Face::Mono, 11.0, PAD, y, color::MUTED, "INSTANCES");
+        ui.text(Face::Mono, 11.0, PAD, y, color::MUTED(), "INSTANCES");
         y += 26.0;
         let list_top = y;
         let bottom = h - PAD - 44.0 - GAP;
@@ -1619,8 +1657,8 @@ impl Launcher {
         let sy = self.select_anim.get_or_insert(target);
         *sy += (target - *sy) * (1.0 - (-16.0 * dt).exp());
         let sy = *sy;
-        ui.rounded(12.0, sy, width - 24.0, ROW - 8.0, 12.0, color::RAISED);
-        ui.rounded(12.0, sy + 14.0, 3.0, ROW - 36.0, 1.5, color::ACCENT);
+        ui.rounded(12.0, sy, width - 24.0, ROW - 8.0, 12.0, color::RAISED());
+        ui.rounded(12.0, sy + 14.0, 3.0, ROW - 36.0, 1.5, color::ACCENT());
         let rows: Vec<(String, String, bool)> = self
             .instances
             .iter()
@@ -1633,12 +1671,12 @@ impl Launcher {
             }
             let r = [12.0, ry, width - 24.0, ROW - 8.0];
             if inside(r, self.pointer) && self.down.is_some() && *id != self.selected {
-                ui.rounded(r[0], r[1], r[2], r[3], 12.0, color::with_alpha(color::RAISED, 0.6));
+                ui.rounded(r[0], r[1], r[2], r[3], 12.0, color::with_alpha(color::RAISED(), 0.6));
             }
             let name = ellipsize(ui, Face::Medium, 15.0, name, width - 60.0);
-            ui.text(Face::Medium, 15.0, 28.0, ry + 8.0, color::TEXT, &name);
+            ui.text(Face::Medium, 15.0, 28.0, ry + 8.0, color::TEXT(), &name);
             let sub = if *default { "Default" } else { "Instance" };
-            ui.text(Face::Regular, 12.0, 28.0, ry + 29.0, color::MUTED, sub);
+            ui.text(Face::Regular, 12.0, 28.0, ry + 29.0, color::MUTED(), sub);
             self.hits.push((r, Hit::Select(id.clone())));
         }
         ui.clip_since(start, 0.0, list_top - 4.0, width, bottom - list_top + 4.0);
@@ -1657,7 +1695,7 @@ impl Launcher {
         // Header: the instance and Play.
         let play_w = 168.0;
         let title = ellipsize(ui, Face::SemiBold, 30.0, &current.name, width - play_w - 24.0);
-        ui.text(Face::SemiBold, 30.0, x, PAD + 2.0, color::TEXT, &title);
+        ui.text(Face::SemiBold, 30.0, x, PAD + 2.0, color::TEXT(), &title);
         let mods_on = self.enabled.len();
         let sub = format!(
             "{} · {} mod{} on · worlds shared with every instance",
@@ -1666,27 +1704,27 @@ impl Launcher {
             if mods_on == 1 { "" } else { "s" }
         );
         let sub = ellipsize(ui, Face::Regular, 13.0, &sub, width - play_w - 24.0);
-        ui.text(Face::Regular, 13.0, x, PAD + 46.0, color::MUTED, &sub);
+        ui.text(Face::Regular, 13.0, x, PAD + 46.0, color::MUTED(), &sub);
         // Play: the accent pill with a soft breathing glow.
         let pr = [right - play_w, PAD + 6.0, play_w, 52.0];
         self.play_at = (pr[0] + pr[2] / 2.0, pr[1] + pr[3] / 2.0);
         let pressed = inside(pr, self.pointer) && self.down.is_some();
         let glow = 0.18 + 0.08 * (t * 2.0).sin();
-        ui.rounded(pr[0] - 6.0, pr[1] - 6.0, pr[2] + 12.0, pr[3] + 12.0, 32.0, color::with_alpha(color::ACCENT, glow));
+        ui.rounded(pr[0] - 6.0, pr[1] - 6.0, pr[2] + 12.0, pr[3] + 12.0, 32.0, color::with_alpha(color::ACCENT(), glow));
         ui.rounded(
             pr[0],
             pr[1],
             pr[2],
             pr[3],
             26.0,
-            if pressed { color::with_alpha(color::ACCENT, 0.8) } else { color::ACCENT },
+            if pressed { color::with_alpha(color::ACCENT(), 0.8) } else { color::ACCENT() },
         );
         let lw = ui.measure(Face::SemiBold, 18.0, "Play");
         // A play triangle before the word.
         let tx = pr[0] + (pr[2] - lw - 22.0) / 2.0;
         let cy = pr[1] + pr[3] / 2.0;
-        tri(ui, tx, cy, 12.0, color::ON_ACCENT);
-        ui.text_line(Face::SemiBold, 18.0, pr[3], tx + 22.0, pr[1], color::ON_ACCENT, "Play");
+        tri(ui, tx, cy, 12.0, color::ON_ACCENT());
+        ui.text_line(Face::SemiBold, 18.0, pr[3], tx + 22.0, pr[1], color::ON_ACCENT(), "Play");
         self.hits.push((pr, Hit::Play));
         // Rename / Delete.
         let mut bx = x;
@@ -1730,7 +1768,7 @@ impl Launcher {
                 15.0,
                 tx,
                 ty,
-                if on { color::TEXT } else { color::MUTED },
+                if on { color::TEXT() } else { color::MUTED() },
                 label,
             );
             if on {
@@ -1743,8 +1781,8 @@ impl Launcher {
         let k = 1.0 - (-18.0 * dt).exp();
         anim.0 += (under.0 - anim.0) * k;
         anim.1 += (under.1 - anim.1) * k;
-        ui.rounded(x, ty + 30.0, width, 1.0, 0.0, color::BORDER);
-        ui.rounded(anim.0, ty + 28.0, anim.1, 3.0, 1.5, color::ACCENT);
+        ui.rounded(x, ty + 30.0, width, 1.0, 0.0, color::BORDER());
+        ui.rounded(anim.0, ty + 28.0, anim.1, 3.0, 1.5, color::ACCENT());
         let top = ty + 44.0;
         let area = [x, top, width, h - top - PAD];
         self.list_area = area;
@@ -1794,7 +1832,7 @@ impl Launcher {
         if max > 0.0 {
             let bar_h = (area[3] * area[3] / content).max(30.0);
             let by = area[1] + (area[3] - bar_h) * (offset / max).clamp(0.0, 1.0);
-            ui.rounded(area[0] + area[2] + 2.0, by, 3.0, bar_h, 1.5, color::with_alpha(color::TEXT, 0.25));
+            ui.rounded(area[0] + area[2] + 2.0, by, 3.0, bar_h, 1.5, color::with_alpha(color::TEXT(), 0.25));
         }
     }
 
@@ -1810,13 +1848,13 @@ impl Launcher {
             for (id, title, summary, _) in built_in {
                 let on = home.native_on(&current, id);
                 let r = [area[0], y, area[2], ROW];
-                ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED, 0.7));
+                ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED(), 0.7));
                 let bw = ui.measure(Face::Mono, 10.0, "BUILT IN") + 12.0;
                 ui.rounded(r[0] + 16.0, y + 11.0, bw, 18.0, 5.0, color::hex(0x9a86ff, 50));
-                ui.text_line(Face::Mono, 10.0, 18.0, r[0] + 22.0, y + 11.0, color::ACCENT, "BUILT IN");
-                ui.text(Face::Medium, 15.0, r[0] + 24.0 + bw, y + 8.0, color::TEXT, title);
+                ui.text_line(Face::Mono, 10.0, 18.0, r[0] + 22.0, y + 11.0, color::ACCENT(), "BUILT IN");
+                ui.text(Face::Medium, 15.0, r[0] + 24.0 + bw, y + 8.0, color::TEXT(), title);
                 let desc = ellipsize(ui, Face::Regular, 12.0, summary, area[2] - 110.0);
-                ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 34.0, color::MUTED, &desc);
+                ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 34.0, color::MUTED(), &desc);
                 let sw = [r[0] + r[2] - 70.0, y + (ROW - 28.0) / 2.0, 50.0, 28.0];
                 switch(ui, sw, on);
                 me.hits.push((r, Hit::Details(id.to_owned())));
@@ -1826,10 +1864,10 @@ impl Launcher {
             for (i, m) in library.iter().enumerate() {
                 let on = me.enabled.contains(&m.id);
                 let r = [area[0], y, area[2], ROW];
-                ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED, 0.7));
+                ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED(), 0.7));
                 let text_w = area[2] - 110.0;
                 let title = ellipsize(ui, Face::Medium, 15.0, &format!("{}  {}", m.name, m.version), text_w);
-                ui.text(Face::Medium, 15.0, r[0] + 18.0, y + 10.0, color::TEXT, &title);
+                ui.text(Face::Medium, 15.0, r[0] + 18.0, y + 10.0, color::TEXT(), &title);
                 let info = me.mod_info(&m.id);
                 let desc = if !info.summary.is_empty() {
                     info.summary.as_str()
@@ -1839,7 +1877,7 @@ impl Launcher {
                     m.description.as_str()
                 };
                 let desc = ellipsize(ui, Face::Regular, 12.0, desc, text_w);
-                ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 34.0, color::MUTED, &desc);
+                ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 34.0, color::MUTED(), &desc);
                 let sw = [r[0] + r[2] - 70.0, y + (ROW - 28.0) / 2.0, 50.0, 28.0];
                 switch(ui, sw, on);
                 me.hits.push((r, Hit::Details(m.id.clone())));
@@ -1855,7 +1893,7 @@ impl Launcher {
                     area[2] - 8.0,
                 );
                 for line in lines {
-                    ui.text(Face::Regular, 13.0, area[0] + 4.0, y + 8.0, color::MUTED, &line);
+                    ui.text(Face::Regular, 13.0, area[0] + 4.0, y + 8.0, color::MUTED(), &line);
                     y += 20.0;
                 }
             } else {
@@ -1864,14 +1902,41 @@ impl Launcher {
                     12.0,
                     area[0] + 4.0,
                     y + 6.0,
-                    color::MUTED,
+                    color::MUTED(),
                     "A mod that's on here is copied into this instance. It loads when you press Play.",
                 );
             }
         });
     }
 
+    /// The Browse tab's filter chips along the top.
+    fn browse_chips(&mut self, ui: &mut Ui, area: [f32; 4]) {
+        // Filter chips.
+        let mut cx = area[0];
+        for (label, f) in [
+            ("All", Filter::All),
+            ("Content mods", Filter::Content),
+            ("Resource packs", Filter::Packs),
+            ("Shaders", Filter::Shaders),
+            ("Native", Filter::Native),
+            ("Modrinth", Filter::Modrinth),
+        ] {
+            let lw = ui.measure(Face::Medium, 12.0, label) + 24.0;
+            let r = [cx, area[1], lw, 28.0];
+            let on = self.filter == f;
+            ui.rounded(r[0], r[1], r[2], r[3], 14.0, if on { color::ACCENT() } else { color::RAISED() });
+            ui.text_line(Face::Medium, 12.0, 28.0, cx + 12.0, area[1], if on { color::ON_ACCENT() } else { color::TEXT() }, label);
+            self.hits.push((r, Hit::Filter(f)));
+            cx += lw + GAP;
+        }
+    }
+
     fn draw_browse(&mut self, ui: &mut Ui, area: [f32; 4], t: f32) {
+        if self.filter == Filter::Modrinth {
+            self.browse_chips(ui, area);
+            let area = [area[0], area[1] + 40.0, area[2], area[3] - 40.0];
+            return self.draw_modrinth(ui, area, t);
+        }
         let (index, jobs) = {
             let r = self.registry.lock().unwrap();
             (r.index.clone(), r.jobs.clone())
@@ -1887,27 +1952,11 @@ impl Launcher {
             }
             _ => {
                 spinner(ui, area[0] + area[2] / 2.0, area[1] + 80.0, t);
-                ui.text_centered(Face::Regular, 13.0, area[0] + area[2] / 2.0, area[1] + 110.0, color::MUTED, "Loading the official mod list…");
+                ui.text_centered(Face::Regular, 13.0, area[0] + area[2] / 2.0, area[1] + 110.0, color::MUTED(), "Loading the official mod list…");
                 return;
             }
         };
-        // Filter chips.
-        let mut cx = area[0];
-        for (label, f) in [
-            ("All", Filter::All),
-            ("Content mods", Filter::Content),
-            ("Resource packs", Filter::Packs),
-            ("Shaders", Filter::Shaders),
-            ("Native", Filter::Native),
-        ] {
-            let lw = ui.measure(Face::Medium, 12.0, label) + 24.0;
-            let r = [cx, area[1], lw, 28.0];
-            let on = self.filter == f;
-            ui.rounded(r[0], r[1], r[2], r[3], 14.0, if on { color::ACCENT } else { color::RAISED });
-            ui.text_line(Face::Medium, 12.0, 28.0, cx + 12.0, area[1], if on { color::ON_ACCENT } else { color::TEXT }, label);
-            self.hits.push((r, Hit::Filter(f)));
-            cx += lw + GAP;
-        }
+        self.browse_chips(ui, area);
         let area = [area[0], area[1] + 40.0, area[2], area[3] - 40.0];
         let filter = self.filter;
         let mut projects: Vec<Project> = index
@@ -1919,6 +1968,7 @@ impl Launcher {
                 Filter::Packs => p.kind == Kind::ResourcePack,
                 Filter::Shaders => p.kind == Kind::Shader,
                 Filter::Native => p.kind == Kind::NativeMod,
+                Filter::Modrinth => false,
             })
             .cloned()
             .collect();
@@ -1938,7 +1988,7 @@ impl Launcher {
             let mut y = y0;
             for p in &projects {
                 let r = [area[0], y, area[2], row];
-                ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED, 0.7));
+                ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED(), 0.7));
                 me.hits.push((r, Hit::Details(p.id.clone())));
                 let (badge, badge_colour) = match p.kind {
                     Kind::Mod => ("CONTENT", 0x45c27a),
@@ -1959,9 +2009,9 @@ impl Launcher {
                     version.map_or("", |v| v.version.as_str())
                 );
                 let title = ellipsize(ui, Face::Medium, 15.0, &title, text_w);
-                ui.text(Face::Medium, 15.0, r[0] + 24.0 + bw, y + 10.0, color::TEXT, &title);
+                ui.text(Face::Medium, 15.0, r[0] + 24.0 + bw, y + 10.0, color::TEXT(), &title);
                 let summary = ellipsize(ui, Face::Regular, 12.0, &p.summary, area[2] - 190.0);
-                ui.text(Face::Regular, 12.0, r[0] + 16.0, y + 40.0, color::MUTED, &summary);
+                ui.text(Face::Regular, 12.0, r[0] + 16.0, y + 40.0, color::MUTED(), &summary);
                 // The button: what a tap does now.
                 let installed = match p.kind {
                     Kind::Mod => library.contains(&p.id),
@@ -1987,15 +2037,123 @@ impl Launcher {
                 let b = [r[0] + r[2] - lw - 16.0, y + (row - 34.0) / 2.0, lw, 34.0];
                 let pressed = active && inside(b, me.pointer) && me.down.is_some();
                 if active {
-                    ui.rounded(b[0], b[1], b[2], b[3], 17.0, if pressed { color::with_alpha(color::ACCENT, 0.75) } else { color::ACCENT });
-                    ui.text_line(Face::Medium, 13.0, 34.0, b[0] + 16.0, b[1], color::ON_ACCENT, label);
+                    ui.rounded(b[0], b[1], b[2], b[3], 17.0, if pressed { color::with_alpha(color::ACCENT(), 0.75) } else { color::ACCENT() });
+                    ui.text_line(Face::Medium, 13.0, 34.0, b[0] + 16.0, b[1], color::ON_ACCENT(), label);
                     me.hits.push((b, Hit::Get(p.id.clone())));
                 } else {
-                    ui.border(b[0], b[1], b[2], b[3], 17.0, color::BORDER);
-                    ui.text_line(Face::Medium, 13.0, 34.0, b[0] + 16.0, b[1], color::MUTED, label);
+                    ui.border(b[0], b[1], b[2], b[3], 17.0, color::BORDER());
+                    ui.text_line(Face::Medium, 13.0, 34.0, b[0] + 16.0, b[1], color::MUTED(), label);
                 }
                 y += row + GAP;
             }
+        });
+    }
+
+    /// Browse › Modrinth: resource packs or shaders from modrinth.com, a search field, Get.
+    fn draw_modrinth(&mut self, ui: &mut Ui, area: [f32; 4], t: f32) {
+        use crate::modrinth::{Job as MJob, PackKind, Search};
+        let pressed = |me: &Self, r: [f32; 4]| inside(r, me.pointer) && me.down.is_some();
+        // Resource packs | Shaders, then the search field.
+        let mut x = area[0];
+        for (label, kind) in [("Resource packs", PackKind::Resource), ("Shaders", PackKind::Shader)] {
+            let w = ui.measure(Face::Medium, 13.0, label) + 32.0;
+            let r = [x, area[1], w, 36.0];
+            button(ui, r, label, self.modrinth_kind == kind, pressed(self, r));
+            self.hits.push((r, Hit::ModrinthKind(kind)));
+            x += w + GAP;
+        }
+        let field = [x, area[1], (area[0] + area[2] - x).max(120.0), 36.0];
+        ui.rounded(field[0], field[1], field[2], field[3], 18.0, color::RAISED());
+        if self.search_focused {
+            ui.border(field[0], field[1], field[2], field[3], 18.0, color::ACCENT());
+        }
+        let (shown, shade) = if self.search.is_empty() {
+            ("Search Modrinth", color::MUTED())
+        } else {
+            (self.search.as_str(), color::TEXT())
+        };
+        let tw = ui.text_line(Face::Regular, 14.0, 36.0, field[0] + 18.0, field[1], shade, shown);
+        if self.search_focused && (self.started.elapsed().as_secs_f32() * 2.0) as i32 % 2 == 0 {
+            let cx = field[0] + 18.0 + if self.search.is_empty() { 0.0 } else { tw } + 1.0;
+            ui.rounded(cx, field[1] + 9.0, 1.5, 18.0, 0.0, color::ACCENT());
+        }
+        self.hits.push((field, Hit::Search));
+        let area = [area[0], area[1] + 48.0, area[2], area[3] - 48.0];
+        // A new search once the words are typed (Return or a tap elsewhere).
+        let kind = self.modrinth_kind;
+        let query = self.search.trim().to_owned();
+        let (search, jobs) = {
+            let s = self.modrinth.lock().unwrap_or_else(|e| e.into_inner());
+            (s.search.clone(), s.jobs.clone())
+        };
+        if !self.search_focused && search.of() != Some((kind, query.as_str())) {
+            crate::modrinth::search(&self.modrinth, kind, &query);
+        }
+        let projects = match search {
+            Search::Done { kind: k, projects, .. } if k == kind => projects,
+            Search::Failed { error, .. } => {
+                empty(ui, area, "Modrinth didn't answer", &error);
+                let r = [area[0] + area[2] / 2.0 - 60.0, area[1] + 150.0, 120.0, 36.0];
+                small_button(ui, r, "Try again", false);
+                self.hits.push((r, Hit::ModrinthRetry));
+                return;
+            }
+            _ => {
+                spinner(ui, area[0] + area[2] / 2.0, area[1] + 80.0, t);
+                ui.text_centered(Face::Regular, 13.0, area[0] + area[2] / 2.0, area[1] + 110.0, color::MUTED(), "Searching Modrinth…");
+                return;
+            }
+        };
+        if projects.is_empty() {
+            empty(ui, area, "Nothing found", "Try other words.");
+            return;
+        }
+        let done = jobs.values().filter(|j| matches!(j, MJob::Done(_))).count();
+        if self.modrinth_installed.as_ref().is_none_or(|(k, n, _)| *k != kind || *n != done) {
+            let dir = self.home.root.join(kind.folder());
+            self.modrinth_installed = Some((kind, done, crate::modrinth::installed(&dir)));
+        }
+        let installed = self.modrinth_installed.as_ref().map(|(_, _, i)| i.clone()).unwrap_or_default();
+        let row = ROW + 8.0;
+        let content = projects.len() as f32 * (row + GAP) + 28.0;
+        self.list(ui, area, content, |me, ui, y0| {
+            let mut y = y0;
+            for p in &projects {
+                let r = [area[0], y, area[2], row];
+                ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED(), 0.7));
+                let downloads = match p.downloads {
+                    n if n >= 1_000_000 => format!("{:.1}M", n as f64 / 1e6),
+                    n if n >= 1_000 => format!("{:.0}k", n as f64 / 1e3),
+                    n => n.to_string(),
+                };
+                let title = ellipsize(ui, Face::Medium, 15.0, &p.title, area[2] - 260.0);
+                let tw = ui.measure(Face::Medium, 15.0, &title);
+                ui.text(Face::Medium, 15.0, r[0] + 16.0, y + 10.0, color::TEXT(), &title);
+                ui.text(Face::Mono, 11.0, r[0] + 26.0 + tw, y + 13.0, color::MUTED(), &format!("↓ {downloads}"));
+                let summary = ellipsize(ui, Face::Regular, 12.0, &p.description, area[2] - 190.0);
+                ui.text(Face::Regular, 12.0, r[0] + 16.0, y + 40.0, color::MUTED(), &summary);
+                let (label, active) = match jobs.get(&p.id) {
+                    Some(MJob::Working) => ("Getting…", false),
+                    Some(MJob::Done(_)) => ("Installed", false),
+                    _ if installed.contains_key(&p.id) => ("Installed", false),
+                    Some(MJob::Failed(_)) => ("Retry", true),
+                    None => ("Get", true),
+                };
+                let lw = ui.measure(Face::Medium, 13.0, label) + 32.0;
+                let b = [r[0] + r[2] - lw - 16.0, y + (row - 34.0) / 2.0, lw, 34.0];
+                let down = active && inside(b, me.pointer) && me.down.is_some();
+                if active {
+                    ui.rounded(b[0], b[1], b[2], b[3], 17.0, if down { color::with_alpha(color::ACCENT(), 0.75) } else { color::ACCENT() });
+                    ui.text_line(Face::Medium, 13.0, 34.0, b[0] + 16.0, b[1], color::ON_ACCENT(), label);
+                    me.hits.push((b, Hit::ModrinthGet(p.id.clone())));
+                } else {
+                    ui.border(b[0], b[1], b[2], b[3], 17.0, color::BORDER());
+                    ui.text_line(Face::Medium, 13.0, 34.0, b[0] + 16.0, b[1], color::MUTED(), label);
+                }
+                y += row + GAP;
+            }
+            let note = "From modrinth.com. Turn packs on in Options › Resource Packs or Shader Packs.";
+            ui.text(Face::Regular, 11.0, area[0] + 4.0, y + 6.0, color::MUTED(), note);
         });
     }
 
@@ -2013,19 +2171,19 @@ impl Launcher {
         let home = self.home.clone();
         // The search field.
         let field = [area[0], area[1], area[2], 38.0];
-        ui.rounded(field[0], field[1], field[2], field[3], 19.0, color::RAISED);
+        ui.rounded(field[0], field[1], field[2], field[3], 19.0, color::RAISED());
         if self.search_focused {
-            ui.border(field[0], field[1], field[2], field[3], 19.0, color::ACCENT);
+            ui.border(field[0], field[1], field[2], field[3], 19.0, color::ACCENT());
         }
         let (shown, shade) = if self.search.is_empty() {
-            ("Search built-in mods", color::MUTED)
+            ("Search built-in mods", color::MUTED())
         } else {
-            (self.search.as_str(), color::TEXT)
+            (self.search.as_str(), color::TEXT())
         };
         let tw = ui.text_line(Face::Regular, 14.0, 38.0, field[0] + 18.0, field[1], shade, shown);
         if self.search_focused && (self.started.elapsed().as_secs_f32() * 2.0) as i32 % 2 == 0 {
             let x = field[0] + 18.0 + if self.search.is_empty() { 0.0 } else { tw } + 1.0;
-            ui.rounded(x, field[1] + 10.0, 1.5, 18.0, 0.0, color::ACCENT);
+            ui.rounded(x, field[1] + 10.0, 1.5, 18.0, 0.0, color::ACCENT());
         }
         self.hits.push((field, Hit::Search));
         let area = [area[0], area[1] + 50.0, area[2], area[3] - 50.0];
@@ -2059,31 +2217,31 @@ impl Launcher {
         self.list(ui, area, content, |me, ui, y0| {
             let mut y = y0;
             for line in &lines {
-                ui.text(Face::Regular, 13.0, area[0], y, color::MUTED, line);
+                ui.text(Face::Regular, 13.0, area[0], y, color::MUTED(), line);
                 y += 20.0;
             }
             y += 16.0;
             if groups.is_empty() {
                 let text = if built.is_empty() { "None in this build." } else { "No built-in mod matches." };
-                ui.text(Face::Regular, 13.0, area[0] + 4.0, y + 8.0, color::MUTED, text);
+                ui.text(Face::Regular, 13.0, area[0] + 4.0, y + 8.0, color::MUTED(), text);
                 y += ROW + GAP;
             }
             for (category, mods) in &groups {
                 let on_count = mods.iter().filter(|(id, _, _)| home.native_on(&current, id)).count();
                 let head = format!("{}  ·  {on_count}/{} ON", category.to_uppercase(), mods.len());
-                ui.text(Face::Mono, 11.0, area[0], y + 6.0, color::MUTED, &head);
+                ui.text(Face::Mono, 11.0, area[0], y + 6.0, color::MUTED(), &head);
                 y += 34.0;
                 for (id, version, info) in mods {
                     let on = home.native_on(&current, id);
                     let r = [area[0], y, area[2], ROW];
-                    ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED, 0.7));
+                    ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED(), 0.7));
                     me.hits.push((r, Hit::Details(id.clone())));
                     let text_w = area[2] - 110.0;
                     let title = ellipsize(ui, Face::Medium, 15.0, &format!("{}  {version}", info.name), text_w);
-                    ui.text(Face::Medium, 15.0, r[0] + 18.0, y + 10.0, color::TEXT, &title);
+                    ui.text(Face::Medium, 15.0, r[0] + 18.0, y + 10.0, color::TEXT(), &title);
                     let summary = if info.summary.is_empty() { id.as_str() } else { info.summary.as_str() };
                     let summary = ellipsize(ui, Face::Regular, 12.0, summary, text_w);
-                    ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 34.0, color::MUTED, &summary);
+                    ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 34.0, color::MUTED(), &summary);
                     let sw = [r[0] + r[2] - 70.0, y + (ROW - 28.0) / 2.0, 50.0, 28.0];
                     switch(ui, sw, on);
                     me.hits.push((grow(sw, 10.0), Hit::ToggleNative(id.clone(), !on)));
@@ -2091,14 +2249,14 @@ impl Launcher {
                 }
             }
             if !queue.is_empty() {
-                ui.text(Face::Mono, 11.0, area[0], y + 6.0, color::MUTED, "WISH LIST (NOT IN THIS BUILD YET)");
+                ui.text(Face::Mono, 11.0, area[0], y + 6.0, color::MUTED(), "WISH LIST (NOT IN THIS BUILD YET)");
                 y += 30.0;
             }
             for q in &queue {
                 let r = [area[0], y, area[2], ROW];
-                ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED, 0.7));
-                ui.text(Face::Medium, 15.0, r[0] + 18.0, y + 10.0, color::TEXT, &format!("{}  {}", q.name, q.version));
-                ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 34.0, color::MUTED, "Comes with a later app update");
+                ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED(), 0.7));
+                ui.text(Face::Medium, 15.0, r[0] + 18.0, y + 10.0, color::TEXT(), &format!("{}  {}", q.name, q.version));
+                ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 34.0, color::MUTED(), "Comes with a later app update");
                 let b = [r[0] + r[2] - 110.0, y + (ROW - 32.0) / 2.0, 92.0, 32.0];
                 small_button(ui, b, "Remove", inside(b, me.pointer) && me.down.is_some());
                 me.hits.push((b, Hit::Unqueue(q.id.clone())));
@@ -2132,15 +2290,15 @@ impl Launcher {
         let width = area[2];
         let mut y = y0;
         let card = |ui: &mut Ui, y: f32, h: f32| {
-            ui.rounded(area[0], y, width, h, 14.0, color::with_alpha(color::RAISED, 0.7));
+            ui.rounded(area[0], y, width, h, 14.0, color::with_alpha(color::RAISED(), 0.7));
         };
         let step = |ui: &mut Ui, n: &str, done: bool, y: f32| {
             let c = (area[0] + 30.0, y + 30.0);
             // `disc` draws in the GUI's pixels, the rest in dp.
             let k = ui.batch.width / ui.w;
-            disc(ui, (c.0 * k, c.1 * k), 13.0 * k, if done { color::hex(0x45c27a, 255) } else { color::with_alpha(color::ACCENT, 0.9) });
+            disc(ui, (c.0 * k, c.1 * k), 13.0 * k, if done { color::hex(0x45c27a, 255) } else { color::with_alpha(color::ACCENT(), 0.9) });
             // Green once that step is done.
-            ui.text_centered(Face::SemiBold, 13.0, c.0, c.1 - 9.0, color::ON_ACCENT, n);
+            ui.text_centered(Face::SemiBold, 13.0, c.0, c.1 - 9.0, color::ON_ACCENT(), n);
         };
         let text_x = area[0] + 58.0;
         let text_w = width - 58.0 - 18.0;
@@ -2163,9 +2321,9 @@ impl Launcher {
         let h = (58.0 + lines.len() as f32 * 19.0).max(84.0);
         card(ui, y, h);
         step(ui, "1", account_done, y);
-        ui.text(Face::SemiBold, 16.0, text_x, y + 16.0, color::TEXT, "Microsoft account");
+        ui.text(Face::SemiBold, 16.0, text_x, y + 16.0, color::TEXT(), "Microsoft account");
         for (i, l) in lines.iter().enumerate() {
-            let colour = if matches!(state, State::Failed(_)) { color::hex(0xf07a68, 255) } else { color::MUTED };
+            let colour = if matches!(state, State::Failed(_)) { color::hex(0xf07a68, 255) } else { color::MUTED() };
             ui.text(Face::Regular, 13.0, text_x, y + 40.0 + i as f32 * 19.0, colour, l);
         }
         let b = [area[0] + width - 150.0, y + 18.0, 132.0, 36.0];
@@ -2175,7 +2333,7 @@ impl Launcher {
                 button(ui, b, "Open sign-in", true, pressed(self, b));
                 self.hits.push((b, Hit::OpenSignIn(code.link(), code.user_code.clone())));
                 if self.copied_code.as_deref() == Some(code.user_code.as_str()) {
-                    ui.text_centered(Face::Regular, 11.0, b[0] + b[2] / 2.0, b[1] + 42.0, color::MUTED, "Code copied");
+                    ui.text_centered(Face::Regular, 11.0, b[0] + b[2] / 2.0, b[1] + 42.0, color::MUTED(), "Code copied");
                 }
             }
             (_, State::Starting | State::Finishing) => spinner(ui, b[0] + b[2] / 2.0, b[1] + 18.0, t),
@@ -2209,16 +2367,16 @@ impl Launcher {
         let h = (58.0 + lines.len() as f32 * 19.0 + if progress.is_some() { 16.0 } else { 0.0 }).max(84.0);
         card(ui, y, h);
         step(ui, "2", mojang, y);
-        ui.text(Face::SemiBold, 16.0, text_x, y + 16.0, color::TEXT, "Game files from Mojang");
+        ui.text(Face::SemiBold, 16.0, text_x, y + 16.0, color::TEXT(), "Game files from Mojang");
         for (i, l) in lines.iter().enumerate() {
-            let colour = if matches!(download, Download::Failed(_)) { color::hex(0xf07a68, 255) } else { color::MUTED };
+            let colour = if matches!(download, Download::Failed(_)) { color::hex(0xf07a68, 255) } else { color::MUTED() };
             ui.text(Face::Regular, 13.0, text_x, y + 40.0 + i as f32 * 19.0, colour, l);
         }
         if let Some(p) = progress {
             let py = y + h - 20.0;
             let pw = text_w - 150.0;
-            ui.rounded(text_x, py, pw, 6.0, 3.0, color::with_alpha(color::TEXT, 0.12));
-            ui.rounded(text_x, py, (pw * p.clamp(0.0, 1.0)).max(6.0), 6.0, 3.0, color::ACCENT);
+            ui.rounded(text_x, py, pw, 6.0, 3.0, color::with_alpha(color::TEXT(), 0.12));
+            ui.rounded(text_x, py, (pw * p.clamp(0.0, 1.0)).max(6.0), 6.0, 3.0, color::ACCENT());
         }
         let b = [area[0] + width - 150.0, y + 18.0, 132.0, 36.0];
         match &download {
@@ -2246,9 +2404,9 @@ impl Launcher {
         let h = 58.0 + lines.len() as f32 * 19.0;
         card(ui, y, h);
         step(ui, "3", missing.is_empty(), y);
-        ui.text(Face::SemiBold, 16.0, text_x, y + 16.0, color::TEXT, "Files made on a computer");
+        ui.text(Face::SemiBold, 16.0, text_x, y + 16.0, color::TEXT(), "Files made on a computer");
         for (i, l) in lines.iter().enumerate() {
-            ui.text(Face::Regular, 13.0, text_x, y + 40.0 + i as f32 * 19.0, color::MUTED, l);
+            ui.text(Face::Regular, 13.0, text_x, y + 40.0 + i as f32 * 19.0, color::MUTED(), l);
         }
         y += h + GAP;
         if ready {
@@ -2318,10 +2476,10 @@ impl Launcher {
         let x = ui.w - PAD - 8.0 - width;
         let h = 92.0;
         let y = ui.h - PAD - h + (1.0 - appear) * 16.0;
-        ui.rounded(x, y, width, h, 14.0, color::with_alpha(color::hex(0x20222c, 250), appear));
-        ui.rounded(x, y, 4.0, h, 2.0, color::with_alpha(color::ACCENT, appear));
+        ui.rounded(x, y, width, h, 14.0, color::with_alpha(color::PLATE(), appear * 0.98));
+        ui.rounded(x, y, 4.0, h, 2.0, color::with_alpha(color::ACCENT(), appear));
         let text_w = width - 32.0 - 230.0;
-        ui.text(Face::SemiBold, 15.0, x + 16.0, y + 14.0, color::with_alpha(color::TEXT, appear),
+        ui.text(Face::SemiBold, 15.0, x + 16.0, y + 14.0, color::with_alpha(color::TEXT(), appear),
             &format!("Horizon {} is out", update.version));
         let sub = if auto {
             format!("Updating in {} s · worlds and settings stay", left.ceil() as i32)
@@ -2331,7 +2489,7 @@ impl Launcher {
             update.notes.clone()
         };
         let sub = ellipsize(ui, Face::Regular, 13.0, &sub, text_w);
-        ui.text(Face::Regular, 13.0, x + 16.0, y + 38.0, color::with_alpha(color::MUTED, appear), &sub);
+        ui.text(Face::Regular, 13.0, x + 16.0, y + 38.0, color::with_alpha(color::MUTED(), appear), &sub);
         let pressed = |me: &Self, r: [f32; 4]| inside(r, me.pointer) && me.down.is_some();
         let later = [x + width - 230.0, y + 28.0, 96.0, 36.0];
         let now = [x + width - 126.0, y + 28.0, 112.0, 36.0];
@@ -2342,7 +2500,7 @@ impl Launcher {
         if auto {
             // The countdown, running out along the bottom.
             let f = (left / UPDATE_COUNTDOWN).clamp(0.0, 1.0);
-            ui.rounded(x + 16.0, y + h - 12.0, (width - 32.0) * f, 3.0, 1.5, color::ACCENT);
+            ui.rounded(x + 16.0, y + h - 12.0, (width - 32.0) * f, 3.0, 1.5, color::ACCENT());
         }
     }
 
@@ -2358,8 +2516,8 @@ impl Launcher {
                     crate::app_update::State::Failed(_) => "Couldn't check for updates".to_owned(),
                     crate::app_update::State::Idle => String::new(),
                 };
-                ui.text(Face::SemiBold, 16.0, area[0] + 4.0, area[1] + 4.0, color::TEXT, &format!("Horizon {version}"));
-                ui.text(Face::Regular, 12.0, area[0] + 4.0, area[1] + 28.0, color::MUTED, &status);
+                ui.text(Face::SemiBold, 16.0, area[0] + 4.0, area[1] + 4.0, color::TEXT(), &format!("Horizon {version}"));
+                ui.text(Face::Regular, 12.0, area[0] + 4.0, area[1] + 28.0, color::MUTED(), &status);
                 let auto = [area[0] + area[2] - 170.0, area[1], 166.0, 36.0];
                 let check = [auto[0] - 168.0, area[1], 160.0, 36.0];
                 let label = if self.update_prefs.auto { "Auto-update: On" } else { "Auto-update: Off" };
@@ -2367,17 +2525,27 @@ impl Launcher {
                 button(ui, auto, label, self.update_prefs.auto, pressed(self, auto));
                 self.hits.push((check, Hit::CheckUpdate));
                 self.hits.push((auto, Hit::ToggleAutoUpdate));
+                let log = [check[0] - 118.0, area[1], 110.0, 36.0];
+                button(ui, log, "Send log", false, pressed(self, log));
+                self.hits.push((log, Hit::SendLog));
                 [area[0], area[1] + 56.0, area[2], area[3] - 56.0]
             }
-            None => area,
+            None => {
+                // Elsewhere: Send log alone (the zip's folder opens).
+                let log = [area[0] + area[2] - 114.0, area[1], 110.0, 36.0];
+                let down = inside(log, self.pointer) && self.down.is_some();
+                button(ui, log, "Send log", false, down);
+                self.hits.push((log, Hit::SendLog));
+                [area[0], area[1] + 48.0, area[2], area[3] - 48.0]
+            }
         };
         let mut lines: Vec<(Face, f32, u32, String)> = Vec::new();
         let width = area[2] - 8.0;
         for (kind, text) in credits() {
             let (face, size, colour, gap) = match kind {
-                Credit::Heading => (Face::SemiBold, 16.0, color::TEXT, 14.0),
-                Credit::Line => (Face::Regular, 13.0, color::TEXT, 0.0),
-                Credit::Note => (Face::Regular, 12.0, color::MUTED, 0.0),
+                Credit::Heading => (Face::SemiBold, 16.0, color::TEXT(), 14.0),
+                Credit::Line => (Face::Regular, 13.0, color::TEXT(), 0.0),
+                Credit::Note => (Face::Regular, 12.0, color::MUTED(), 0.0),
             };
             if gap > 0.0 {
                 lines.push((face, gap, 0, String::new()));
@@ -2425,11 +2593,11 @@ impl Launcher {
         let lines = wrap(ui, Face::Medium, 13.0, &line, width - 32.0);
         let h = lines.len() as f32 * 20.0 + 20.0;
         let y = ui.h - PAD - h + (1.0 - a) * 12.0;
-        let plate = if failed { color::hex(0x5a1f1a, 240) } else { color::hex(0x20222c, 245) };
+        let plate = if failed { color::hex(0x5a1f1a, 240) } else { color::with_alpha(color::PLATE(), 0.96) };
         ui.rounded(x, y, width, h, 12.0, color::with_alpha(plate, a));
-        ui.rounded(x, y, 4.0, h, 2.0, color::with_alpha(if failed { color::hex(0xf07a68, 255) } else { color::ACCENT }, a));
+        ui.rounded(x, y, 4.0, h, 2.0, color::with_alpha(if failed { color::hex(0xf07a68, 255) } else { color::ACCENT() }, a));
         for (i, l) in lines.iter().enumerate() {
-            ui.text(Face::Medium, 13.0, x + 16.0, y + 10.0 + i as f32 * 20.0, color::with_alpha(color::TEXT, a), l);
+            ui.text(Face::Medium, 13.0, x + 16.0, y + 10.0 + i as f32 * 20.0, color::with_alpha(color::TEXT(), a), l);
         }
     }
 
@@ -2477,20 +2645,20 @@ impl Launcher {
         // Keep it above the on-screen keyboard (the lower part of the screen).
         let cy = if field.is_some() { (h * 0.08).max(16.0) } else { (h - ch) / 2.0 };
         let cx = (w - cw) / 2.0;
-        ui.rounded(cx, cy, cw, ch, 18.0, color::hex(0x16181f, 255));
-        ui.border(cx, cy, cw, ch, 18.0, color::BORDER);
+        ui.rounded(cx, cy, cw, ch, 18.0, color::SURFACE());
+        ui.border(cx, cy, cw, ch, 18.0, color::BORDER());
         self.hits.push(([cx, cy, cw, ch], Hit::Nothing));
         let mut y = cy + 24.0;
-        ui.text(Face::SemiBold, 20.0, cx + 24.0, y, color::TEXT, &title);
+        ui.text(Face::SemiBold, 20.0, cx + 24.0, y, color::TEXT(), &title);
         y += 36.0;
         for l in &lines {
-            ui.text(Face::Regular, 14.0, cx + 24.0, y, color::MUTED, l);
+            ui.text(Face::Regular, 14.0, cx + 24.0, y, color::MUTED(), l);
             y += 22.0;
         }
         if let Some(text) = &field {
             let r = [cx + 24.0, y + 4.0, cw - 48.0, 40.0];
-            ui.rounded(r[0], r[1], r[2], r[3], 10.0, color::RAISED);
-            ui.border(r[0], r[1], r[2], r[3], 10.0, color::ACCENT);
+            ui.rounded(r[0], r[1], r[2], r[3], 10.0, color::RAISED());
+            ui.border(r[0], r[1], r[2], r[3], 10.0, color::ACCENT());
             let shown = if text.is_empty() { "Name" } else { text.as_str() };
             let tw = ui.text_line(
                 Face::Regular,
@@ -2498,12 +2666,12 @@ impl Launcher {
                 40.0,
                 r[0] + 14.0,
                 r[1],
-                if text.is_empty() { color::MUTED } else { color::TEXT },
+                if text.is_empty() { color::MUTED() } else { color::TEXT() },
                 shown,
             );
             if (t * 2.0).fract() < 0.55 {
                 let caret_x = r[0] + 14.0 + if text.is_empty() { 0.0 } else { tw } + 1.0;
-                ui.rounded(caret_x, r[1] + 10.0, 2.0, 20.0, 1.0, color::ACCENT);
+                ui.rounded(caret_x, r[1] + 10.0, 2.0, 20.0, 1.0, color::ACCENT());
             }
             y += 56.0;
         }
@@ -2513,9 +2681,9 @@ impl Launcher {
         let o = [cx + cw - 24.0 - ow, y, ow, 40.0];
         let danger = matches!(self.modal, Some(Modal::ConfirmDelete(_)));
         let pressed = inside(o, self.pointer) && self.down.is_some();
-        let plate = if danger { color::hex(0xf07a68, 255) } else { color::ACCENT };
+        let plate = if danger { color::hex(0xf07a68, 255) } else { color::ACCENT() };
         ui.rounded(o[0], o[1], o[2], o[3], 20.0, if pressed { color::with_alpha(plate, 0.8) } else { plate });
-        ui.text_line(Face::Medium, 14.0, 40.0, o[0] + 20.0, o[1], color::ON_ACCENT, ok);
+        ui.text_line(Face::Medium, 14.0, 40.0, o[0] + 20.0, o[1], color::ON_ACCENT(), ok);
         self.hits.push((o, Hit::ModalOk));
         if !notice {
             let cw2 = ui.measure(Face::Medium, 14.0, "Cancel") + 40.0;
@@ -2550,8 +2718,8 @@ impl Launcher {
         self.modal_scroll.1 = (body_h - view).max(0.0);
         self.modal_scroll.0 = self.modal_scroll.0.clamp(0.0, self.modal_scroll.1);
         let (cx, cy) = ((w - cw) / 2.0, (h - ch) / 2.0);
-        ui.rounded(cx, cy, cw, ch, 18.0, color::hex(0x16181f, 255));
-        ui.border(cx, cy, cw, ch, 18.0, color::BORDER);
+        ui.rounded(cx, cy, cw, ch, 18.0, color::SURFACE());
+        ui.border(cx, cy, cw, ch, 18.0, color::BORDER());
         self.hits.push(([cx, cy, cw, ch], Hit::Nothing));
         let colour = match badge {
             "CONTENT" => 0x45c27a,
@@ -2565,7 +2733,7 @@ impl Launcher {
         ui.text_line(Face::Mono, 10.0, 18.0, cx + 30.0, cy + 24.0, color::hex(colour, 255), badge);
         let mut y = cy + 24.0 + 26.0;
         for l in &title_lines {
-            ui.text(Face::SemiBold, 20.0, cx + 24.0, y, color::TEXT, l);
+            ui.text(Face::SemiBold, 20.0, cx + 24.0, y, color::TEXT(), l);
             y += 28.0;
         }
         y += 8.0;
@@ -2578,7 +2746,7 @@ impl Launcher {
                 continue;
             }
             if ly + 22.0 > top - 22.0 && ly < top + view + 22.0 {
-                ui.text(Face::Regular, 14.0, cx + 24.0, ly, color::MUTED, l);
+                ui.text(Face::Regular, 14.0, cx + 24.0, ly, color::MUTED(), l);
             }
             ly += 22.0;
         }
@@ -2586,13 +2754,13 @@ impl Launcher {
         if self.modal_scroll.1 > 0.0 {
             let bar_h = (view * view / body_h).max(24.0);
             let by = top + (view - bar_h) * (self.modal_scroll.0 / self.modal_scroll.1);
-            ui.rounded(cx + cw - 12.0, by, 3.0, bar_h, 1.5, color::with_alpha(color::TEXT, 0.25));
+            ui.rounded(cx + cw - 12.0, by, 3.0, bar_h, 1.5, color::with_alpha(color::TEXT(), 0.25));
         }
         let ow = ui.measure(Face::Medium, 14.0, "Close") + 40.0;
         let o = [cx + cw - 24.0 - ow, cy + ch - 24.0 - 40.0, ow, 40.0];
         let pressed = inside(o, self.pointer) && self.down.is_some();
-        ui.rounded(o[0], o[1], o[2], o[3], 20.0, if pressed { color::with_alpha(color::ACCENT, 0.8) } else { color::ACCENT });
-        ui.text_line(Face::Medium, 14.0, 40.0, o[0] + 20.0, o[1], color::ON_ACCENT, "Close");
+        ui.rounded(o[0], o[1], o[2], o[3], 20.0, if pressed { color::with_alpha(color::ACCENT(), 0.8) } else { color::ACCENT() });
+        ui.text_line(Face::Medium, 14.0, 40.0, o[0] + 20.0, o[1], color::ON_ACCENT(), "Close");
         self.hits.push((o, Hit::ModalCancel));
     }
 }
@@ -2683,14 +2851,14 @@ fn inside(r: [f32; 4], (x, y): (f32, f32)) -> bool {
 
 fn button(ui: &mut Ui, r: [f32; 4], label: &str, accent: bool, pressed: bool) {
     let plate = match (accent, pressed) {
-        (true, false) => color::ACCENT,
-        (true, true) => color::with_alpha(color::ACCENT, 0.8),
-        (false, false) => color::RAISED,
-        (false, true) => color::HOVER,
+        (true, false) => color::ACCENT(),
+        (true, true) => color::with_alpha(color::ACCENT(), 0.8),
+        (false, false) => color::RAISED(),
+        (false, true) => color::HOVER(),
     };
     ui.rounded(r[0], r[1], r[2], r[3], r[3] / 2.0, plate);
     let lw = ui.measure(Face::Medium, 14.0, label);
-    let ink = if accent { color::ON_ACCENT } else { color::TEXT };
+    let ink = if accent { color::ON_ACCENT() } else { color::TEXT() };
     ui.text_line(Face::Medium, 14.0, r[3], r[0] + (r[2] - lw) / 2.0, r[1], ink, label);
 }
 
@@ -2711,16 +2879,16 @@ fn disc(ui: &mut Ui, (cx, cy): (f32, f32), r: f32, colour: u32) {
 }
 
 fn small_button(ui: &mut Ui, r: [f32; 4], label: &str, pressed: bool) {
-    ui.rounded(r[0], r[1], r[2], r[3], r[3] / 2.0, if pressed { color::HOVER } else { color::RAISED });
+    ui.rounded(r[0], r[1], r[2], r[3], r[3] / 2.0, if pressed { color::HOVER() } else { color::RAISED() });
     let lw = ui.measure(Face::Medium, 13.0, label);
-    ui.text_line(Face::Medium, 13.0, r[3], r[0] + (r[2] - lw) / 2.0, r[1], color::TEXT, label);
+    ui.text_line(Face::Medium, 13.0, r[3], r[0] + (r[2] - lw) / 2.0, r[1], color::TEXT(), label);
 }
 
 fn switch(ui: &mut Ui, r: [f32; 4], on: bool) {
-    ui.rounded(r[0], r[1], r[2], r[3], r[3] / 2.0, if on { color::ACCENT } else { color::HOVER });
+    ui.rounded(r[0], r[1], r[2], r[3], r[3] / 2.0, if on { color::ACCENT() } else { color::HOVER() });
     let k = r[3] - 6.0;
     let kx = if on { r[0] + r[2] - 3.0 - k } else { r[0] + 3.0 };
-    ui.rounded(kx, r[1] + 3.0, k, k, k / 2.0, if on { color::ON_ACCENT } else { color::TEXT });
+    ui.rounded(kx, r[1] + 3.0, k, k, k / 2.0, if on { color::ON_ACCENT() } else { color::TEXT() });
 }
 
 /// A right-pointing triangle `size` tall, its left side at `x`.
@@ -2741,16 +2909,16 @@ fn spinner(ui: &mut Ui, cx: f32, cy: f32, t: f32) {
         let phase = (t * 3.0 - i as f32 * 0.35).sin() * 0.5 + 0.5;
         let r = 4.0 + 3.0 * phase;
         let x = cx + (i as f32 - 1.0) * 18.0;
-        ui.rounded(x - r, cy - r, r * 2.0, r * 2.0, r, color::with_alpha(color::ACCENT, 0.4 + 0.6 * phase));
+        ui.rounded(x - r, cy - r, r * 2.0, r * 2.0, r, color::with_alpha(color::ACCENT(), 0.4 + 0.6 * phase));
     }
 }
 
 fn empty(ui: &mut Ui, area: [f32; 4], title: &str, body: &str) {
     let cx = area[0] + area[2] / 2.0;
-    ui.text_centered(Face::SemiBold, 18.0, cx, area[1] + 50.0, color::TEXT, title);
+    ui.text_centered(Face::SemiBold, 18.0, cx, area[1] + 50.0, color::TEXT(), title);
     let lines = wrap(ui, Face::Regular, 13.0, body, (area[2] - 40.0).min(520.0));
     for (i, l) in lines.iter().enumerate() {
-        ui.text_centered(Face::Regular, 13.0, cx, area[1] + 84.0 + i as f32 * 20.0, color::MUTED, l);
+        ui.text_centered(Face::Regular, 13.0, cx, area[1] + 84.0 + i as f32 * 20.0, color::MUTED(), l);
     }
 }
 

@@ -62,6 +62,8 @@ pub(super) struct LauncherApp {
     api: horizon_client::graphics::GraphicsApi,
     /// The instance whose Screen Margin (iPhone page) the launcher uses now.
     margin_from: Option<std::path::PathBuf>,
+    /// The instance's Follow iOS Settings: the launcher's light or dark look follows iOS's.
+    follow_ios: bool,
     pub(super) error: Option<Box<dyn std::error::Error>>,
 }
 
@@ -89,6 +91,7 @@ impl LauncherApp {
             play: None,
             api: settings.horizon.api,
             margin_from: None,
+            follow_ios: true,
             error: None,
         })
         .map(|mut app| {
@@ -187,6 +190,15 @@ impl LauncherApp {
                 {
                     let _ = ipa;
                     super::packs::open_uri(&page);
+                }
+            }
+            Some(Action::ShareFile(path)) => {
+                #[cfg(target_os = "ios")]
+                horizon_ios::share_file(&path);
+                #[cfg(not(target_os = "ios"))]
+                if let Some(dir) = path.parent() {
+                    log::info!("Horizon: log bundle {}", path.display());
+                    super::packs::open_uri(&dir.to_string_lossy());
                 }
             }
             Some(Action::CopyText(text)) => {
@@ -298,11 +310,14 @@ impl LauncherApp {
         }
         let phone = horizon_client::phone::Phone::load(dir);
         horizon_client::hud::set_screen_margin(phone.screen_margin[0], phone.screen_margin[1]);
+        self.follow_ios = phone.follow_ios;
         self.margin_from = Some(dir.clone());
     }
 
     fn draw(&mut self) {
         self.follow_margin();
+        #[cfg(target_os = "ios")]
+        horizon_client::ui_theme::set_light_theme(self.follow_ios && horizon_ios::dark_mode() == Some(false));
         let size = self.size();
         let mut batch = HudBatch::new(size);
         let cursor = (

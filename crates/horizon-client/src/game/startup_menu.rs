@@ -412,7 +412,7 @@ impl Loading {
         // As the game sets them later: the title doesn't change its look or layout when the
         // game takes over.
         horizon_client::ui_style::set(self.settings.horizon.ui_style);
-        horizon_client::ui_style::set_animations(self.settings.horizon.menu_animations);
+        horizon_client::ui_style::set_animations(horizon_client::phone::menu_animations(&self.settings));
         if cfg!(target_os = "ios") {
             let margin = self.settings.phone.screen_margin;
             horizon_client::hud::set_screen_margin(margin[0], margin[1]);

@@ -55,7 +55,7 @@ impl PhonePreset {
             PhonePreset::Custom => "Custom",
         }
     }
-    fn parse(s: &str) -> Self {
+    pub fn parse(s: &str) -> Self {
         Self::ALL
             .into_iter()
             .find(|p| p.name() == s)
@@ -161,6 +161,14 @@ pub struct Phone {
     pub pause_info: bool,
     /// What the volume buttons do in a world.
     pub volume_buttons: VolumeButtons,
+    /// While plugged in, the Max preset's values; the settings from before come back when
+    /// the cable comes out.
+    pub charging_boost: bool,
+    /// Follow iOS: its language at the first start, Reduce Motion turns menu animations off.
+    pub follow_ios: bool,
+    /// With an external display (a TV over AirPlay or a cable) the game shows there, full
+    /// screen, and the phone shows chat and where you are; off mirrors the phone.
+    pub tv_screen: bool,
     /// Screen Margin X and Y: the HUD and menus keep this far from the left and right edges
     /// (X) and the top and bottom (Y), in percent of the screen's short side (0..=10), on top
     /// of iOS's safe area where that is larger, so nothing sits under rounded corners or a
@@ -188,6 +196,9 @@ impl Default for Phone {
             screenshots_to_photos: true,
             pause_info: true,
             volume_buttons: VolumeButtons::Off,
+            charging_boost: false,
+            follow_ios: true,
+            tv_screen: true,
             screen_margin: [0, 0],
             apply_at_start: false,
         }
@@ -231,6 +242,9 @@ impl Phone {
                 "screenshotsToPhotos" => p.screenshots_to_photos = flag(p.screenshots_to_photos),
                 "pauseInfo" => p.pause_info = flag(p.pause_info),
                 "volumeButtons" => p.volume_buttons = VolumeButtons::parse(value),
+                "chargingBoost" => p.charging_boost = flag(p.charging_boost),
+                "followIos" => p.follow_ios = flag(p.follow_ios),
+                "gameOnTv" => p.tv_screen = flag(p.tv_screen),
                 // `screenMargin` (one for every edge) was before X and Y.
                 "screenMargin" | "screenMarginX" | "screenMarginY" => {
                     let axes: &[usize] = match key {
@@ -251,7 +265,7 @@ impl Phone {
     }
     pub fn serialize(&self) -> String {
         format!(
-            "preset:{}\ncalmMenus:{}\nmetalfx:{}\ndynamicResolution:{}\nheatProtection:{}\nlowPowerMode:{}\nmemoryGuard:{}\nmetalHud:{}\ndiagnostics:{}\nindicator:{}\nidleSaver:{}\nscreenshotsToPhotos:{}\npauseInfo:{}\nvolumeButtons:{}\nscreenMarginX:{}\nscreenMarginY:{}\napplyAtStart:{}\n",
+            "preset:{}\ncalmMenus:{}\nmetalfx:{}\ndynamicResolution:{}\nheatProtection:{}\nlowPowerMode:{}\nmemoryGuard:{}\nmetalHud:{}\ndiagnostics:{}\nindicator:{}\nidleSaver:{}\nscreenshotsToPhotos:{}\npauseInfo:{}\nvolumeButtons:{}\nchargingBoost:{}\nfollowIos:{}\ngameOnTv:{}\nscreenMarginX:{}\nscreenMarginY:{}\napplyAtStart:{}\n",
             self.preset.name(),
             bool_text(self.calm_menus),
             bool_text(self.metalfx),
@@ -266,6 +280,9 @@ impl Phone {
             bool_text(self.screenshots_to_photos),
             bool_text(self.pause_info),
             self.volume_buttons.name(),
+            bool_text(self.charging_boost),
+            bool_text(self.follow_ios),
+            bool_text(self.tv_screen),
             self.screen_margin[0],
             self.screen_margin[1],
             bool_text(self.apply_at_start),
@@ -288,6 +305,56 @@ pub fn take_launcher_preset(s: &mut crate::settings::Settings) -> bool {
     }
     apply_preset(s.phone.preset, s);
     true
+}
+
+/// Menu Animations, off while iOS's Reduce Motion is on and Follow iOS Settings too.
+pub fn menu_animations(s: &crate::settings::Settings) -> bool {
+    s.horizon.menu_animations && !(s.phone.follow_ios && ios::reduce_motion())
+}
+
+/// The game's language code for iOS's preferred language, with Follow iOS Settings on
+/// (`de-DE` → `de_de`, `zh-Hans` → `zh_cn`); None off iOS or for English (the default).
+pub fn ios_language(phone: &Phone) -> Option<String> {
+    if !phone.follow_ios {
+        return None;
+    }
+    language_code(&ios::preferred_language()?)
+}
+
+/// Languages the game ships (a subset of vanilla's, by the region iOS most often pairs).
+const LANGUAGES: &[&str] = &[
+    "af_za", "ar_sa", "bg_bg", "ca_es", "cs_cz", "cy_gb", "da_dk", "de_at", "de_ch", "de_de",
+    "el_gr", "en_au", "en_ca", "en_gb", "en_nz", "en_us", "es_ar", "es_cl", "es_es", "es_mx",
+    "es_uy", "es_ve", "et_ee", "eu_es", "fa_ir", "fi_fi", "fil_ph", "fr_ca", "fr_fr", "ga_ie",
+    "gl_es", "he_il", "hi_in", "hr_hr", "hu_hu", "id_id", "is_is", "it_it", "ja_jp", "ka_ge",
+    "kk_kz", "ko_kr", "lt_lt", "lv_lv", "ms_my", "mt_mt", "nb_no", "nl_be", "nl_nl", "nn_no",
+    "pl_pl", "pt_br", "pt_pt", "ro_ro", "ru_ru", "sk_sk", "sl_si", "sq_al", "sr_sp", "sv_se",
+    "th_th", "tr_tr", "uk_ua", "vi_vn", "zh_cn", "zh_hk", "zh_tw",
+];
+
+/// iOS's language tag (BCP 47) as a game language code, if the game has it.
+pub fn language_code(tag: &str) -> Option<String> {
+    let parts: Vec<String> = tag.split(['-', '_']).map(str::to_ascii_lowercase).collect();
+    let lang = parts.first()?.as_str();
+    if lang == "zh" {
+        let script = parts.get(1).map(String::as_str);
+        let code = match (script, parts.last().map(String::as_str)) {
+            (_, Some("hk" | "mo")) => "zh_hk",
+            (Some("hant"), _) | (_, Some("tw")) => "zh_tw",
+            _ => "zh_cn",
+        };
+        return Some(code.to_owned());
+    }
+    let region = parts.iter().skip(1).find(|p| p.len() == 2).cloned();
+    let lang = if lang == "nb" || lang == "no" { "nb" } else { lang };
+    let candidates = [
+        region.map(|r| format!("{lang}_{r}")),
+        Some(format!("{lang}_{lang}")),
+        (lang == "en").then(|| "en_us".to_owned()),
+        LANGUAGES.iter().find(|c| c.split('_').next() == Some(lang)).map(|c| (*c).to_owned()),
+    ];
+    let code = candidates.into_iter().flatten().find(|c| LANGUAGES.contains(&c.as_str()))?;
+    (code != "en_us").then_some(code)
 }
 
 /// Writes `preset`'s values into the settings (Custom changes nothing).
@@ -564,6 +631,20 @@ pub fn metalfx_supported() -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn ios_languages_become_game_codes() {
+        assert_eq!(language_code("de-DE").as_deref(), Some("de_de"));
+        assert_eq!(language_code("de").as_deref(), Some("de_de"));
+        assert_eq!(language_code("pt-BR").as_deref(), Some("pt_br"));
+        assert_eq!(language_code("ja-JP").as_deref(), Some("ja_jp"));
+        assert_eq!(language_code("ja").as_deref(), Some("ja_jp"));
+        assert_eq!(language_code("zh-Hans-CN").as_deref(), Some("zh_cn"));
+        assert_eq!(language_code("zh-Hant-TW").as_deref(), Some("zh_tw"));
+        assert_eq!(language_code("en-DE").as_deref(), None, "English is the default");
+        assert_eq!(language_code("fr-DE").as_deref(), Some("fr_fr"));
+        assert_eq!(language_code("xx-YY"), None);
+    }
+
     fn hot(thermal: Thermal) -> DeviceState {
         DeviceState {
             thermal,
@@ -588,6 +669,9 @@ mod tests {
             screenshots_to_photos: false,
             pause_info: false,
             volume_buttons: VolumeButtons::Hotbar,
+            charging_boost: true,
+            follow_ios: false,
+            tv_screen: false,
             screen_margin: [4, 2],
             apply_at_start: true,
         };

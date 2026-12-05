@@ -732,12 +732,22 @@ impl Game<'_> {
         cookies: Option<horizon_client::net::Cookies>,
         lan: bool,
     ) -> Result<()> {
+        // iPhone: a game nearby (MultipeerConnectivity) is joined through a local relay.
+        let relayed;
+        let (address, lan) = match address.strip_prefix("nearby:") {
+            Some(id) => {
+                relayed = horizon_client::phone::ios::nearby_join(id.parse().map_err(|_| "bad nearby game")?)?;
+                (relayed.as_str(), true)
+            }
+            None => (address, lan),
+        };
         super::world_loading::preload_server_loot(&self.options.resources);
         // iPhone: the home screen's Join Last Server quick action goes here next time.
         #[cfg(target_os = "ios")]
         if !lan {
             let dir = Self::options_path().parent().map(|p| p.to_path_buf()).unwrap_or_default();
             horizon_client::ui_theme::set_preference(&dir, super::ios_input::LAST_SERVER, Some(address));
+            horizon_ios::donate_activity("join-server", &format!("Join {address}"));
         }
         if self.defer_world_entry(super::PendingWorldEntry::Server {
             address: address.to_owned(),

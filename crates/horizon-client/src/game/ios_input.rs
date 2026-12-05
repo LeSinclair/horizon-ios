@@ -3,7 +3,12 @@
 //! - the volume buttons as a screenshot key or hotbar steps (Options › iPhone › Volume Buttons),
 //! - an iPad's hardware mouse (GCMouse: pointer locked while playing, movement turns the view,
 //!   left/right/middle attack, use and pick, the wheel steps the hotbar) and keyboard
-//!   (GCKeyboard: keys go through the same path as `horizon-ctl key`).
+//!   (GCKeyboard: keys go through the same path as `horizon-ctl key`); either hides the touch
+//!   controls (Auto) until the next touch,
+//! - ⌘ shortcuts (held ⌘ lists them on an iPad: UIKeyCommand),
+//! - an external display (Options › iPhone › Game on External Display): the game moves to it
+//!   and the phone shows chat and the position (`horizon_ios::set_companion`),
+//! - Charging Boost: the Max preset while plugged in, the player's settings back after.
 //!
 //! Menus need none of this: iPadOS turns the pointer's clicks into touches there, and typed text
 //! reaches text fields through the on-screen keyboard's path.
@@ -42,6 +47,22 @@ const KEYS: &[(u16, &str)] = &[
     (80, "left"), (81, "down"), (82, "up"), (224, "ctrl"), (225, "shift"), (226, "alt"),
     (227, "super"), (228, "rctrl"), (229, "rshift"), (230, "ralt"), (231, "rsuper"),
 ];
+/// ⌘ shortcuts: the key with ⌘, its title, the `horizon-ctl key` it presses.
+const COMMANDS: &[(&str, &str, &str)] = &[
+    ("t", "Chat", "t"),
+    ("/", "Command", "slash"),
+    ("s", "Screenshot", "f2"),
+    ("d", "Debug Screen", "f3"),
+    ("f", "Change Perspective", "f5"),
+    ("h", "Hide HUD", "f1"),
+    ("p", "Pause", "esc"),
+];
+/// HID codes of ⌘ (left and right): while held, typed keys are the shortcuts', not the game's.
+const COMMAND_KEYS: [u16; 2] = [227, 231];
+/// Where Charging Boost keeps the settings it replaced (horizon.txt), so that they come back
+/// even if the app was closed while charging.
+const BOOST_SAVED: &str = "chargingBoostSaved";
+
 /// While a text field has the keyboard, typed text already arrives as text: only these go
 /// through as keys.
 const TEXT_ENTRY_KEYS: [&str; 5] = ["esc", "up", "down", "left", "right"];
@@ -56,6 +77,11 @@ pub(super) struct IosInput {
     scroll_carry: f64,
     /// HID codes held at the last poll (sent down, not yet up).
     keys: Vec<u16>,
+    commands_offered: bool,
+    /// The game is on the external display now; seconds since the last look and companion text.
+    on_tv: bool,
+    tv_age: f32,
+    last_frame: Option<Instant>,
 }
 
 impl Game<'_> {
@@ -67,6 +93,134 @@ impl Game<'_> {
         self.ios_volume_buttons();
         self.ios_mouse();
         self.ios_keyboard(event_loop);
+        self.ios_key_commands(event_loop);
+        let now = Instant::now();
+        let dt = self.ios_input.last_frame.map_or(0.0, |t| now.duration_since(t).as_secs_f32());
+        self.ios_input.last_frame = Some(now);
+        self.ios_input.tv_age += dt;
+        if self.ios_input.tv_age >= 1.0 {
+            self.ios_input.tv_age = 0.0;
+            self.ios_external_display();
+            self.ios_charging_boost();
+        }
+    }
+
+    fn ios_key_commands(&mut self, event_loop: &dyn super::event_loop::EventLoopCtl) {
+        if !self.ios_input.commands_offered && self.window.is_some() {
+            let list: Vec<(&str, &str)> = COMMANDS.iter().map(|(k, t, _)| (*k, *t)).collect();
+            horizon_ios::set_key_commands(&list);
+            self.ios_input.commands_offered = true;
+        }
+        let pressed = horizon_ios::take_key_commands();
+        if pressed.is_empty() || self.title.is_some() || self.player.is_none() {
+            return;
+        }
+        self.last_input = Instant::now();
+        self.touch.hardware = true;
+        let (reply, _replies) = std::sync::mpsc::channel();
+        for input in pressed {
+            let Some((_, _, key)) = COMMANDS.iter().find(|(k, _, _)| *k == input) else {
+                continue;
+            };
+            for phase in ["down", "up"] {
+                if let Err(e) = self.control_command(&format!("key {key} {phase}"), &reply, event_loop) {
+                    log::debug!("⌘{input}: {e}");
+                }
+            }
+        }
+    }
+
+    /// Game on External Display: the window moves to a connected display and back.
+    fn ios_external_display(&mut self) {
+        let Some(window) = self.window.clone() else {
+            return;
+        };
+        let monitors: Vec<_> = window.available_monitors().collect();
+        let main = monitors.first().cloned();
+        let external = monitors.get(1).cloned();
+        let want = self.settings.phone.tv_screen && external.is_some();
+        if want != self.ios_input.on_tv {
+            self.ios_input.on_tv = want;
+            let target = if want { external } else { main };
+            if let Some(m) = target {
+                log::info!("external display: game {}", if want { "on the display" } else { "back on the phone" });
+                window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(Some(m))));
+            }
+            if !want {
+                horizon_ios::set_companion(None);
+            }
+        }
+        if self.ios_input.on_tv {
+            let text = self.companion_text();
+            horizon_ios::set_companion(Some(&text));
+        }
+    }
+
+    /// The phone's screen while the game is on the display: where you are and the chat.
+    fn companion_text(&self) -> String {
+        let mut out = String::from("HORIZON · on the external display\n\n");
+        match self.player.as_ref() {
+            Some(p) if self.title.is_none() => {
+                let (x, y, z) = (p.position.x, p.position.y, p.position.z);
+                out.push_str(&format!("X {x:.0}   Y {y:.0}   Z {z:.0}\n\n"));
+                let lines = self.ui.chat.recent_lines(14);
+                if lines.is_empty() {
+                    out.push_str("No chat yet.");
+                }
+                // Oldest first, as chat reads.
+                for line in lines.iter().rev() {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+            _ => out.push_str("In the menus: use a controller on the display."),
+        }
+        out
+    }
+
+    /// Charging Boost: Max preset values while plugged in; the replaced ones come back after.
+    fn ios_charging_boost(&mut self) {
+        use horizon_client::phone::PhonePreset;
+        let dir = Self::options_path().parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let saved = horizon_client::ui_theme::preference(&dir, BOOST_SAVED).filter(|s| !s.is_empty());
+        let charging = self.phone.device.charging;
+        let want = self.settings.phone.charging_boost && charging;
+        match (want, saved) {
+            (true, None) => {
+                let s = &self.settings;
+                let keep = format!(
+                    "{},{},{},{},{},{}",
+                    s.phone.preset.name(),
+                    s.max_fps,
+                    s.render_distance,
+                    s.simulation_distance,
+                    s.horizon.resolution_scale,
+                    s.phone.metalfx
+                );
+                horizon_client::ui_theme::set_preference(&dir, BOOST_SAVED, Some(&keep));
+                horizon_client::phone::apply_preset(PhonePreset::Max, &mut self.settings);
+                self.settings.save(&Self::options_path());
+                self.apply_settings();
+                self.phone_notice("Charging Boost", "Max preset while plugged in");
+            }
+            (false, Some(keep)) => {
+                horizon_client::ui_theme::set_preference(&dir, BOOST_SAVED, None);
+                let v: Vec<&str> = keep.split(',').collect();
+                if let [preset, fps, render, simulation, scale, metalfx] = v[..] {
+                    let s = &mut self.settings;
+                    s.phone.preset = PhonePreset::parse(preset);
+                    s.max_fps = fps.parse().unwrap_or(s.max_fps);
+                    s.render_distance = render.parse().unwrap_or(s.render_distance);
+                    s.simulation_distance = simulation.parse().unwrap_or(s.simulation_distance);
+                    s.horizon.resolution_scale = scale.parse().unwrap_or(s.horizon.resolution_scale);
+                    s.phone.metalfx = metalfx == "true";
+                }
+                self.settings.save(&Self::options_path());
+                self.apply_settings();
+                self.phone_notice("Charging Boost", if charging { "Off" } else { "Unplugged: your settings are back" });
+            }
+            _ => {}
+        }
     }
 
     fn ios_quick_action(&mut self) {
@@ -163,6 +317,7 @@ impl Game<'_> {
         if m.delta != (0.0, 0.0) {
             self.mouse.on_move(0.0, 0.0, m.delta.0, m.delta.1, true, true);
             self.last_input = Instant::now();
+            self.touch.hardware = true;
         }
         for i in 0..3 {
             if m.buttons[i] != self.ios_input.buttons[i] {
@@ -198,6 +353,9 @@ impl Game<'_> {
             return;
         }
         self.last_input = Instant::now();
+        self.touch.hardware = true;
+        // ⌘ held: the keys are a shortcut's (UIKeyCommand), not the game's.
+        let command = now.iter().any(|k| COMMAND_KEYS.contains(k));
         let (reply, _replies) = std::sync::mpsc::channel();
         for code in released {
             self.ios_input.keys.retain(|k| *k != code);
@@ -209,7 +367,7 @@ impl Game<'_> {
             let Some(n) = name(code) else {
                 continue;
             };
-            if !in_world || (text_entry && !TEXT_ENTRY_KEYS.contains(&n)) {
+            if !in_world || command || (text_entry && !TEXT_ENTRY_KEYS.contains(&n)) {
                 continue;
             }
             self.ios_input.keys.push(code);

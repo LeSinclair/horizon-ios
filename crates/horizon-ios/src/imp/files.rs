@@ -18,21 +18,21 @@ static OPENED: AtomicBool = AtomicBool::new(false);
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-struct Point {
-    x: f64,
-    y: f64,
+pub(super) struct Point {
+    pub(super) x: f64,
+    pub(super) y: f64,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-struct Size {
-    width: f64,
-    height: f64,
+pub(super) struct Size {
+    pub(super) width: f64,
+    pub(super) height: f64,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-struct Rect {
-    origin: Point,
-    size: Size,
+pub(super) struct Rect {
+    pub(super) origin: Point,
+    pub(super) size: Size,
 }
 // Safety: CGPoint, CGSize and CGRect as UIKit lays them out on 64-bit (CGFloat = double).
 unsafe impl Encode for Point {

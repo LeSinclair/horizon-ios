@@ -53,6 +53,9 @@ pub(super) struct TouchState {
     /// A tap outside every text box put the on-screen keyboard away while its field kept the
     /// focus; a tap on a text box brings it back.
     pub(super) keyboard_hidden: bool,
+    /// An iPad's keyboard or mouse was used last: the touch controls hide (Auto) until the
+    /// next touch, as for a controller.
+    pub(super) hardware: bool,
     /// A swipe's scrolling not sent yet, for screens that only scroll whole lines.
     wheel_carry: f32,
     /// Touch Controls › Customize Layout is open (`touch_editor`).
@@ -64,7 +67,7 @@ pub(super) struct TouchState {
 impl Game<'_> {
     /// The touch controls show and take touches now.
     pub(super) fn touch_shown(&self) -> bool {
-        self.settings.controller.touch.shown(self.pad.in_use)
+        self.settings.controller.touch.shown(self.pad.in_use || self.touch.hardware)
     }
 
     /// Bedrock's tap interact has no crosshair: the finger aims.
@@ -120,6 +123,7 @@ impl Game<'_> {
         // A finger on the screen hands control back from a controller (as the mouse does).
         if touch.phase == TouchPhase::Started {
             self.pad.in_use = false;
+            self.touch.hardware = false;
         }
         // The layout editor takes every touch while it is open.
         if self.touch_editor_open() {

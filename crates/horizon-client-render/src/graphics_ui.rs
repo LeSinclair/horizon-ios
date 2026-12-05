@@ -80,6 +80,9 @@ pub enum H {
     PhonePhotos,
     PhonePauseInfo,
     PhoneVolumeButtons,
+    PhoneChargingBoost,
+    PhoneFollowIos,
+    PhoneTvScreen,
     PhoneMarginX,
     PhoneMarginY,
 }
@@ -665,6 +668,9 @@ impl H {
             H::PhonePhotos => labelled("Screenshots to Photos", on_off(s.phone.screenshots_to_photos)),
             H::PhonePauseInfo => labelled("Battery and Clock", on_off(s.phone.pause_info)),
             H::PhoneVolumeButtons => labelled("Volume Buttons", s.phone.volume_buttons.label()),
+            H::PhoneChargingBoost => labelled("Charging Boost", on_off(s.phone.charging_boost)),
+            H::PhoneFollowIos => labelled("Follow iOS Settings", on_off(s.phone.follow_ios)),
+            H::PhoneTvScreen => labelled("Game on External Display", on_off(s.phone.tv_screen)),
             H::PhoneMarginX | H::PhoneMarginY => {
                 let (name, n) = if self == H::PhoneMarginX {
                     ("Screen Margin X", s.phone.screen_margin[0])
@@ -763,6 +769,9 @@ impl H {
             H::PhoneIdleSaver => Some(&mut p.idle_saver),
             H::PhonePhotos => Some(&mut p.screenshots_to_photos),
             H::PhonePauseInfo => Some(&mut p.pause_info),
+            H::PhoneChargingBoost => Some(&mut p.charging_boost),
+            H::PhoneFollowIos => Some(&mut p.follow_ios),
+            H::PhoneTvScreen => Some(&mut p.tv_screen),
             _ => None,
         };
         if let Some(on) = phone_switch {
@@ -894,6 +903,9 @@ impl Item {
             Item::Horizon(H::PhoneIdleSaver) => s.phone.idle_saver,
             Item::Horizon(H::PhonePhotos) => s.phone.screenshots_to_photos,
             Item::Horizon(H::PhonePauseInfo) => s.phone.pause_info,
+            Item::Horizon(H::PhoneChargingBoost) => s.phone.charging_boost,
+            Item::Horizon(H::PhoneFollowIos) => s.phone.follow_ios,
+            Item::Horizon(H::PhoneTvScreen) => s.phone.tv_screen,
             Item::Vanilla(Opt::ViewBobbing) => s.view_bobbing,
             Item::Vanilla(Opt::Vsync) => s.vsync,
             Item::Vanilla(Opt::Fullscreen) => s.fullscreen,
@@ -981,6 +993,9 @@ impl Item {
                     | H::PhonePhotos
                     | H::PhonePauseInfo
                     | H::PhoneVolumeButtons
+                    | H::PhoneChargingBoost
+                    | H::PhoneFollowIos
+                    | H::PhoneTvScreen
                     | H::PhoneMarginX
                     | H::PhoneMarginY
             ) | Item::Vanilla(

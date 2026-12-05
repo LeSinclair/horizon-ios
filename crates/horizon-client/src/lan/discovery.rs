@@ -91,6 +91,8 @@ impl Pinger {
                     }
                 }
             })?;
+        // iPhone: also for players nearby without the same Wi-Fi.
+        crate::phone::ios::nearby_host(&motd, port);
         Ok(Self {
             stop,
             thread: Some(thread),
@@ -99,6 +101,7 @@ impl Pinger {
 }
 impl Drop for Pinger {
     fn drop(&mut self) {
+        crate::phone::ios::nearby_stop_hosting();
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -129,6 +132,7 @@ struct ScanInner {
 impl Drop for ScanInner {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        crate::phone::ios::nearby_browse(false);
     }
 }
 impl Scanner {
@@ -136,6 +140,7 @@ impl Scanner {
     pub fn start() -> Self {
         let games: Games = Arc::default();
         let stop = Arc::new(AtomicBool::new(false));
+        crate::phone::ios::nearby_browse(true);
         if let Ok(socket) = bind_listener() {
             let (games, stop) = (games.clone(), stop.clone());
             let _ = std::thread::Builder::new()
@@ -148,6 +153,21 @@ impl Scanner {
                 stop,
                 taken: Mutex::new(0),
             }),
+        }
+    }
+    /// iPhone: games nearby (MultipeerConnectivity, no shared Wi-Fi) join the list as
+    /// `nearby:<id>`, which joining relays.
+    fn sync_nearby(&self) {
+        let hosts = crate::phone::ios::nearby_hosts();
+        if hosts.is_empty() {
+            return;
+        }
+        let mut games = self.inner.games.lock().unwrap();
+        for (id, name) in hosts {
+            let address = format!("nearby:{id}");
+            if !games.iter().any(|g| g.address == address) {
+                games.push(LanGame { motd: format!("{name} (nearby)"), address });
+            }
         }
     }
     #[cfg(test)]
@@ -163,11 +183,13 @@ impl Scanner {
     /// The worlds announced since the scan started, in order (vanilla's
     /// list keeps them while the multiplayer screen is open).
     pub fn games(&self) -> Vec<LanGame> {
+        self.sync_nearby();
         self.inner.games.lock().unwrap().clone()
     }
     /// `LanServerList.takeDirty` with `updateNetworkServers`' new count: the
     /// games found since the last call, with their place in [`games`](Self::games).
     pub fn take_found(&self) -> Vec<(usize, LanGame)> {
+        self.sync_nearby();
         let games = self.inner.games.lock().unwrap();
         let mut taken = self.inner.taken.lock().unwrap();
         let found = games.iter().cloned().enumerate().skip(*taken).collect();

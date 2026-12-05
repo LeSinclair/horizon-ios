@@ -27,7 +27,7 @@ unsafe extern "C" {
 }
 
 /// The app's key window (else its first), on the main thread.
-unsafe fn key_window() -> Option<*mut AnyObject> {
+pub(super) unsafe fn key_window() -> Option<*mut AnyObject> {
     unsafe {
         let app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
         if app.is_null() {
@@ -85,7 +85,13 @@ fn note_shortcut(item: *mut AnyObject) {
     }
     // Safety: a UIApplicationShortcutItem; `type` is an NSString.
     let kind: Option<Retained<NSString>> = unsafe { msg_send![item, type] };
-    let action = match kind.map(|k| k.to_string()).as_deref() {
+    note_kind(kind.map(|k| k.to_string()));
+}
+
+/// A quick action's or Siri suggestion's (NSUserActivity's) type: `<bundle id>.continue-world`
+/// or `.join-server`.
+fn note_kind(kind: Option<String>) {
+    let action = match kind.as_deref() {
         Some(k) if k.ends_with("continue-world") => QuickAction::ContinueWorld,
         Some(k) if k.ends_with("join-server") => QuickAction::JoinServer,
         _ => return,
@@ -109,6 +115,24 @@ extern "C-unwind" fn perform_shortcut(
     }
 }
 
+/// `-application:continueUserActivity:restorationHandler:`: a Siri suggestion or Spotlight
+/// result was tapped.
+extern "C-unwind" fn continue_activity(
+    _this: &AnyObject,
+    _cmd: Sel,
+    _app: *mut AnyObject,
+    activity: *mut AnyObject,
+    _handler: *mut AnyObject,
+) -> Bool {
+    if activity.is_null() {
+        return Bool::NO;
+    }
+    // Safety: an NSUserActivity; `activityType` is an NSString.
+    let kind: Option<Retained<NSString>> = unsafe { msg_send![activity, activityType] };
+    note_kind(kind.map(|k| k.to_string()));
+    Bool::YES
+}
+
 /// `UIApplicationDidFinishLaunchingNotification`: a cold start from a quick action carries it
 /// in the launch options.
 extern "C-unwind" fn launched(_this: &AnyObject, _cmd: Sel, note: *mut AnyObject) {
@@ -121,6 +145,14 @@ extern "C-unwind" fn launched(_this: &AnyObject, _cmd: Sel, note: *mut AnyObject
         let key = NSString::from_str("UIApplicationLaunchOptionsShortcutItemKey");
         let item: *mut AnyObject = msg_send![info, objectForKey: &*key];
         note_shortcut(item);
+        // A cold start from a Siri suggestion.
+        let key = NSString::from_str("UIApplicationLaunchOptionsUserActivityDictionaryKey");
+        let activity: *mut AnyObject = msg_send![info, objectForKey: &*key];
+        if !activity.is_null() {
+            let key = NSString::from_str("UIApplicationLaunchOptionsUserActivityTypeKey");
+            let kind: Option<Retained<NSString>> = msg_send![activity, objectForKey: &*key];
+            note_kind(kind.map(|k| k.to_string()));
+        }
     }
 }
 
@@ -185,6 +217,16 @@ pub fn watch_shortcuts() {
             log::warn!("no app delegate: quick actions only work from a cold start");
             return;
         }
+        let class = (*delegate).class() as *const AnyClass as *mut AnyClass;
+        let continues = sel!(application:continueUserActivity:restorationHandler:);
+        let responds: Bool = msg_send![delegate, respondsToSelector: continues];
+        if !responds.as_bool() {
+            let imp: Imp = std::mem::transmute::<
+                extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject, *mut AnyObject, *mut AnyObject) -> Bool,
+                Imp,
+            >(continue_activity);
+            objc2::ffi::class_addMethod(class, continues, imp, c"B@:@@@?".as_ptr());
+        }
         let responds: Bool = msg_send![delegate, respondsToSelector: selector];
         if responds.as_bool() {
             return;
@@ -199,7 +241,6 @@ pub fn watch_shortcuts() {
             ),
             Imp,
         >(perform_shortcut);
-        let class = (*delegate).class() as *const AnyClass as *mut AnyClass;
         objc2::ffi::class_addMethod(class, selector, imp, c"v@:@@@?".as_ptr());
     }
 }

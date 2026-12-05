@@ -55,8 +55,18 @@
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<!-- LAN worlds and friends' games on the local network. -->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_horizon-play._tcp</string>
+		<string>_horizon-play._udp</string>
+	</array>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).continue-world</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).join-server</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Horizon finds and joins games on your local network.</string>
+	<string>Horizon finds and joins games on your local network and on iPhones and iPads nearby.</string>
 	<!-- Screenshots into Photos (Options > iPhone > Screenshots to Photos): add-only access. -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Horizon saves your screenshots to Photos.</string>

@@ -266,6 +266,9 @@ pub(super) fn rows(tab: Tab, s: &Settings) -> Vec<VRow> {
                 h(H::PhonePauseInfo),
                 h(H::PhonePhotos),
                 h(H::PhoneVolumeButtons),
+                h(H::PhoneChargingBoost),
+                h(H::PhoneFollowIos),
+                h(H::PhoneTvScreen),
                 VRow::Gap,
                 h(H::PhoneMetalHud),
                 h(H::PhoneDiagnostics),
@@ -440,6 +443,18 @@ fn phone_description(h: H) -> Option<(Cost, &'static str)> {
         H::PhoneVolumeButtons => (
             Cost::None,
             "Off: the volume buttons change the volume. Screenshot: either one takes a screenshot in a world. Hotbar: up and down pick the previous and next hotbar slot. In menus they always change the volume.",
+        ),
+        H::PhoneChargingBoost => (
+            Cost::High,
+            "While the phone is plugged in, the game switches to the Max preset (120 FPS, 8 chunks, full resolution). Your own settings come back when you unplug it.",
+        ),
+        H::PhoneFollowIos => (
+            Cost::None,
+            "Follows iOS: the game starts in your iPhone's language the first time, and Reduce Motion (Settings › Accessibility › Motion) turns the menu animations off.",
+        ),
+        H::PhoneTvScreen => (
+            Cost::None,
+            "With a TV or monitor connected (AirPlay or a cable) the game fills it and the iPhone shows chat and your position instead. Play with a controller. Off: the iPhone is mirrored.",
         ),
         H::PhoneMarginX => (
             Cost::None,
