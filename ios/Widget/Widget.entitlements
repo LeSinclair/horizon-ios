@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The folder the app writes widget.json to (game/widget.rs). Sideloading stores rename it
+	     with the app's bundle id; both sides look it up from their own bundle id. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(HORIZON_APP_GROUP)</string>
+	</array>
+</dict>
+</plist>

@@ -44,6 +44,8 @@ impl Game<'_> {
     /// lands on the pause menu instead of in the middle of a fight.
     pub(super) fn went_to_background(&mut self) {
         BACKGROUND.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(Instant::now());
+        #[cfg(target_os = "ios")]
+        self.write_widget_data();
         if !ON || self.title.is_some() || self.player.is_none() {
             return;
         }

@@ -4,5 +4,11 @@
 <dict>
 	<!-- A paid developer account can add com.apple.developer.kernel.increased-memory-limit
 	     here (true) so larger render distances don't get the app closed. Free Apple IDs can't. -->
+	<!-- The folder shared with the home screen widget (game/widget.rs, Widget/). Sideloading
+	     stores rename it with the app's bundle id; both sides look it up from their own. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(HORIZON_APP_GROUP)</string>
+	</array>
 </dict>
 </plist>

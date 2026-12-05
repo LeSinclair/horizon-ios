@@ -859,6 +859,8 @@ pub enum Opt {
     TouchAimAssist,
     /// Best Tool (`touch_best_tool`).
     TouchBestTool,
+    /// Bridging Assist (`touch_bridging`).
+    TouchBridging,
     /// Thumb Menus (`touch_thumb_menus`).
     TouchThumbMenus,
     TouchGyro,

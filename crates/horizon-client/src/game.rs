@@ -122,6 +122,9 @@ mod extras;
 mod falling_damage;
 mod fangs;
 mod feel;
+mod bridging;
+#[cfg(target_os = "ios")]
+mod widget;
 mod fireworks;
 mod fishing;
 mod fov;
@@ -2795,6 +2798,8 @@ struct Game<'a> {
     /// `remote_handle_input`): picked once, so a creative break does not
     /// move the use that follows it past the broken block.
     tick_hit: Option<Option<Hit>>,
+    /// Bridging Assist may stand in for an empty pick while a tick's clicks act (`game/bridging.rs`).
+    bridging: bool,
     /// `Player.entityInteractionRange` and `blockInteractionRange`, refreshed
     /// each tick from the attribute (a server's reach modifier, creative's
     /// +2): the pick helpers' `&self` reach.
@@ -3158,11 +3163,18 @@ impl Game<'_> {
         // GameRenderer.pick: the block ray runs out to the larger of the two
         // interaction ranges; filterHitResult then drops a hit past the
         // block's.
-        self.clip_ray(origin, dir, self.block_reach.max(self.entity_reach))
+        let hit = self
+            .clip_ray(origin, dir, self.block_reach.max(self.entity_reach))
             .filter(|hit| {
                 let distance: [f64; 3] = std::array::from_fn(|i| hit.point[i] - origin[i]);
                 distance.iter().map(|v| v * v).sum::<f64>() <= self.block_reach.powi(2)
-            })
+            });
+        if self.bridging {
+            if let Some(bridge) = self.bridge_hit(hit.as_ref()) {
+                return Some(bridge);
+            }
+        }
+        hit
     }
     /// The same traversal without `filterHitResult`: the block hit that
     /// bounds the entity ray in `GameRenderer.pick`, out to the larger
@@ -7353,7 +7365,10 @@ impl Game<'_> {
             && !self.dialog_open()
             && self.sleeping.is_none()
         {
-            self.use_with_hand()?;
+            self.bridging = self.bridging_ready();
+            let used = self.use_with_hand();
+            self.bridging = false;
+            used?;
             self.use_delay = 4;
         }
         Ok(())
@@ -17998,6 +18013,7 @@ impl<'a> Game<'a> {
             world_icon: None,
             forced_hit: None,
             tick_hit: None,
+            bridging: false,
             entity_reach: 3.0,
             block_reach: 4.5,
             guest_use: None,

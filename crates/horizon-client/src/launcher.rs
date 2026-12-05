@@ -722,6 +722,37 @@ enum Hit {
     ModrinthKind(crate::modrinth::PackKind),
     ModrinthGet(String),
     ModrinthRetry,
+    /// Skin card: pick from Photos (true) or Files, switch arms, use the picked skin, drop it.
+    SkinPick(bool),
+    SkinArms,
+    SkinUpload,
+    SkinCancel,
+    /// About › App icon: an alternate's name, `None` the main icon.
+    AppIcon(Option<&'static str>),
+}
+
+/// The home screen icons (`ios/tools/app_icons.py` makes the `AppIcon-<name>` sets): name, and
+/// background, upper bars, lower bars, horizon line (0xRRGGBB).
+const APP_ICONS: [(Option<&str>, [u32; 4]); 8] = [
+    (None, [0x16181F, 0xECEDF3, 0x63656C, 0x9A86FF]),
+    (Some("Light"), [0xFAF9F5, 0x262624, 0xA9A69C, 0x9A86FF]),
+    (Some("Terracotta"), [0x262624, 0xFAF9F5, 0x6E6B63, 0xD97757]),
+    (Some("Sunset"), [0x2B1A2E, 0xFFD9AE, 0x7A4E6B, 0xFF7A59]),
+    (Some("Grass"), [0x3E6B2A, 0xEAF6DC, 0x6B4A2E, 0x9BDB57]),
+    (Some("Ocean"), [0x0E2233, 0xE6F4FF, 0x4A6B85, 0x3FC1E8]),
+    (Some("Blossom"), [0x2A1625, 0xFFE6F2, 0x7D5470, 0xFF7EB6]),
+    (Some("Mono"), [0x000000, 0xFFFFFF, 0x5A5A5A, 0xBDBDBD]),
+];
+
+/// An app icon at `(x, y)`, `size` dp square.
+fn app_icon(ui: &mut Ui, x: f32, y: f32, size: f32, c: [u32; 4]) {
+    let k = size / 1024.0;
+    ui.rounded(x, y, size, size, size * 0.22, color::hex(c[0], 255));
+    for bx in [256.0, 640.0] {
+        ui.rounded(x + bx * k, y + 192.0 * k, 128.0 * k, 256.0 * k, 0.0, color::hex(c[1], 255));
+        ui.rounded(x + bx * k, y + 512.0 * k, 128.0 * k, 256.0 * k, 0.0, color::hex(c[2], 255));
+    }
+    ui.rounded(x, y + 448.0 * k, size, 64.0 * k, 0.0, color::hex(c[3], 255));
 }
 
 /// A scrolling list's offset, with a fling after the finger lets go.
@@ -787,6 +818,8 @@ pub struct Launcher {
     modrinth_installed: Option<(crate::modrinth::PackKind, usize, HashMap<String, String>)>,
     /// Setup's height as last drawn (its list scrolls).
     setup_height: f32,
+    /// The Skin card (`skin_change`): the account's skin and a picked one.
+    skin: crate::skin_change::Shared,
     /// The selected instance's performance preset as last read from its `horizon-phone.txt`.
     preset_cache: Option<(String, crate::phone::PhonePreset)>,
     /// The app's update check (`app_update`), kept for the run; its settings.
@@ -930,6 +963,7 @@ impl Launcher {
             update_answered: None,
             update_manual: false,
             setup_height: 400.0,
+            skin: Default::default(),
             preset_cache: None,
             download: Default::default(),
         };
@@ -1195,7 +1229,9 @@ impl Launcher {
         let sound = match &hit {
             Hit::Select(_) | Hit::Filter(_) | Hit::Retry | Hit::Get(_) => Some(Sfx::Tap),
             Hit::NewInstance | Hit::Rename | Hit::Delete | Hit::Details(_) => Some(Sfx::Open),
-            Hit::Preset => Some(Sfx::Tap),
+            Hit::Preset | Hit::SkinPick(_) | Hit::SkinArms | Hit::AppIcon(_) => Some(Sfx::Tap),
+            Hit::SkinUpload => Some(Sfx::Play),
+            Hit::SkinCancel => Some(Sfx::Close),
             Hit::SignIn | Hit::DownloadFiles | Hit::OpenSignIn(..) => Some(Sfx::Tap),
             Hit::SignOut => Some(Sfx::Close),
             Hit::Play => Some(Sfx::Play),
@@ -1286,7 +1322,30 @@ impl Launcher {
                 self.home.set_native(&instance, &id, on);
             }
             Hit::SignIn => crate::msa::start_sign_in(),
-            Hit::SignOut => crate::msa::sign_out(),
+            Hit::SignOut => {
+                crate::msa::sign_out();
+                crate::skin_change::forget(&self.skin);
+            }
+            Hit::SkinPick(photos) => {
+                if !crate::phone::ios::pick_image(photos) {
+                    self.news("Picking a skin works in the iPhone app.".to_owned(), true);
+                }
+            }
+            Hit::SkinArms => {
+                let mut s = self.skin.lock().unwrap();
+                s.slim = !s.slim;
+            }
+            Hit::SkinUpload => crate::skin_change::upload(&self.skin),
+            Hit::SkinCancel => {
+                let mut s = self.skin.lock().unwrap();
+                s.picked = None;
+                s.status = crate::skin_change::Status::Idle;
+            }
+            Hit::AppIcon(name) => {
+                if !crate::phone::ios::set_app_icon(name) {
+                    self.news("This device can't change the app's icon.".to_owned(), true);
+                }
+            }
             Hit::OpenSignIn(url, code) => {
                 self.copied_code = Some(code.clone());
                 // The code goes on the clipboard first, so it can be pasted on the page.
@@ -2510,7 +2569,9 @@ impl Launcher {
         y += h + GAP;
         if ready {
             ui.text(Face::Medium, 14.0, area[0] + 4.0, y + 8.0, color::hex(0x45c27a, 255), "Everything's ready: press Play.");
+            y += 40.0;
         }
+        y = self.skin_card(ui, area, y, t, signed_in.is_some());
         y + 40.0 - y0
     }
 
@@ -2633,6 +2694,108 @@ impl Launcher {
         }
     }
 
+    /// About's App icon row: the home screen icons, the one in use ringed. Its height.
+    fn icon_row(&mut self, ui: &mut Ui, area: [f32; 4]) -> f32 {
+        let now = crate::phone::ios::app_icon();
+        ui.text(Face::SemiBold, 14.0, area[0] + 4.0, area[1], color::TEXT(), "App icon");
+        let size = 52.0;
+        let mut x = area[0] + 4.0;
+        let y = area[1] + 26.0;
+        for (name, colours) in APP_ICONS {
+            if x + size > area[0] + area[2] {
+                break;
+            }
+            let on = now.as_deref() == name;
+            if on {
+                ui.border(x - 4.0, y - 4.0, size + 8.0, size + 8.0, size * 0.3, color::ACCENT());
+                ui.border(x - 3.0, y - 3.0, size + 6.0, size + 6.0, size * 0.28, color::ACCENT());
+            }
+            let r = [x, y, size, size];
+            let lift = if inside(r, self.pointer) && self.down.is_some() { 2.0 } else { 0.0 };
+            app_icon(ui, x + lift, y + lift, size - 2.0 * lift, colours);
+            let label = name.unwrap_or("Horizon");
+            ui.text_centered(Face::Regular, 11.0, x + size / 2.0, y + size + 6.0, color::MUTED(), label);
+            self.hits.push((r, Hit::AppIcon(name)));
+            x += size + 22.0;
+        }
+        26.0 + size + 30.0
+    }
+
+    /// Setup's Skin card at `y`: the skin spinning, and Photos / Files / Use this skin. Where the
+    /// next card goes.
+    fn skin_card(&mut self, ui: &mut Ui, area: [f32; 4], y: f32, t: f32, signed_in: bool) -> f32 {
+        use crate::skin_change::{self as sc, Status};
+        if let Some(result) = crate::phone::ios::take_picked_image() {
+            sc::picked(&self.skin, result);
+        }
+        if signed_in {
+            sc::fetch_current(&self.skin);
+        }
+        let pressed = |me: &Self, r: [f32; 4]| inside(r, me.pointer) && me.down.is_some();
+        let s = self.skin.lock().unwrap();
+        let (skin, slim, picked) = match &s.picked {
+            Some((skin, _)) => (Some(skin.clone()), s.slim, true),
+            None => (s.current.clone(), s.current_slim, false),
+        };
+        let status = s.status.clone();
+        drop(s);
+        let width = area[2];
+        let h = 236.0;
+        ui.rounded(area[0], y, width, h, 14.0, color::with_alpha(color::RAISED(), 0.7));
+        // The preview, turning slowly (a picked skin turns faster).
+        let preview_w = 150.0;
+        let (cx, top) = (area[0] + 18.0 + preview_w / 2.0, y + 22.0);
+        ui.rounded(area[0] + 18.0, y + 14.0, preview_w, h - 28.0, 12.0, color::with_alpha(color::BG(), 0.5));
+        match &skin {
+            Some(skin) => sc::draw(ui, skin, slim, cx, top + 6.0, 6.0, t * if picked { 1.1 } else { 0.6 }),
+            None if status == Status::Loading => spinner(ui, cx, y + h / 2.0, t),
+            None => ui.text_centered(Face::Regular, 12.0, cx, y + h / 2.0 - 8.0, color::MUTED(), "No skin yet"),
+        }
+        let tx = area[0] + 18.0 + preview_w + 22.0;
+        let tw = width - (tx - area[0]) - 18.0;
+        ui.text(Face::SemiBold, 16.0, tx, y + 16.0, color::TEXT(), "Skin");
+        let (body, failed) = match (&status, signed_in, picked) {
+            (_, false, _) => ("Sign in first (step 1) to change your skin.".to_owned(), false),
+            (Status::Failed(e), ..) => (format!("That didn't work: {e}."), true),
+            (Status::Uploading, ..) => ("Sending it to Mojang…".to_owned(), false),
+            (Status::Done, _, false) => ("Done: it's your skin everywhere, on every server.".to_owned(), false),
+            (_, _, true) => ("Here it is. Pick the arms that fit, then use it: it changes on every server you play on.".to_owned(), false),
+            _ => ("Pick a 64×64 PNG skin from Photos or Files: it goes on your account, so you wear it everywhere.".to_owned(), false),
+        };
+        let lines = wrap(ui, Face::Regular, 13.0, &body, tw);
+        for (i, l) in lines.iter().enumerate() {
+            let colour = if failed { color::hex(0xf07a68, 255) } else { color::MUTED() };
+            ui.text(Face::Regular, 13.0, tx, y + 40.0 + i as f32 * 19.0, colour, l);
+        }
+        if !signed_in {
+            return y + h + GAP;
+        }
+        let by = y + h - 18.0 - 36.0;
+        let mut bx = tx;
+        let mut place = |ui: &mut Ui, me: &mut Self, label: &str, hit: Hit, accent: bool, small: bool| {
+            let w = ui.measure(Face::Medium, 14.0, label) + 32.0;
+            let r = [bx, by, w, 36.0];
+            if small {
+                small_button(ui, [r[0], r[1] + 3.0, r[2], 30.0], label, pressed(me, r));
+            } else {
+                button(ui, r, label, accent, pressed(me, r));
+            }
+            me.hits.push((r, hit));
+            bx += w + GAP;
+        };
+        if status == Status::Uploading {
+            spinner(ui, tx + 18.0, by + 18.0, t);
+        } else if picked {
+            place(ui, self, "Use this skin", Hit::SkinUpload, true, false);
+            place(ui, self, if slim { "Arms: Slim" } else { "Arms: Classic" }, Hit::SkinArms, false, true);
+            place(ui, self, "Cancel", Hit::SkinCancel, false, true);
+        } else {
+            place(ui, self, "From Photos", Hit::SkinPick(true), true, false);
+            place(ui, self, "From Files", Hit::SkinPick(false), false, false);
+        }
+        y + h + GAP
+    }
+
     fn draw_about(&mut self, ui: &mut Ui, area: [f32; 4]) {
         // The app's version, Check for updates and Auto-update (iPhone app only).
         let area = match crate::app_update::current_version() {
@@ -2660,7 +2823,8 @@ impl Launcher {
                 let log = [channel[0] - 118.0, area[1], 110.0, 36.0];
                 button(ui, log, "Send log", false, pressed(self, log));
                 self.hits.push((log, Hit::SendLog));
-                [area[0], area[1] + 56.0, area[2], area[3] - 56.0]
+                let used = 56.0 + self.icon_row(ui, [area[0], area[1] + 56.0, area[2], area[3]]);
+                [area[0], area[1] + used, area[2], area[3] - used]
             }
             None => {
                 // Elsewhere: Send log alone (the zip's folder opens).

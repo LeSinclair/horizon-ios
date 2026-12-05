@@ -108,7 +108,14 @@ pub(super) unsafe fn note_url(url: *mut AnyObject) -> bool {
     }
     // Safety: NSURL's absoluteString.
     let text: Option<Retained<NSString>> = unsafe { msg_send![url, absoluteString] };
-    let Some(address) = text.and_then(|t| crate::parse_invite(&t.to_string())) else {
+    let text = text.map(|t| t.to_string()).unwrap_or_default();
+    // The home screen widget: Continue (the world played last).
+    if text.trim_end_matches('/') == crate::CONTINUE_LINK {
+        log::info!("widget: continue");
+        *SHORTCUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(QuickAction::ContinueWorld);
+        return true;
+    }
+    let Some(address) = crate::parse_invite(&text) else {
         return false;
     };
     log::info!("invite link opened");

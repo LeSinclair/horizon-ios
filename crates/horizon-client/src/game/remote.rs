@@ -7954,7 +7954,9 @@ impl Game<'_> {
             }));
         }
         let (attack, use_item) = (self.left, self.right);
+        self.bridging = self.bridging_ready();
         input.tick(&mut RemoteInputWorld(self), attack, use_item);
+        self.bridging = false;
         // handleKeybinds' keybind polls: the queued presses act now, in tick
         // order, so no packet goes out between CLIENT_TICK_END and a pong.
         let pending = self

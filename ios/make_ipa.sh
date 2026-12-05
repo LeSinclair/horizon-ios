@@ -54,16 +54,29 @@ python3 ./credits.py --source "$SRC" --out "$HORIZON_CREDITS_DIR" --mods "${HORI
 
 # No game files inside, no signature: the store signs it for each player.
 export HORIZON_RESOURCES=""
+# The bundle id goes in at generation: an xcodebuild override would give the widget the app's id.
+export HORIZON_BUNDLE_ID="$BUNDLE"
 xcodegen generate --quiet
 rm -rf build/Build/Products/Release-iphoneos/Horizon.app
 xcodebuild -project Horizon.xcodeproj -scheme Horizon -configuration Release \
     -destination "generic/platform=iOS" -derivedDataPath build \
-    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-    PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE" build | tail -5
+    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -5
 APP="build/Build/Products/Release-iphoneos/Horizon.app"
 [ -f "$APP/horizon-client" ] || { echo "No app built"; exit 1; }
 [ ! -d "$APP/GameFiles" ] || { echo "The app carries game files: refusing to package it"; exit 1; }
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" -c "Set :CFBundleVersion $VERSION" "$APP/Info.plist"
+WIDGET="$APP/PlugIns/HorizonWidget.appex"
+[ -d "$WIDGET" ] || { echo "No widget built"; exit 1; }
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" -c "Set :CFBundleVersion $VERSION" "$WIDGET/Info.plist"
+# An ad-hoc signature carrying the entitlements (the App Group): stores re-sign with each
+# player's Apple ID and take the entitlements from it; unsigned, the widget's group was lost.
+ENT="$(mktemp -d)"
+for f in Horizon.entitlements Widget/Widget.entitlements; do
+    sed "s/\$(HORIZON_APP_GROUP)/group.$BUNDLE/" "$f" > "$ENT/$(basename "$f")"
+done
+codesign --force --sign - --entitlements "$ENT/Widget.entitlements" "$WIDGET"
+codesign --force --sign - --entitlements "$ENT/Horizon.entitlements" "$APP"
+rm -rf "$ENT"
 
 STAGE="$(mktemp -d)"
 mkdir -p "$STAGE/Payload"

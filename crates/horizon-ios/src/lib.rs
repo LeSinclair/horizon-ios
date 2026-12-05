@@ -115,6 +115,9 @@ pub fn invite_link(address: &str) -> String {
     out
 }
 
+/// The home screen widget's link that opens the world played last.
+pub const CONTINUE_LINK: &str = "horizonmc://continue";
+
 /// The address in an invite link, `None` for any other URL.
 pub fn parse_invite(url: &str) -> Option<String> {
     let rest = url.strip_prefix(INVITE_SCHEME)?.strip_prefix("://join")?;
@@ -503,6 +506,35 @@ pub fn nearby_join(id: u32) -> Result<String, String> {
     imp::nearby_join(id)
 }
 
+// ---- the launcher's extras: skin pictures, the home screen icon, the widget's folder ----
+
+/// Show a picker for one PNG: Photos (`photos`) or Files. The bytes come later through
+/// `take_picked_image`. On the main thread; false off iOS.
+pub fn pick_image(photos: bool) -> bool {
+    imp::pick_image(photos)
+}
+
+/// The PNG a picker brought back since the last call, or why it couldn't.
+pub fn take_picked_image() -> Option<Result<Vec<u8>, String>> {
+    imp::take_picked_image()
+}
+
+/// Change the home screen icon: `None` the main one, else an alternate (`AppIcon-<name>` in the
+/// asset catalog). iOS shows a short notice itself. On the main thread.
+pub fn set_app_icon(name: Option<&str>) -> bool {
+    imp::set_app_icon(name)
+}
+
+/// The alternate icon in use, `None` for the main one.
+pub fn app_icon() -> Option<String> {
+    imp::app_icon()
+}
+
+/// The App Group folder the home screen widget reads, when the app has one.
+pub fn app_group_dir() -> Option<std::path::PathBuf> {
+    imp::app_group_dir()
+}
+
 #[cfg(not(target_os = "ios"))]
 mod imp {
     pub fn haptic(_kind: super::Haptic) {}
@@ -623,6 +655,21 @@ mod imp {
     pub fn keys_down(_codes: &[u16]) -> Option<Vec<u16>> {
         None
     }
+    pub fn pick_image(_photos: bool) -> bool {
+        false
+    }
+    pub fn take_picked_image() -> Option<Result<Vec<u8>, String>> {
+        None
+    }
+    pub fn set_app_icon(_name: Option<&str>) -> bool {
+        false
+    }
+    pub fn app_icon() -> Option<String> {
+        None
+    }
+    pub fn app_group_dir() -> Option<std::path::PathBuf> {
+        None
+    }
 }
 
 #[cfg(target_os = "ios")]
@@ -652,6 +699,8 @@ mod imp {
     pub use camera::set_camera_background;
     mod nearby;
     pub use nearby::{nearby_browse, nearby_host, nearby_hosts, nearby_join, nearby_stop_hosting};
+    mod extras;
+    pub use extras::{app_group_dir, app_icon, pick_image, set_app_icon, take_picked_image};
 
     /// The display link `request_high_frame_rate` made (null before), whose frame rate range
     /// `set_frame_rate` changes. Only touched on the main thread.

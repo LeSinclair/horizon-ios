@@ -303,6 +303,7 @@ impl Opt {
             Opt::TouchDoubleTapSprint => "horizon.options.touch_double_tap_sprint",
             Opt::TouchAimAssist => "horizon.options.touch_aim_assist",
             Opt::TouchBestTool => "horizon.options.touch_best_tool",
+            Opt::TouchBridging => "horizon.options.touch_bridging",
             Opt::TouchThumbMenus => "horizon.options.touch_thumb_menus",
             Opt::TouchGyro => "horizon.options.touch_gyro",
             Opt::TouchGyroAim => "horizon.options.touch_gyro_aim",
@@ -871,6 +872,7 @@ impl Opt {
             Opt::TouchDoubleTapSprint => on_off(s.controller.touch_double_tap_sprint),
             Opt::TouchAimAssist => on_off(s.controller.touch_aim_assist),
             Opt::TouchBestTool => on_off(s.controller.touch_best_tool),
+            Opt::TouchBridging => on_off(s.controller.touch_bridging),
             Opt::TouchThumbMenus => on_off(s.controller.touch_thumb_menus),
             Opt::TouchGyroAim => on_off(s.controller.touch_gyro_aim),
             Opt::TouchStyle => tr(match s.controller.touch_style {
@@ -1205,6 +1207,7 @@ impl Opt {
             Opt::TouchDoubleTapSprint => s.controller.touch_double_tap_sprint = !s.controller.touch_double_tap_sprint,
             Opt::TouchAimAssist => s.controller.touch_aim_assist = !s.controller.touch_aim_assist,
             Opt::TouchBestTool => s.controller.touch_best_tool = !s.controller.touch_best_tool,
+            Opt::TouchBridging => s.controller.touch_bridging = !s.controller.touch_bridging,
             Opt::TouchThumbMenus => s.controller.touch_thumb_menus = !s.controller.touch_thumb_menus,
             Opt::TouchGyroAim => s.controller.touch_gyro_aim = !s.controller.touch_gyro_aim,
             Opt::TouchStyle => {
@@ -2845,6 +2848,7 @@ impl OptionsUi {
                 Opt::AutoJump,
                 Opt::TouchDoubleTapSprint,
                 Opt::TouchBestTool,
+                Opt::TouchBridging,
             ]))
             .chain(std::iter::once(Row::Header("horizon.options.touch.group.look")))
             .chain(pairs(&[Opt::TouchSensitivity, Opt::TouchInvertY, Opt::TouchCrosshair]))
@@ -7178,6 +7182,7 @@ mod tests {
             Opt::TouchDoubleTapSprint,
             Opt::TouchAimAssist,
             Opt::TouchBestTool,
+            Opt::TouchBridging,
             Opt::TouchThumbMenus,
             Opt::AutoJump,
         ] {

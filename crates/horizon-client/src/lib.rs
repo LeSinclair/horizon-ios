@@ -86,6 +86,7 @@ pub mod item_tooltip;
 pub mod lan;
 pub mod landing;
 pub mod launcher;
+pub mod skin_change;
 pub mod loading_screen;
 pub mod locator_bar;
 pub mod menu;

@@ -235,6 +235,7 @@ impl Game<'_> {
             // Use clicks follow the attack clicks within the tick, against
             // the block the attack may just have broken.
             let mut used = Ok(());
+            self.bridging = use_clicks > 0 && self.bridging_ready();
             for _ in 0..use_clicks {
                 if self.using.is_some() {
                     break;
@@ -246,6 +247,7 @@ impl Game<'_> {
                 }
             }
             self.tick_hit = None;
+            self.bridging = false;
             used?;
             // A tick of breaking: the hit sound every fourth tick and the
             // cracking particles.

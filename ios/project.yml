@@ -10,6 +10,8 @@ options:
 settings:
   base:
     DEVELOPMENT_TEAM: ${HORIZON_TEAM}
+    # The App Group the app and its widget share (both .entitlements files).
+    HORIZON_APP_GROUP: group.${HORIZON_BUNDLE_ID}
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_BITCODE: NO
@@ -29,10 +31,17 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Horizon.entitlements
         # The home screen icon: Horizon's (packaging/icons), square and opaque at 1024 px.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # The launcher's App icon picker (setAlternateIconName): every AppIcon-<name> set goes in
+        # as an alternate icon, listed in the built Info.plist's CFBundleIcons by actool.
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
     sources:
       - path: Horizon.entitlements
         buildPhase: none
       - path: Assets.xcassets
+    dependencies:
+      # The home screen widget (Widget/), embedded in PlugIns/.
+      - target: HorizonWidget
+        embed: true
     preBuildScripts:
       - name: Build horizon-client (cargo)
         basedOnDependencyAnalysis: false
@@ -69,3 +78,21 @@ targets:
           if [ -n "$HORIZON_RESOURCES" ] && [ -f "$HORIZON_RESOURCES/horizon-resources.json" ]; then
             rsync -a --delete "$HORIZON_RESOURCES/" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/GameFiles/"
           fi
+  HorizonWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.0"
+    settings:
+      base:
+        PRODUCT_NAME: HorizonWidget
+        PRODUCT_BUNDLE_IDENTIFIER: ${HORIZON_BUNDLE_ID}.widget
+        INFOPLIST_FILE: Widget/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Widget/Widget.entitlements
+        SWIFT_VERSION: "5.0"
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+    sources:
+      - path: Widget/HorizonWidget.swift
+      - path: Widget/Widget.entitlements
+        buildPhase: none

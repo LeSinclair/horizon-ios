@@ -684,6 +684,9 @@ pub struct PadSettings {
     pub touch_aim_assist: bool,
     /// Holding to mine picks the best tool for the block from your hotbar, then goes back to what you held.
     pub touch_best_tool: bool,
+    /// Bridging Assist: with a block in hand, a use that would hit nothing (or place into you) at
+    /// an edge places under your feet towards where you walk instead. Singleplayer and your own worlds only.
+    pub touch_bridging: bool,
     /// Thumb Menus: the title screen's and pause menu's main buttons move down within the thumbs'
     /// reach, the most used one lowest; the world list's Play and Create row goes to the bottom.
     pub touch_thumb_menus: bool,
@@ -731,6 +734,7 @@ impl Default for PadSettings {
             touch_double_tap_sprint: true,
             touch_aim_assist: true,
             touch_best_tool: true,
+            touch_bridging: true,
             touch_thumb_menus: true,
             touch_gyro: 0.0,
             touch_gyro_aim: false,
@@ -812,6 +816,7 @@ impl PadSettings {
                 "touchDoubleTapSprint" => s.touch_double_tap_sprint = flag(s.touch_double_tap_sprint),
                 "touchAimAssist" => s.touch_aim_assist = flag(s.touch_aim_assist),
                 "touchBestTool" => s.touch_best_tool = flag(s.touch_best_tool),
+                "touchBridging" => s.touch_bridging = flag(s.touch_bridging),
                 "touchThumbMenus" => s.touch_thumb_menus = flag(s.touch_thumb_menus),
                 "touchGyro" => s.touch_gyro = unit(s.touch_gyro),
                 "touchGyroAim" => s.touch_gyro_aim = flag(s.touch_gyro_aim),
@@ -859,7 +864,7 @@ impl PadSettings {
         }
         // The touch settings too, only once changed.
         let d = Self::default();
-        let touch: [(&str, String, bool); 17] = [
+        let touch: [(&str, String, bool); 18] = [
             (
                 "touchScheme",
                 self.touch_scheme.name().into(),
@@ -924,6 +929,11 @@ impl PadSettings {
                 "touchBestTool",
                 bool_text(self.touch_best_tool).into(),
                 self.touch_best_tool != d.touch_best_tool,
+            ),
+            (
+                "touchBridging",
+                bool_text(self.touch_bridging).into(),
+                self.touch_bridging != d.touch_bridging,
             ),
             (
                 "touchThumbMenus",
@@ -2167,6 +2177,7 @@ mod tests {
             touch_double_tap_sprint: false,
             touch_aim_assist: false,
             touch_best_tool: false,
+            touch_bridging: false,
             touch_thumb_menus: false,
             touch_gyro: 0.75,
             touch_gyro_aim: true,

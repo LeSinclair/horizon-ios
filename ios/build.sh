@@ -84,7 +84,7 @@ xcodegen generate --quiet
 rm -rf build/Build/Products/Release-iphoneos/Horizon.app
 xcodebuild -project Horizon.xcodeproj -scheme Horizon -configuration Release \
     -destination "$DEST" -derivedDataPath build -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
-    DEVELOPMENT_TEAM="$TEAM" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE" build | tail -20
+    DEVELOPMENT_TEAM="$TEAM" build | tail -20
 APP="build/Build/Products/Release-iphoneos/Horizon.app"
 [ -d "$APP" ] || { echo "No app built"; exit 1; }
 echo "Built $APP"

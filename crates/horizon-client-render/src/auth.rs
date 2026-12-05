@@ -460,6 +460,27 @@ pub fn chat_keys() -> Option<Arc<ChatKeyPair>> {
 
 const MINECRAFT_PROFILE: &str = "https://api.minecraftservices.com/minecraft/profile";
 
+/// Upload a new skin for the signed-in account (`POST /minecraft/profile/skins`, a multipart
+/// body with `variant` and `file`); Mojang's `errorMessage` when it refuses.
+pub fn upload_skin(session: &AuthSession, content_type: &str, body: &[u8]) -> Result<(), String> {
+    match agent()
+        .post(&format!("{MINECRAFT_PROFILE}/skins"))
+        .set("Authorization", &format!("Bearer {}", session.access_token))
+        .set("Content-Type", content_type)
+        .send_bytes(body)
+    {
+        Ok(_) => Ok(()),
+        Err(ureq::Error::Status(code, response)) => {
+            let text = response.into_string().unwrap_or_default();
+            let message = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|v| v.get("errorMessage").and_then(|m| m.as_str()).map(str::to_owned));
+            Err(message.unwrap_or_else(|| format!("Mojang answered {code}")))
+        }
+        Err(e) => Err(format!("no connection ({e})")),
+    }
+}
+
 /// The signed-in account's active skin and cape from `GET /minecraft/profile`.
 /// Single-player and integrated servers often send no `textures` property, or
 /// one without the equipped cape; the client asks the profile endpoint once.
