@@ -129,6 +129,20 @@ pub fn current_version() -> Option<String> {
     None
 }
 
+/// Running inside LiveContainer (it sets `LC_HOME_PATH` for its guest apps). There, SideStore
+/// would install a second, separate Horizon: the update goes through LiveContainer's own
+/// Install from URL instead (replacing the copy inside it keeps its data).
+pub fn in_livecontainer() -> bool {
+    std::env::var_os("LC_HOME_PATH").is_some()
+}
+
+/// LiveContainer's multitask mode (the guest in its own process, `LP_HOME_PATH`): there a
+/// `livecontainer://install?url=` link reaches LiveContainer's installer directly. In the
+/// classic mode LiveContainer only answers "restart LiveContainer to install".
+pub fn in_liveprocess() -> bool {
+    in_livecontainer() && std::env::var_os("LP_HOME_PATH").is_some()
+}
+
 /// `a` is a later version than `b` (dotted numbers; a leading `v` and missing parts are 0).
 pub fn newer(a: &str, b: &str) -> bool {
     let parts = |v: &str| -> Vec<u64> {

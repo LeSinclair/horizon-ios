@@ -83,7 +83,7 @@ pub struct State {
 
 pub type Shared = Arc<Mutex<State>>;
 
-fn encode(s: &str) -> String {
+pub(crate) fn encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         match b {

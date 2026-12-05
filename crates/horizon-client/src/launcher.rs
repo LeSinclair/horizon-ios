@@ -2465,6 +2465,20 @@ impl Launcher {
         };
         ui_sounds::play(Sfx::Tap);
         self.update_answered = Some(update.version.clone());
+        if crate::app_update::in_livecontainer() {
+            // SideStore would install a second Horizon beside LiveContainer: LiveContainer installs
+            // it over its own copy instead (multitask mode: straight away; else from its + menu).
+            if crate::app_update::in_liveprocess() {
+                let link = format!("livecontainer://install?url={}", crate::modrinth::encode(&update.ipa));
+                self.pending_actions.push(Action::OpenUrl(link));
+            }
+            self.modal = Some(Modal::Details {
+                title: format!("Update to Horizon {}", update.version),
+                badge: "LiveContainer".to_owned(),
+                body: "The download link is copied.\n\n1. Go back to LiveContainer (close Horizon).\n2. Tap + at the top left, then Install from URL.\n3. Paste the link and tap OK.\n4. Pick Replace (not Install as new).\n\nYour worlds and settings stay.".to_owned(),
+            });
+            return Some(Action::CopyText(update.ipa));
+        }
         self.news(format!("Installing Horizon {} through SideStore (or AltStore)…", update.version), false);
         Some(Action::InstallUpdate { ipa: update.ipa, page: update.page })
     }
@@ -2505,7 +2519,8 @@ impl Launcher {
                 now
             }
         };
-        let auto = self.update_prefs.auto && !self.update_manual;
+        // LiveContainer needs the player's taps to install: no countdown there.
+        let auto = self.update_prefs.auto && !self.update_manual && !crate::app_update::in_livecontainer();
         let left = UPDATE_COUNTDOWN - since.elapsed().as_secs_f32();
         if auto && left <= 0.0 {
             if let Some(action) = self.install_update() {
