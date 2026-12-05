@@ -1,8 +1,9 @@
 # Unsigned Horizon .ipa for AltStore, SideStore, Sideloadly and LiveContainer, built on GitHub's
 # Mac runners (no Mac needed). It builds the `staged` branch: the `source` branch with the native
 # mods already applied on Linux (horizon-mixins is no longer downloadable, so the runner can't
-# apply them), plus ios/mod-credits.json. Every push leaves the .ipa as a run artifact; a `v*`
-# tag also publishes a GitHub release with the .ipa, the complete source and the credits.
+# apply them), plus ios/mod-credits.json. Every push leaves the .ipa as a run artifact and replaces
+# the `nightly` pre-release (the app's Nightly update line, app_update.rs); a `v*` tag publishes a
+# GitHub release instead. Both carry the .ipa, the complete source and the credits.
 name: iOS ipa
 
 on:
@@ -66,4 +67,17 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Horizon for iPhone ${{ steps.v.outputs.version }}" \
             --notes-file "$GITHUB_WORKSPACE/ios/release-notes.md" \
+            Horizon-*.ipa horizon-ios-source.tar.gz credits.zip
+      - name: Nightly (replaces the last one)
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          subject=$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s | sed 's/^Staged: //; s/ + native mods$//')
+          printf 'Nightly test build %s: %s\n\nNot a release: built after every change. Pick the Nightly update line in the launcher (About > Updates) to get these.\n' \
+            "${{ steps.v.outputs.version }}" "$subject" > notes.md
+          gh release delete nightly --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+          gh release create nightly --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Horizon Nightly ${{ steps.v.outputs.version }}" --notes-file notes.md \
             Horizon-*.ipa horizon-ios-source.tar.gz credits.zip

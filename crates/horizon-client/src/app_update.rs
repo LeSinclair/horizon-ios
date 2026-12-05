@@ -4,13 +4,57 @@
 //! AltStore after a short countdown, which install it over the app (worlds and settings stay).
 //! iOS lets no app replace itself, so that hand-over is as far as "automatic" goes.
 //!
-//! Settings: `app-update.txt` in the game folder (`auto:true|false`, `skip:<version>`).
+//! Two update lines (**Updates** in About): **Release** (GitHub's latest release) and
+//! **Nightly** (the `nightly` pre-release, which CI replaces after every pushed build; the newer
+//! of it and the latest release is offered).
+//!
+//! Settings: `app-update.txt` in the game folder (`auto:true|false`, `skip:<version>`,
+//! `channel:release|nightly`).
 //! Test builds are versioned `<latest release>.<CI run>` (ios-ipa.yml), so only a later
 //! release is offered to them (`0.3.1.57` > `0.3.1` < `0.3.2`).
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 const LATEST: &str = "https://api.github.com/repos/LeSinclair/horizon-ios/releases/latest";
+const NIGHTLY: &str = "https://api.github.com/repos/LeSinclair/horizon-ios/releases/tags/nightly";
+
+/// Which builds are offered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Channel {
+    /// Releases only.
+    #[default]
+    Release,
+    /// Every build CI makes (and releases).
+    Nightly,
+}
+
+impl Channel {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Release => "release",
+            Self::Nightly => "nightly",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Release => "Release",
+            Self::Nightly => "Nightly",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim() {
+            "release" => Some(Self::Release),
+            "nightly" => Some(Self::Nightly),
+            _ => None,
+        }
+    }
+    pub fn other(self) -> Self {
+        match self {
+            Self::Release => Self::Nightly,
+            Self::Nightly => Self::Release,
+        }
+    }
+}
 const FILE: &str = "app-update.txt";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,11 +86,12 @@ pub struct Prefs {
     pub auto: bool,
     /// "Later" on this version: not offered again on its own (a manual check still shows it).
     pub skip: Option<String>,
+    pub channel: Channel,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { auto: true, skip: None }
+        Self { auto: true, skip: None, channel: Channel::Release }
     }
 }
 
@@ -57,13 +102,19 @@ impl Prefs {
             match line.split_once(':') {
                 Some(("auto", v)) => p.auto = v.trim() != "false",
                 Some(("skip", v)) if !v.trim().is_empty() => p.skip = Some(v.trim().to_owned()),
+                Some(("channel", v)) => p.channel = Channel::parse(v).unwrap_or_default(),
                 _ => {}
             }
         }
         p
     }
     pub fn save(&self, root: &Path) {
-        let text = format!("auto:{}\nskip:{}\n", self.auto, self.skip.as_deref().unwrap_or(""));
+        let text = format!(
+            "auto:{}\nskip:{}\nchannel:{}\n",
+            self.auto,
+            self.skip.as_deref().unwrap_or(""),
+            self.channel.name()
+        );
         if let Err(e) = std::fs::write(root.join(FILE), text) {
             log::warn!("could not save {FILE}: {e}");
         }
@@ -100,11 +151,7 @@ pub fn newer(a: &str, b: &str) -> bool {
 /// GitHub's release JSON: the version, its .ipa and page, or why not.
 pub fn parse_release(json: &str) -> Result<Update, String> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let version = v["tag_name"]
-        .as_str()
-        .ok_or("the release has no tag")?
-        .trim_start_matches('v')
-        .to_owned();
+    let tag = v["tag_name"].as_str().ok_or("the release has no tag")?;
     let ipa = v["assets"]
         .as_array()
         .into_iter()
@@ -113,6 +160,17 @@ pub fn parse_release(json: &str) -> Result<Update, String> {
         .find(|u| u.ends_with(".ipa"))
         .ok_or("the release has no .ipa")?
         .to_owned();
+    // The nightly's tag is `nightly`: its version is in the .ipa's name (Horizon-0.3.1.23.ipa).
+    let version = if tag.starts_with('v') {
+        tag.trim_start_matches('v').to_owned()
+    } else {
+        let file = ipa.rsplit('/').next().unwrap_or("");
+        file.strip_prefix("Horizon-")
+            .and_then(|f| f.strip_suffix(".ipa"))
+            .filter(|v| v.starts_with(|c: char| c.is_ascii_digit()))
+            .ok_or("the nightly's .ipa has no version")?
+            .to_owned()
+    };
     let page = v["html_url"].as_str().unwrap_or("https://github.com/LeSinclair/horizon-ios/releases").to_owned();
     let notes = v["body"]
         .as_str()
@@ -127,7 +185,7 @@ pub fn parse_release(json: &str) -> Result<Update, String> {
 }
 
 /// Check in the background; the state says how it went.
-pub fn start(state: Shared, current: String) {
+pub fn start(state: Shared, current: String, channel: Channel) {
     {
         let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
         if *s == State::Checking {
@@ -137,7 +195,7 @@ pub fn start(state: Shared, current: String) {
     }
     let shared = state.clone();
     let spawned = std::thread::Builder::new().name("app-update".into()).spawn(move || {
-        let result = fetch().and_then(|json| parse_release(&json));
+        let result = check(channel);
         let next = match result {
             Ok(update) if newer(&update.version, &current) => {
                 log::info!("update: {} is out (this is {current})", update.version);
@@ -156,7 +214,29 @@ pub fn start(state: Shared, current: String) {
     }
 }
 
-fn fetch() -> Result<String, String> {
+/// The newest build on `channel`.
+fn check(channel: Channel) -> Result<Update, String> {
+    let release = fetch(LATEST).and_then(|json| parse_release(&json));
+    if channel == Channel::Release {
+        return release;
+    }
+    let nightly = fetch(NIGHTLY).and_then(|json| parse_release(&json));
+    newest(release, nightly)
+}
+
+/// The newer of a release and a nightly (either may be missing).
+fn newest(release: Result<Update, String>, nightly: Result<Update, String>) -> Result<Update, String> {
+    match (release, nightly) {
+        (Ok(r), Ok(n)) => Ok(if newer(&r.version, &n.version) { r } else { n }),
+        (Ok(u), Err(e)) | (Err(e), Ok(u)) => {
+            log::info!("update check: one line failed ({e})");
+            Ok(u)
+        }
+        (Err(e), Err(_)) => Err(e),
+    }
+}
+
+fn fetch(url: &str) -> Result<String, String> {
     use std::io::Read;
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_secs(10))
@@ -164,7 +244,7 @@ fn fetch() -> Result<String, String> {
         .user_agent(&format!("Horizon-iOS/{}", current_version().unwrap_or_default()))
         .build();
     let response = agent
-        .get(LATEST)
+        .get(url)
         .set("Accept", "application/vnd.github+json")
         .call()
         .map_err(|e| match e {
@@ -208,11 +288,27 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_nightly_and_picks_the_newest_line() {
+        let json = r#"{"tag_name":"nightly","html_url":"https://x/n","body":"Invite links",
+            "assets":[{"browser_download_url":"https://x/credits.zip"},
+                      {"browser_download_url":"https://x/Horizon-0.3.1.23.ipa"}]}"#;
+        let n = parse_release(json).unwrap();
+        assert_eq!(n.version, "0.3.1.23");
+        let r = Update { version: "0.3.1".into(), ipa: String::new(), page: String::new(), notes: String::new() };
+        assert_eq!(newest(Ok(r.clone()), Ok(n.clone())).unwrap().version, "0.3.1.23");
+        let r2 = Update { version: "0.3.2".into(), ..r.clone() };
+        assert_eq!(newest(Ok(r2), Ok(n.clone())).unwrap().version, "0.3.2");
+        assert_eq!(newest(Err("404".into()), Ok(n)).unwrap().version, "0.3.1.23");
+        assert!(newest(Err("a".into()), Err("b".into())).is_err());
+        assert_eq!(Channel::parse("nightly"), Some(Channel::Nightly));
+    }
+
+    #[test]
     fn prefs_round_trip() {
         let dir = std::env::temp_dir().join(format!("horizon-app-update-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(Prefs::load(&dir), Prefs::default());
-        let p = Prefs { auto: false, skip: Some("0.3.2".into()) };
+        let p = Prefs { auto: false, skip: Some("0.3.2".into()), channel: Channel::Nightly };
         p.save(&dir);
         assert_eq!(Prefs::load(&dir), p);
         let _ = std::fs::remove_dir_all(&dir);

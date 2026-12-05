@@ -700,9 +700,11 @@ enum Hit {
     /// The app update's banner: install it now, or not this version.
     UpdateNow,
     UpdateLater,
-    /// About: check for an app update now; Auto-update on or off.
+    /// Beside Play: check for an app update now. About: Auto-update on or off; the update line
+    /// (Release or Nightly).
     CheckUpdate,
     ToggleAutoUpdate,
+    ToggleChannel,
     /// About: zip the logs and share them.
     SendLog,
     /// Modrinth: resource packs or shaders; get one; search again.
@@ -786,13 +788,13 @@ pub struct Launcher {
 
 /// The update check's state for the whole run (the launcher is made again after each game):
 /// it checks once a run.
-fn update_state() -> crate::app_update::Shared {
+fn update_state(channel: crate::app_update::Channel) -> crate::app_update::Shared {
     static STATE: std::sync::OnceLock<crate::app_update::Shared> = std::sync::OnceLock::new();
     STATE
         .get_or_init(|| {
             let state = crate::app_update::Shared::default();
             if let Some(version) = crate::app_update::current_version() {
-                crate::app_update::start(state.clone(), version);
+                crate::app_update::start(state.clone(), version, channel);
             }
             state
         })
@@ -906,7 +908,7 @@ impl Launcher {
             modrinth: Arc::default(),
             modrinth_kind: crate::modrinth::PackKind::Resource,
             modrinth_installed: None,
-            update: update_state(),
+            update: update_state(crate::app_update::Prefs::load(&home_root).channel),
             update_prefs: crate::app_update::Prefs::load(&home_root),
             update_shown: None,
             update_answered: None,
@@ -1299,9 +1301,20 @@ impl Launcher {
                         self.update_manual = true;
                         self.update_answered = None;
                         self.update_shown = None;
-                        crate::app_update::start(self.update.clone(), version);
+                        crate::app_update::start(self.update.clone(), version, self.update_prefs.channel);
                     }
                     None => self.news("Updates are checked in the iPhone app only.".into(), false),
+                }
+            }
+            Hit::ToggleChannel => {
+                ui_sounds::play(Sfx::Tap);
+                self.update_prefs.channel = self.update_prefs.channel.other();
+                self.update_prefs.save(&self.home.root);
+                // Check the new line at once (quietly: the button beside Play shows the result).
+                if let Some(version) = crate::app_update::current_version() {
+                    self.update_answered = None;
+                    self.update_shown = None;
+                    crate::app_update::start(self.update.clone(), version, self.update_prefs.channel);
                 }
             }
             Hit::ToggleAutoUpdate => {
@@ -1692,9 +1705,12 @@ impl Launcher {
         let right = w - PAD - 8.0;
         let width = right - x;
         let current = self.current().clone();
-        // Header: the instance and Play.
+        // Header: the instance, Check for updates (iPhone app) and Play.
         let play_w = 168.0;
-        let title = ellipsize(ui, Face::SemiBold, 30.0, &current.name, width - play_w - 24.0);
+        let check = self.update_button_label();
+        let check_w = check.as_ref().map_or(0.0, |(label, _, _)| ui.measure(Face::Medium, 14.0, label) + 40.0);
+        let play_w_all = play_w + if check.is_some() { check_w + 14.0 } else { 0.0 };
+        let title = ellipsize(ui, Face::SemiBold, 30.0, &current.name, width - play_w_all - 24.0);
         ui.text(Face::SemiBold, 30.0, x, PAD + 2.0, color::TEXT(), &title);
         let mods_on = self.enabled.len();
         let sub = format!(
@@ -1703,7 +1719,7 @@ impl Launcher {
             mods_on,
             if mods_on == 1 { "" } else { "s" }
         );
-        let sub = ellipsize(ui, Face::Regular, 13.0, &sub, width - play_w - 24.0);
+        let sub = ellipsize(ui, Face::Regular, 13.0, &sub, width - play_w_all - 24.0);
         ui.text(Face::Regular, 13.0, x, PAD + 46.0, color::MUTED(), &sub);
         // Play: the accent pill with a soft breathing glow.
         let pr = [right - play_w, PAD + 6.0, play_w, 52.0];
@@ -1726,6 +1742,18 @@ impl Launcher {
         tri(ui, tx, cy, 12.0, color::ON_ACCENT());
         ui.text_line(Face::SemiBold, 18.0, pr[3], tx + 22.0, pr[1], color::ON_ACCENT(), "Play");
         self.hits.push((pr, Hit::Play));
+        if let Some((label, hit, caption)) = check {
+            let cr = [pr[0] - 14.0 - check_w, pr[1], check_w, pr[3]];
+            let accent = hit == Hit::UpdateNow;
+            button(ui, cr, &label, accent, inside(cr, self.pointer) && self.down.is_some());
+            if accent {
+                // The update waiting: a dot in the button's corner.
+                disc(ui, (cr[0] + cr[2] - 12.0, cr[1] + 10.0), 4.0, color::ON_ACCENT());
+            }
+            let cw = ui.measure(Face::Regular, 11.0, &caption);
+            ui.text(Face::Regular, 11.0, cr[0] + (cr[2] - cw) / 2.0, cr[1] + cr[3] + 4.0, color::MUTED(), &caption);
+            self.hits.push((cr, hit));
+        }
         // Rename / Delete.
         let mut bx = x;
         let by = PAD + 74.0;
@@ -2415,6 +2443,21 @@ impl Launcher {
         y + 40.0 - y0
     }
 
+    /// The button beside Play (iPhone app only): its label, what it does, and the line under it
+    /// (the update line and the last check's result).
+    fn update_button_label(&self) -> Option<(String, Hit, String)> {
+        use crate::app_update::State;
+        crate::app_update::current_version()?;
+        let line = self.update_prefs.channel.label();
+        Some(match &*self.update.lock().unwrap() {
+            State::Checking => ("Checking…".to_owned(), Hit::Nothing, format!("{line} updates")),
+            State::Available(u) => (format!("Update to {}", u.version), Hit::UpdateNow, format!("{line} · new build")),
+            State::Current => ("Check for updates".to_owned(), Hit::CheckUpdate, format!("{line} · up to date")),
+            State::Failed(_) => ("Check for updates".to_owned(), Hit::CheckUpdate, format!("{line} · couldn't check")),
+            State::Idle => ("Check for updates".to_owned(), Hit::CheckUpdate, format!("{line} updates")),
+        })
+    }
+
     /// The offered update, handed to SideStore/AltStore (or its page opened).
     fn install_update(&mut self) -> Option<Action> {
         let crate::app_update::State::Available(update) = self.update.lock().unwrap().clone() else {
@@ -2519,13 +2562,16 @@ impl Launcher {
                 ui.text(Face::SemiBold, 16.0, area[0] + 4.0, area[1] + 4.0, color::TEXT(), &format!("Horizon {version}"));
                 ui.text(Face::Regular, 12.0, area[0] + 4.0, area[1] + 28.0, color::MUTED(), &status);
                 let auto = [area[0] + area[2] - 170.0, area[1], 166.0, 36.0];
-                let check = [auto[0] - 168.0, area[1], 160.0, 36.0];
+                // The update line: Release, or Nightly (every build). Check for updates is beside Play.
+                let channel = [auto[0] - 178.0, area[1], 170.0, 36.0];
                 let label = if self.update_prefs.auto { "Auto-update: On" } else { "Auto-update: Off" };
-                button(ui, check, "Check for updates", false, pressed(self, check));
+                let line = format!("Updates: {}", self.update_prefs.channel.label());
+                let nightly = self.update_prefs.channel == crate::app_update::Channel::Nightly;
+                button(ui, channel, &line, nightly, pressed(self, channel));
                 button(ui, auto, label, self.update_prefs.auto, pressed(self, auto));
-                self.hits.push((check, Hit::CheckUpdate));
+                self.hits.push((channel, Hit::ToggleChannel));
                 self.hits.push((auto, Hit::ToggleAutoUpdate));
-                let log = [check[0] - 118.0, area[1], 110.0, 36.0];
+                let log = [channel[0] - 118.0, area[1], 110.0, 36.0];
                 button(ui, log, "Send log", false, pressed(self, log));
                 self.hits.push((log, Hit::SendLog));
                 [area[0], area[1] + 56.0, area[2], area[3] - 56.0]
