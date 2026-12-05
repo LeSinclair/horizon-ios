@@ -63,6 +63,7 @@ pub mod first_person;
 pub mod flatgen;
 pub mod friends_screen;
 pub mod furnace;
+pub mod app_update;
 pub mod game_files;
 pub mod game_mode_switcher;
 pub mod game_rules_screen;

@@ -75,6 +75,19 @@ pub fn paste_text() -> Option<String> {
     imp::paste_text()
 }
 
+/// The app's version (`CFBundleShortVersionString`, e.g. "0.3.1"; test builds "0.3.0.57").
+/// Off iOS: `None`.
+pub fn app_version() -> Option<String> {
+    imp::app_version()
+}
+
+/// Hand an update's .ipa to the sideloading app that installed Horizon: SideStore
+/// (`sidestore://install?url=`), else AltStore (`altstore://install?url=`), which download,
+/// sign and install it over this one (worlds and settings stay). Neither installed: `false`.
+pub fn install_update(ipa_url: &str) -> bool {
+    imp::install_update(ipa_url)
+}
+
 /// A home screen quick action (long press on the app's icon; `UIApplicationShortcutItems`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuickAction {
@@ -424,6 +437,12 @@ mod imp {
         None
     }
     pub fn early_setup() {}
+    pub fn app_version() -> Option<String> {
+        None
+    }
+    pub fn install_update(_ipa_url: &str) -> bool {
+        false
+    }
     pub fn watch_shortcuts() {}
     pub fn take_quick_action() -> Option<super::QuickAction> {
         None
@@ -692,6 +711,61 @@ mod imp {
             let text: Option<Retained<NSString>> = msg_send![board, string];
             text.map(|t| t.to_string())
         }
+    }
+
+    pub fn app_version() -> Option<String> {
+        use objc2::rc::Retained;
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        use objc2_foundation::NSString;
+        // Safety: NSBundle's documented class method and method, with an NSString key.
+        unsafe {
+            let bundle: *mut AnyObject = msg_send![class!(NSBundle), mainBundle];
+            if bundle.is_null() {
+                return None;
+            }
+            let key = NSString::from_str("CFBundleShortVersionString");
+            let value: Option<Retained<NSString>> =
+                msg_send![bundle, objectForInfoDictionaryKey: &*key];
+            value.map(|v| v.to_string())
+        }
+    }
+
+    /// `sidestore://` or `altstore://install?url=…`, the first the system can open
+    /// (`LSApplicationQueriesSchemes` lists both).
+    pub fn install_update(ipa_url: &str) -> bool {
+        use objc2::runtime::{AnyObject, Bool};
+        use objc2::{class, msg_send};
+        use objc2_foundation::{NSString, NSURL};
+        let encoded: String = ipa_url
+            .bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                    (b as char).to_string()
+                }
+                _ => format!("%{b:02X}"),
+            })
+            .collect();
+        for scheme in ["sidestore", "altstore"] {
+            let link = format!("{scheme}://install?url={encoded}");
+            // Safety: UIKit's documented class method and `canOpenURL:` on the main thread.
+            let can = unsafe {
+                let Some(url) = NSURL::URLWithString(&NSString::from_str(&link)) else {
+                    continue;
+                };
+                let app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
+                if app.is_null() {
+                    return false;
+                }
+                let can: Bool = msg_send![app, canOpenURL: &*url];
+                can.as_bool()
+            };
+            if can {
+                log::info!("update: handing {ipa_url} to {scheme}");
+                return open_url(&link);
+            }
+        }
+        false
     }
 
     /// `[[UIApplication sharedApplication] openURL:options:completionHandler:]`.

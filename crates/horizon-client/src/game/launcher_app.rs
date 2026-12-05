@@ -176,6 +176,19 @@ impl LauncherApp {
                 #[cfg(not(target_os = "ios"))]
                 super::packs::open_uri(&url);
             }
+            Some(Action::InstallUpdate { ipa, page }) => {
+                // iOS lets no app replace itself: the sideloading app installs it over this one.
+                #[cfg(target_os = "ios")]
+                if !horizon_ios::install_update(&ipa) {
+                    log::warn!("update: no SideStore or AltStore, opening {page}");
+                    horizon_ios::open_url(&page);
+                }
+                #[cfg(not(target_os = "ios"))]
+                {
+                    let _ = ipa;
+                    super::packs::open_uri(&page);
+                }
+            }
             Some(Action::CopyText(text)) => {
                 #[cfg(target_os = "ios")]
                 horizon_ios::copy_text(&text);

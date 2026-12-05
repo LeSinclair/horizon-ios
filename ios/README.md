@@ -25,6 +25,7 @@ for `aarch64-apple-ios` (checked on Linux with `cargo check`); it has not been r
 | Control Center, a call or Siri pause a world in play (no save; the home screen also saves) | `game.rs` `suspended`, `game/phone.rs` `went_inactive` |
 | iOS's memory warning lowers the render distance at once (memory guard) | `game.rs` `memory_warning`, `phone.rs` `warn_memory` |
 | Battery and clock in the pause menu's corner (**Battery and Clock**, iPhone page) | `game/phone.rs` `draw_pause_info` |
+| App updates: once a run the launcher checks GitHub's latest release; a newer one shows a card (Update now / Later), and with **Auto-update** (About tab, default on) it installs after 5 s by handing the .ipa to SideStore (`sidestore://install?url=`) or AltStore, else opens the release page. iOS lets no app replace itself. Test builds are `<latest release>.<CI run>`, so they're only offered later releases | `app_update.rs`, `launcher.rs` `draw_update`, `horizon-ios` `install_update`, `app-update.txt` |
 | Button hints after Java Edition's controller mods: Controllable's bar along the bottom of menus, MidnightControls' action indicators beside the hotbar | `pad_hints.rs`, `game/pad_menu.rs` `draw_pad_hints`; `buttonHints:off\|menus\|always` in `horizon-controller.txt` (default `always` on iOS, `off` elsewhere) |
 
 Horizon's existing controller UI does the rest: focus navigation through every screen (or a

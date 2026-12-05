@@ -620,6 +620,8 @@ pub enum Action {
     OpenUrl(String),
     /// Put this on the clipboard (the sign-in code).
     CopyText(String),
+    /// Install this app update: its .ipa to SideStore or AltStore, else its release page.
+    InstallUpdate { ipa: String, page: String },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -691,6 +693,12 @@ enum Hit {
     ModalCancel,
     /// Swallows taps on the modal's card.
     Nothing,
+    /// The app update's banner: install it now, or not this version.
+    UpdateNow,
+    UpdateLater,
+    /// About: check for an app update now; Auto-update on or off.
+    CheckUpdate,
+    ToggleAutoUpdate,
 }
 
 /// A scrolling list's offset, with a fling after the finger lets go.
@@ -751,7 +759,34 @@ pub struct Launcher {
     setup_height: f32,
     /// The selected instance's performance preset as last read from its `horizon-phone.txt`.
     preset_cache: Option<(String, crate::phone::PhonePreset)>,
+    /// The app's update check (`app_update`), kept for the run; its settings.
+    update: crate::app_update::Shared,
+    update_prefs: crate::app_update::Prefs,
+    /// The offered version's banner: when it first showed (Auto-update's countdown), and
+    /// whether it was answered (Later, or handed to the installer).
+    update_shown: Option<(String, Instant)>,
+    update_answered: Option<String>,
+    /// The last check was asked for in About: its result shows even for a skipped version.
+    update_manual: bool,
 }
+
+/// The update check's state for the whole run (the launcher is made again after each game):
+/// it checks once a run.
+fn update_state() -> crate::app_update::Shared {
+    static STATE: std::sync::OnceLock<crate::app_update::Shared> = std::sync::OnceLock::new();
+    STATE
+        .get_or_init(|| {
+            let state = crate::app_update::Shared::default();
+            if let Some(version) = crate::app_update::current_version() {
+                crate::app_update::start(state.clone(), version);
+            }
+            state
+        })
+        .clone()
+}
+
+/// Seconds Auto-update counts down before handing the update over (Later stops it).
+const UPDATE_COUNTDOWN: f32 = 5.0;
 
 /// What the launcher shows about a mod.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -821,6 +856,7 @@ impl Launcher {
         for name in SHARED {
             let _ = fs::create_dir_all(home.root.join(name));
         }
+        let home_root = home.root.clone();
         let mut launcher = Self {
             selected: home.selected(),
             home,
@@ -853,6 +889,11 @@ impl Launcher {
             modal_scroll: (0.0, 0.0),
             copied_code: None,
             pending_actions: Vec::new(),
+            update: update_state(),
+            update_prefs: crate::app_update::Prefs::load(&home_root),
+            update_shown: None,
+            update_answered: None,
+            update_manual: false,
             setup_height: 400.0,
             preset_cache: None,
             download: Default::default(),
@@ -1225,6 +1266,32 @@ impl Launcher {
             Hit::ModalOk => self.modal_ok(),
             Hit::ModalCancel => self.modal = None,
             Hit::Nothing => {}
+            Hit::UpdateNow => return self.install_update(),
+            Hit::UpdateLater => {
+                ui_sounds::play(Sfx::Close);
+                if let Some((version, _)) = &self.update_shown {
+                    self.update_answered = Some(version.clone());
+                    self.update_prefs.skip = Some(version.clone());
+                    self.update_prefs.save(&self.home.root);
+                }
+            }
+            Hit::CheckUpdate => {
+                ui_sounds::play(Sfx::Tap);
+                match crate::app_update::current_version() {
+                    Some(version) => {
+                        self.update_manual = true;
+                        self.update_answered = None;
+                        self.update_shown = None;
+                        crate::app_update::start(self.update.clone(), version);
+                    }
+                    None => self.news("Updates are checked in the iPhone app only.".into(), false),
+                }
+            }
+            Hit::ToggleAutoUpdate => {
+                self.update_prefs.auto = !self.update_prefs.auto;
+                ui_sounds::play(if self.update_prefs.auto { Sfx::ToggleOn } else { Sfx::ToggleOff });
+                self.update_prefs.save(&self.home.root);
+            }
         }
         None
     }
@@ -1486,6 +1553,7 @@ impl Launcher {
         self.draw_sidebar(ui, sidebar, dt);
         self.draw_main(ui, sidebar, dt, t);
         self.draw_news(ui, sidebar);
+        self.draw_update(ui, sidebar);
         if self.modal.is_some() {
             self.draw_modal(ui, t);
         }
@@ -2189,7 +2257,120 @@ impl Launcher {
         y + 40.0 - y0
     }
 
+    /// The offered update, handed to SideStore/AltStore (or its page opened).
+    fn install_update(&mut self) -> Option<Action> {
+        let crate::app_update::State::Available(update) = self.update.lock().unwrap().clone() else {
+            return None;
+        };
+        ui_sounds::play(Sfx::Tap);
+        self.update_answered = Some(update.version.clone());
+        self.news(format!("Installing Horizon {} through SideStore (or AltStore)…", update.version), false);
+        Some(Action::InstallUpdate { ipa: update.ipa, page: update.page })
+    }
+
+    /// A newer app version: a card at the bottom with Update now and Later; with Auto-update on
+    /// it counts down and installs by itself.
+    fn draw_update(&mut self, ui: &mut Ui, sidebar: f32) {
+        use crate::app_update::State;
+        let state = self.update.lock().unwrap().clone();
+        let update = match state {
+            State::Available(u) => u,
+            State::Current | State::Failed(_) if self.update_manual => {
+                self.update_manual = false;
+                let line = match state {
+                    State::Failed(e) => format!("Couldn't check for updates: {e}"),
+                    _ => "Horizon is up to date.".to_owned(),
+                };
+                let failed = line.starts_with("Couldn't");
+                self.news(line, failed);
+                return;
+            }
+            _ => return,
+        };
+        let skipped = self.update_prefs.skip.as_deref() == Some(update.version.as_str());
+        if self.update_answered.as_deref() == Some(update.version.as_str())
+            || (skipped && !self.update_manual)
+            || self.launching.is_some()
+            || self.modal.is_some()
+        {
+            return;
+        }
+        let since = match &self.update_shown {
+            Some((v, at)) if *v == update.version => *at,
+            _ => {
+                let now = Instant::now();
+                self.update_shown = Some((update.version.clone(), now));
+                ui_sounds::play(Sfx::Done);
+                now
+            }
+        };
+        let auto = self.update_prefs.auto && !self.update_manual;
+        let left = UPDATE_COUNTDOWN - since.elapsed().as_secs_f32();
+        if auto && left <= 0.0 {
+            if let Some(action) = self.install_update() {
+                self.pending_actions.push(action);
+            }
+            return;
+        }
+        let appear = (since.elapsed().as_secs_f32() * 4.0).min(1.0);
+        let x = sidebar + PAD + 8.0;
+        let width = (ui.w - x - PAD - 8.0).min(560.0);
+        let x = ui.w - PAD - 8.0 - width;
+        let h = 92.0;
+        let y = ui.h - PAD - h + (1.0 - appear) * 16.0;
+        ui.rounded(x, y, width, h, 14.0, color::with_alpha(color::hex(0x20222c, 250), appear));
+        ui.rounded(x, y, 4.0, h, 2.0, color::with_alpha(color::ACCENT, appear));
+        let text_w = width - 32.0 - 230.0;
+        ui.text(Face::SemiBold, 15.0, x + 16.0, y + 14.0, color::with_alpha(color::TEXT, appear),
+            &format!("Horizon {} is out", update.version));
+        let sub = if auto {
+            format!("Updating in {} s · worlds and settings stay", left.ceil() as i32)
+        } else if update.notes.is_empty() {
+            "Worlds and settings stay.".to_owned()
+        } else {
+            update.notes.clone()
+        };
+        let sub = ellipsize(ui, Face::Regular, 13.0, &sub, text_w);
+        ui.text(Face::Regular, 13.0, x + 16.0, y + 38.0, color::with_alpha(color::MUTED, appear), &sub);
+        let pressed = |me: &Self, r: [f32; 4]| inside(r, me.pointer) && me.down.is_some();
+        let later = [x + width - 230.0, y + 28.0, 96.0, 36.0];
+        let now = [x + width - 126.0, y + 28.0, 112.0, 36.0];
+        button(ui, later, "Later", false, pressed(self, later));
+        button(ui, now, "Update now", true, pressed(self, now));
+        self.hits.push((later, Hit::UpdateLater));
+        self.hits.push((now, Hit::UpdateNow));
+        if auto {
+            // The countdown, running out along the bottom.
+            let f = (left / UPDATE_COUNTDOWN).clamp(0.0, 1.0);
+            ui.rounded(x + 16.0, y + h - 12.0, (width - 32.0) * f, 3.0, 1.5, color::ACCENT);
+        }
+    }
+
     fn draw_about(&mut self, ui: &mut Ui, area: [f32; 4]) {
+        // The app's version, Check for updates and Auto-update (iPhone app only).
+        let area = match crate::app_update::current_version() {
+            Some(version) => {
+                let pressed = |me: &Self, r: [f32; 4]| inside(r, me.pointer) && me.down.is_some();
+                let status = match &*self.update.lock().unwrap() {
+                    crate::app_update::State::Checking => "Checking for updates…".to_owned(),
+                    crate::app_update::State::Available(u) => format!("Horizon {} is out", u.version),
+                    crate::app_update::State::Current => "Up to date".to_owned(),
+                    crate::app_update::State::Failed(_) => "Couldn't check for updates".to_owned(),
+                    crate::app_update::State::Idle => String::new(),
+                };
+                ui.text(Face::SemiBold, 16.0, area[0] + 4.0, area[1] + 4.0, color::TEXT, &format!("Horizon {version}"));
+                ui.text(Face::Regular, 12.0, area[0] + 4.0, area[1] + 28.0, color::MUTED, &status);
+                let auto = [area[0] + area[2] - 170.0, area[1], 166.0, 36.0];
+                let check = [auto[0] - 168.0, area[1], 160.0, 36.0];
+                let label = if self.update_prefs.auto { "Auto-update: On" } else { "Auto-update: Off" };
+                button(ui, check, "Check for updates", false, pressed(self, check));
+                button(ui, auto, label, self.update_prefs.auto, pressed(self, auto));
+                self.hits.push((check, Hit::CheckUpdate));
+                self.hits.push((auto, Hit::ToggleAutoUpdate));
+                [area[0], area[1] + 56.0, area[2], area[3] - 56.0]
+            }
+            None => area,
+        };
         let mut lines: Vec<(Face, f32, u32, String)> = Vec::new();
         let width = area[2] - 8.0;
         for (kind, text) in credits() {

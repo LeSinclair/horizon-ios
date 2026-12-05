@@ -36,7 +36,13 @@ jobs:
       - name: Version
         id: v
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.3.0.${GITHUB_RUN_NUMBER}"; fi
+          # A test build is the latest release plus the run (0.3.1.57): the app's update check
+          # (app_update.rs) then offers it only later releases, not the one it builds on.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"
+          else
+            base=$(git ls-remote --tags origin 'v*' | sed -n 's#.*refs/tags/v\([0-9.]*\)$#\1#p' | sort -V | tail -1)
+            v="${base:-0.3.0}.${GITHUB_RUN_NUMBER}"
+          fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build the .ipa (source with the native mods applied)
         run: |

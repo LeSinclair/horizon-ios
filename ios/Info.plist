@@ -80,6 +80,12 @@
 			<string>UIApplicationShortcutIconTypeCloud</string>
 		</dict>
 	</array>
+	<!-- Updates go through the sideloading app (launcher: app_update.rs). -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>sidestore</string>
+		<string>altstore</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<!-- The app's Documents folder shows in the Files app (On My iPhone > Horizon): copy the
