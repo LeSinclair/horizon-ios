@@ -17,6 +17,14 @@ for `aarch64-apple-ios` (checked on Linux with `cargo check`); it has not been r
 | The keyboard's Return/Tab (typed as "\n"/"\t") are Enter/Tab; no autocorrection or automatic capitals | `game.rs` `follow_keymap`, `horizon-ios` `plain_keyboard` |
 | Server SRV redirects (hypixel.net → mc.hypixel.net) through the system resolver: apps can't read `/etc/resolv.conf` | `horizon-ios` `dns_query_srv`, `horizon-protocol` `set_system_srv_query` |
 | Touch controls after Bedrock Edition's (see below) | `horizon-client-input/src/touch.rs` (gestures, tested), `game/touch.rs` (glue, drawing) |
+| System clipboard (copy and paste in text fields; a Paste button beside Send in chat) | `horizon-ios` `copy_text`/`paste_text`, `clipboard.rs` |
+| Screenshots also go to Photos (**Screenshots to Photos**, iPhone page; asks once, add-only) | `horizon-ios` `save_to_photos`, `game/chat.rs` `finish_screenshot` |
+| Home screen quick actions (hold the app icon): **Continue World** (the world saved last) and **Join Last Server** (`lastServer` in horizon.txt); from a cold start the launcher presses Play itself | `Info.plist` `UIApplicationShortcutItems`, `horizon-ios` `imp/system.rs`, `game/ios_input.rs` |
+| Volume buttons as input (**Volume Buttons**: Off, Screenshot, Hotbar; only while playing; iOS's volume pop-up hidden, the volume put back after each press) | `horizon-ios` `set_volume_buttons`, `game/ios_input.rs` |
+| iPad mouse and keyboard: pointer locked while playing, the mouse turns the view, left/right/middle = attack/use/pick, the wheel = hotbar; keyboard keys as on a computer (in menus the pointer clicks as touches) | `horizon-ios` `poll_mouse`/`keys_down`/`set_pointer_locked`, `game/ios_input.rs` |
+| Control Center, a call or Siri pause a world in play (no save; the home screen also saves) | `game.rs` `suspended`, `game/phone.rs` `went_inactive` |
+| iOS's memory warning lowers the render distance at once (memory guard) | `game.rs` `memory_warning`, `phone.rs` `warn_memory` |
+| Battery and clock in the pause menu's corner (**Battery and Clock**, iPhone page) | `game/phone.rs` `draw_pause_info` |
 | Button hints after Java Edition's controller mods: Controllable's bar along the bottom of menus, MidnightControls' action indicators beside the hotbar | `pad_hints.rs`, `game/pad_menu.rs` `draw_pad_hints`; `buttonHints:off\|menus\|always` in `horizon-controller.txt` (default `always` on iOS, `off` elsewhere) |
 
 Horizon's existing controller UI does the rest: focus navigation through every screen (or a
@@ -132,7 +140,7 @@ calls `crates/horizon-ios/src/imp/perf.rs`):
   pauses a world in play and saves it (`went_to_background`), so iOS killing the app loses nothing.
 - Touch page extras (`horizon-controller.txt`): **Touch Button Style** (`touchStyle`, the in-game
   buttons only: classic, rounded
-  with icons, blocky = the resource pack's button sprite; labels keep ≥ 75 % alpha at any
+  and blocky (the resource pack's button sprite), all with icons; labels keep ≥ 75 % alpha at any
   opacity), **Haptics** (`touchHaptics`, default on: medium only for a hit that lands
   (`attack_mob` when `hurt_by_player` lands, a LAN guest hit, a server attack at full charge) and
   a broken block; buttons, place, sprint, sneak, hotbar and damage don't; `horizon_ios::haptic`), **Gyro Aim** (`touchGyro`, 0 = off, 50 % = 1:1; Core Motion device
@@ -220,6 +228,7 @@ and iPad; they hide while a controller is playing and come back at the next touc
 | Jump, Sneak | bottom right (Sneak toggles); Up and Down instead while flying or swimming, Exit while riding |
 | Hotbar | tap a slot; hold it to drop the item. `...` beside the hotbar opens the inventory |
 | Chat, Pause, View | top middle |
+| Emotes | the smiley left of Chat opens a wheel of 8 lines: tap one to send it, hold one to set it to your last chat line (`touchEmotes` in horizon.txt; `game/emotes.rs`) |
 
 | In menus and inventories | |
 |---|---|
@@ -266,10 +275,9 @@ Never share them.
 
 ## Known gaps
 
-- Touch controls: no emotes, no per-button size, and the button labels are text, not Bedrock's
-  icons. Freecam+ reads the keyboard's own events, so the stick doesn't fly it (Freecam and Fair
+- Touch controls: Freecam+ reads the keyboard's own events, so the stick doesn't fly it (Freecam and Fair
   Freecam do).
 - iOS closes apps that use too much memory; keep the render distance modest (8 or less).
-- No system clipboard, narrator, Discord presence or opening links.
-- Untested on a device: expect fixes after the first run (the log is in
-  *On My iPhone › Horizon › logs*).
+- No narrator or Discord presence. No Game Center or iCloud world sync: both need a paid
+  developer account's entitlements, which a sideloaded build can't have.
+- The log is in *On My iPhone › Horizon › logs*.

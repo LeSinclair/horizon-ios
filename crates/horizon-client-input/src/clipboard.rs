@@ -121,8 +121,7 @@ pub trait Clipboard {
 
 #[cfg(target_os = "ios")]
 mod arboard {
-    //! iOS: no system clipboard yet (UIPasteboard would need Objective-C calls here); text
-    //! copied in the game still pastes in the game.
+    //! iOS: arboard's shape over UIPasteboard (`horizon-ios`), so copy and paste reach other apps.
     pub enum Error {
         ContentNotAvailable,
         #[allow(dead_code)]
@@ -131,13 +130,13 @@ mod arboard {
     pub struct Clipboard;
     impl Clipboard {
         pub fn new() -> Result<Self, Error> {
-            Err(Error::ContentNotAvailable)
+            Ok(Self)
         }
         pub fn get_text(&mut self) -> Result<String, Error> {
-            Err(Error::ContentNotAvailable)
+            horizon_ios::paste_text().ok_or(Error::ContentNotAvailable)
         }
-        pub fn set_text(&mut self, _: String) -> Result<(), Error> {
-            Err(Error::ContentNotAvailable)
+        pub fn set_text(&mut self, text: String) -> Result<(), Error> {
+            if horizon_ios::copy_text(&text) { Ok(()) } else { Err(Error::Unknown) }
         }
     }
 }

@@ -409,6 +409,14 @@ impl Loading {
             renderer.set_present_mode(self.settings.vsync, self.settings.horizon.present_mode);
         }
         horizon_client::hud::GUI_SCALE.store(self.settings.gui_scale, Ordering::Relaxed);
+        // As the game sets them later: the title doesn't change its look or layout when the
+        // game takes over.
+        horizon_client::ui_style::set(self.settings.horizon.ui_style);
+        horizon_client::ui_style::set_animations(self.settings.horizon.menu_animations);
+        if cfg!(target_os = "ios") {
+            let margin = self.settings.phone.screen_margin;
+            horizon_client::hud::set_screen_margin(margin[0], margin[1]);
+        }
         super::narrator::sync(&self.settings);
         if let Some(gui) = &mut self.gui {
             gui.atlas.font.uniform = self.settings.force_unicode;
@@ -1267,6 +1275,7 @@ mod tests {
             handle: None,
             shown: false,
             menu: StartupMenu::default(),
+            finger: None,
             error: None,
         }
     }

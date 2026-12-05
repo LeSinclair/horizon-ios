@@ -97,6 +97,39 @@ pub struct PresetValues {
 pub const MAX_MARGIN: u32 = 10;
 
 /// `horizon-phone.txt`.
+/// What the volume buttons do in a world (Options › iPhone).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VolumeButtons {
+    /// The volume, as everywhere.
+    #[default]
+    Off,
+    /// Either button takes a screenshot.
+    Screenshot,
+    /// Up: the previous hotbar slot; down: the next.
+    Hotbar,
+}
+
+impl VolumeButtons {
+    pub const ALL: [VolumeButtons; 3] = [Self::Off, Self::Screenshot, Self::Hotbar];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Screenshot => "screenshot",
+            Self::Hotbar => "hotbar",
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        Self::ALL.into_iter().find(|v| v.name() == s).unwrap_or_default()
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Volume",
+            Self::Screenshot => "Screenshot",
+            Self::Hotbar => "Hotbar",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Phone {
     pub preset: PhonePreset,
@@ -122,6 +155,12 @@ pub struct Phone {
     /// Idle Battery Saver: a minute without input in a world, 10 frames a second and a dimmed
     /// view until the next touch.
     pub idle_saver: bool,
+    /// Screenshots go into Photos as well as Files.
+    pub screenshots_to_photos: bool,
+    /// The battery and the time in the pause menu.
+    pub pause_info: bool,
+    /// What the volume buttons do in a world.
+    pub volume_buttons: VolumeButtons,
     /// Screen Margin X and Y: the HUD and menus keep this far from the left and right edges
     /// (X) and the top and bottom (Y), in percent of the screen's short side (0..=10), on top
     /// of iOS's safe area where that is larger, so nothing sits under rounded corners or a
@@ -146,6 +185,9 @@ impl Default for Phone {
             diagnostics: false,
             indicator: true,
             idle_saver: true,
+            screenshots_to_photos: true,
+            pause_info: true,
+            volume_buttons: VolumeButtons::Off,
             screen_margin: [0, 0],
             apply_at_start: false,
         }
@@ -186,6 +228,9 @@ impl Phone {
                 "diagnostics" => p.diagnostics = flag(p.diagnostics),
                 "indicator" => p.indicator = flag(p.indicator),
                 "idleSaver" => p.idle_saver = flag(p.idle_saver),
+                "screenshotsToPhotos" => p.screenshots_to_photos = flag(p.screenshots_to_photos),
+                "pauseInfo" => p.pause_info = flag(p.pause_info),
+                "volumeButtons" => p.volume_buttons = VolumeButtons::parse(value),
                 // `screenMargin` (one for every edge) was before X and Y.
                 "screenMargin" | "screenMarginX" | "screenMarginY" => {
                     let axes: &[usize] = match key {
@@ -206,7 +251,7 @@ impl Phone {
     }
     pub fn serialize(&self) -> String {
         format!(
-            "preset:{}\ncalmMenus:{}\nmetalfx:{}\ndynamicResolution:{}\nheatProtection:{}\nlowPowerMode:{}\nmemoryGuard:{}\nmetalHud:{}\ndiagnostics:{}\nindicator:{}\nidleSaver:{}\nscreenMarginX:{}\nscreenMarginY:{}\napplyAtStart:{}\n",
+            "preset:{}\ncalmMenus:{}\nmetalfx:{}\ndynamicResolution:{}\nheatProtection:{}\nlowPowerMode:{}\nmemoryGuard:{}\nmetalHud:{}\ndiagnostics:{}\nindicator:{}\nidleSaver:{}\nscreenshotsToPhotos:{}\npauseInfo:{}\nvolumeButtons:{}\nscreenMarginX:{}\nscreenMarginY:{}\napplyAtStart:{}\n",
             self.preset.name(),
             bool_text(self.calm_menus),
             bool_text(self.metalfx),
@@ -218,6 +263,9 @@ impl Phone {
             bool_text(self.diagnostics),
             bool_text(self.indicator),
             bool_text(self.idle_saver),
+            bool_text(self.screenshots_to_photos),
+            bool_text(self.pause_info),
+            self.volume_buttons.name(),
             self.screen_margin[0],
             self.screen_margin[1],
             bool_text(self.apply_at_start),
@@ -290,6 +338,8 @@ pub struct Governor {
     since_step: f32,
     since_poll: f32,
     memory_cool_down: f32,
+    /// iOS sent a memory warning (`didReceiveMemoryWarning`) since the guard last looked.
+    memory_warned: bool,
 }
 
 impl Default for Governor {
@@ -303,6 +353,7 @@ impl Default for Governor {
             since_step: 0.0,
             since_poll: POLL,
             memory_cool_down: 0.0,
+            memory_warned: false,
         }
     }
 }
@@ -427,10 +478,12 @@ impl Governor {
     /// The render distance the memory guard wants instead of `distance`, once per cool-down,
     /// when the app comes close to iOS's memory limit.
     pub fn memory_distance(&mut self, phone: &Phone, distance: i32) -> Option<i32> {
-        let low = self
-            .device
-            .free_memory_mib
-            .is_some_and(|free| free < LOW_MEMORY_MIB);
+        let warned = std::mem::take(&mut self.memory_warned);
+        let low = warned
+            || self
+                .device
+                .free_memory_mib
+                .is_some_and(|free| free < LOW_MEMORY_MIB);
         if !phone.memory_guard || !low || self.memory_cool_down > 0.0 {
             return None;
         }
@@ -440,6 +493,11 @@ impl Governor {
         }
         self.memory_cool_down = MEMORY_COOL_DOWN;
         Some(lower)
+    }
+    /// iOS's memory warning: the guard acts at once (a warning comes before iOS ends the app).
+    pub fn warn_memory(&mut self) {
+        self.memory_warned = true;
+        self.memory_cool_down = 0.0;
     }
     /// The corner dot's colour while heat or Low Power Mode holds the game back: red very hot,
     /// orange hot, yellow Low Power Mode.
@@ -527,6 +585,9 @@ mod tests {
             diagnostics: true,
             indicator: false,
             idle_saver: false,
+            screenshots_to_photos: false,
+            pause_info: false,
+            volume_buttons: VolumeButtons::Hotbar,
             screen_margin: [4, 2],
             apply_at_start: true,
         };

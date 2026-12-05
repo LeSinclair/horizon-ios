@@ -48,6 +48,8 @@ pub(super) struct TouchState {
     aim_until: Option<u64>,
     /// Native mods' keys as buttons (`mod_touch`).
     pub(super) mods: super::mod_touch::ModTouch,
+    /// The emote wheel (`emotes`).
+    pub(super) emotes: super::emotes::EmoteTouch,
     /// A tap outside every text box put the on-screen keyboard away while its field kept the
     /// focus; a tap on a text box brings it back.
     pub(super) keyboard_hidden: bool,
@@ -208,7 +210,15 @@ impl Game<'_> {
         } else {
             let layout = self.touch_layout(&batch);
             let out = match touch.phase {
-                // The Mods button, Mod Controls and pinned mod keys come first.
+                // The emote wheel and its button come first, then the Mods button, Mod
+                // Controls and pinned mod keys.
+                TouchPhase::Started if self.emote_touch_down(&batch, id, at) => Vec::new(),
+                TouchPhase::Ended | TouchPhase::Cancelled
+                    if self.emote_touch_up(id, touch.phase == TouchPhase::Cancelled) =>
+                {
+                    Vec::new()
+                }
+                TouchPhase::Moved if self.touch.emotes.open => Vec::new(),
                 TouchPhase::Started if self.mod_touch_down(&batch, id, at, false) => Vec::new(),
                 TouchPhase::Ended | TouchPhase::Cancelled if self.mod_touch_release(id) => {
                     Vec::new()
@@ -736,7 +746,7 @@ impl Game<'_> {
 
     /// The chat's buttons, left of the close button: Send (Enter), then the history arrows,
     /// older (Up) and newer (Down). No keyboard needed for either.
-    fn touch_chat_buttons(&self, batch: &HudBatch) -> Option<[([f32; 4], ChatButton); 3]> {
+    fn touch_chat_buttons(&self, batch: &HudBatch) -> Option<[([f32; 4], ChatButton); 4]> {
         let [x, y, w, h] = self.touch_close_area(batch)?;
         if self.screen != Screen::Chat || self.ui.chat_screen.is_none() {
             return None;
@@ -745,8 +755,10 @@ impl Game<'_> {
         const SEND: f32 = 40.0;
         let down = x - (w + GAP);
         let up = down - (w + GAP);
+        let send = up - GAP - SEND;
         Some([
-            ([up - GAP - SEND, y, SEND, h], ChatButton::Send),
+            ([send - GAP - SEND, y, SEND, h], ChatButton::Paste),
+            ([send, y, SEND, h], ChatButton::Send),
             ([up, y, w, h], ChatButton::Older),
             ([down, y, w, h], ChatButton::Newer),
         ])
@@ -768,6 +780,8 @@ impl Game<'_> {
             ChatButton::Newer => self.chat_history_step(1),
             // The Enter key: sends (or runs the command) and closes the chat.
             ChatButton::Send => self.chat_key_code(winit::keyboard::KeyCode::Enter, None),
+            // The system clipboard into the box (no Cmd+V on a phone).
+            ChatButton::Paste => self.chat_paste(),
         }
     }
 
@@ -808,7 +822,7 @@ impl Game<'_> {
             let usable = match button {
                 ChatButton::Older => !history.is_empty(),
                 ChatButton::Newer => browsing,
-                ChatButton::Send => true,
+                ChatButton::Send | ChatButton::Paste => true,
             };
             let a = if usable { 235 } else { 90 };
             let edge = if button == ChatButton::Send {
@@ -826,8 +840,9 @@ impl Game<'_> {
                 rgba(0, 0, 0, 170),
             );
             let (cx, cy) = (x + w / 2.0, y + h / 2.0);
-            if button == ChatButton::Send {
-                let label = horizon_client::text::Text::literal("Send");
+            if matches!(button, ChatButton::Send | ChatButton::Paste) {
+                let word = if button == ChatButton::Send { "Send" } else { "Paste" };
+                let label = horizon_client::text::Text::literal(word);
                 let tw = atlas.font.width_text(&label);
                 batch.text_styled(
                     atlas,
@@ -985,7 +1000,9 @@ fn draw_button(
             };
             batch.fill(atlas, x, y, w, h, edge);
             batch.fill(atlas, x + 1.0, y + 1.0, w - 2.0, h - 2.0, fill);
-            label(batch, atlas, control.label(), centre, ink);
+            if !icon(batch, atlas, control, centre, w.min(h), ink) {
+                label(batch, atlas, control.label(), centre, ink);
+            }
         }
         ButtonStyle::Rounded => {
             // Horizon's own colours (horizon_theme::DARK, as the game's menus): violet when held.
@@ -1022,7 +1039,9 @@ fn draw_button(
             } else {
                 rgba(255, 255, 255, 255)
             };
-            label(batch, atlas, control.label(), centre, text);
+            if !icon(batch, atlas, control, centre, w.min(h), text) {
+                label(batch, atlas, control.label(), centre, text);
+            }
         }
     }
 }
@@ -1074,9 +1093,10 @@ fn rounded(
     quarter(batch, (x + r, y + h - r), 0.5 * PI);
 }
 
-/// The Rounded style's symbol for a button, where one says it better than a word: chevrons
-/// for jump and sneak, arrows for the D-pad, bars for pause, dots for the inventory. False:
-/// the button keeps its text.
+/// A button's symbol (every style, as Bedrock's icons): chevrons for jump, sneak and sprint,
+/// arrows for the D-pad, bars for pause, dots for the inventory, a sword for Hit, a target for
+/// Use, a speech bubble for Chat, an eye for View, an arrow off for Dismount. False: the button
+/// keeps its text.
 fn icon(
     batch: &mut HudBatch,
     atlas: &HudAtlas,
@@ -1116,7 +1136,46 @@ fn icon(
                 batch.fill(atlas, x, c.1 - dot / 2.0, dot, dot, colour);
             }
         }
-        _ => return false,
+        Control::Sprint => {
+            // Two chevrons up: faster.
+            chevron(batch, atlas, (c.0, c.1 - s * 0.22), s, t, up, colour);
+            chevron(batch, atlas, (c.0, c.1 + s * 0.22), s, t, up, colour);
+        }
+        Control::Attack => {
+            // A sword: the blade from bottom left to top right, a crossguard near the hilt.
+            let r = s * 0.6;
+            stroke(batch, atlas, (c.0 - r, c.1 + r), (c.0 + r, c.1 - r), t, colour);
+            let g = (c.0 - r * 0.45, c.1 + r * 0.45);
+            let k = r * 0.4;
+            stroke(batch, atlas, (g.0 - k, g.1 - k), (g.0 + k, g.1 + k), t, colour);
+        }
+        Control::Use => {
+            // A target: a ring and its centre.
+            ring(batch, atlas, c, s * 0.55, t, colour);
+            disc(batch, atlas, c, t * 0.9, colour);
+        }
+        Control::Chat => {
+            // A speech bubble: an outlined box with a tail at the bottom left.
+            let (w, h) = (s * 1.2, s * 0.8);
+            let (x, y) = (c.0 - w / 2.0, c.1 - h / 2.0 - s * 0.1);
+            let e = (t * 0.7).max(1.0);
+            batch.fill(atlas, x, y, w, e, colour);
+            batch.fill(atlas, x, y + h - e, w, e, colour);
+            batch.fill(atlas, x, y, e, h, colour);
+            batch.fill(atlas, x + w - e, y, e, h, colour);
+            let b = y + h;
+            batch.fill_quad(
+                atlas,
+                [[x + w * 0.2, b], [x + w * 0.45, b], [x + w * 0.2, b + s * 0.3], [x + w * 0.2, b + s * 0.3]],
+                colour,
+            );
+        }
+        Control::View => {
+            // An eye: an outline and its pupil.
+            ring(batch, atlas, c, s * 0.6, (t * 0.7).max(1.0), colour);
+            disc(batch, atlas, c, s * 0.25, colour);
+        }
+        Control::Dismount => arrow(batch, atlas, c, s, down, colour),
     }
     true
 }
@@ -1295,6 +1354,7 @@ fn ring(batch: &mut HudBatch, atlas: &HudAtlas, c: (f32, f32), r: f32, width: f3
 /// The chat screen's touch buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ChatButton {
+    Paste,
     Send,
     Older,
     Newer,

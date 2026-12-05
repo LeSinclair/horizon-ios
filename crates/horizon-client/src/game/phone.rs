@@ -44,6 +44,21 @@ impl Game<'_> {
         }
     }
 
+    /// The app stopped being active without leaving the screen (Control Center, Notification
+    /// Centre, a call's banner, Siri): a world in play pauses at once, like going to the
+    /// background but without the save (which comes if it really goes there).
+    pub(super) fn went_inactive(&mut self) {
+        if !ON || self.title.is_some() || self.player.is_none() {
+            return;
+        }
+        if self.screen == super::Screen::Playing && self.control.is_none() && !self.options.no_pause {
+            self.pause_focus = None;
+            self.screen = super::Screen::Paused;
+            self.capture(false);
+            self.mining = None;
+        }
+    }
+
     /// The Idle Battery Saver holds the game: a minute without input in a world.
     pub(super) fn phone_idle(&self) -> bool {
         let in_world = self.title.is_none() && self.player.is_some();
@@ -136,7 +151,7 @@ impl Game<'_> {
 
     /// The memory guard: a shorter render distance, saved, when the app comes close to iOS's
     /// memory limit, with a toast saying so.
-    fn phone_memory_guard(&mut self) {
+    pub(super) fn phone_memory_guard(&mut self) {
         let Some(distance) = self
             .phone
             .memory_distance(&self.settings.phone, self.settings.render_distance)
@@ -219,6 +234,53 @@ impl Game<'_> {
         ];
         for (x, y, sw, sh) in lines {
             batch.fill(atlas, x, y, sw, sh, line);
+        }
+    }
+
+    /// Battery and Clock: the battery level and the local time in the pause menu's top left
+    /// corner (iOS's status bar is hidden in the game).
+    pub(super) fn draw_pause_info(&self, batch: &mut HudBatch) {
+        if !ON || !self.settings.phone.pause_info || self.title.is_some() {
+            return;
+        }
+        if self.screen != super::Screen::Paused {
+            return;
+        }
+        let time = chrono::Local::now().format("%H:%M").to_string();
+        let device = &self.phone.device;
+        let line = match device.battery_percent {
+            Some(b) => format!("{time}   {b}%"),
+            None => time,
+        };
+        let atlas = &self.gui.atlas;
+        // Green while charging, red at 20 % and under.
+        let colour = match device.battery_percent {
+            _ if device.charging => horizon_client::hud::rgba(120, 230, 120, 255),
+            Some(b) if b <= 20 => horizon_client::hud::rgba(255, 110, 90, 255),
+            _ => u32::MAX,
+        };
+        batch.text(atlas, &line, 6.0, 6.0, colour, true);
+        // A small battery: an outline, its tip and the level inside.
+        if let Some(b) = device.battery_percent {
+            let x = 6.0 + HudBatch::text_width(atlas, &line) + 5.0;
+            let (w, h) = (16.0, 8.0);
+            let white = horizon_client::hud::rgba(255, 255, 255, 220);
+            batch.fill(atlas, x, 6.0, w, 1.0, white);
+            batch.fill(atlas, x, 6.0 + h - 1.0, w, 1.0, white);
+            batch.fill(atlas, x, 6.0, 1.0, h, white);
+            batch.fill(atlas, x + w - 1.0, 6.0, 1.0, h, white);
+            batch.fill(atlas, x + w, 8.0, 1.5, h - 4.0, white);
+            let level = (w - 4.0) * (b.min(100) as f32 / 100.0);
+            batch.fill(atlas, x + 2.0, 8.0, level, h - 4.0, colour);
+        }
+    }
+
+    /// A short notice in the phone's toast slot (screenshot saved, emote set, …).
+    pub(super) fn phone_notice(&mut self, title: &str, message: &str) {
+        let title = horizon_client::lang::get(title);
+        match &mut self.phone_toast {
+            Some(toast) => toast.reset(title, Some(message.to_string())),
+            None => self.phone_toast = Some(SystemToast::new(title, Some(message.to_string()))),
         }
     }
 

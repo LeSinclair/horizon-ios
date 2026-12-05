@@ -69,6 +69,86 @@ pub fn copy_text(text: &str) -> bool {
     imp::copy_text(text)
 }
 
+/// The system clipboard's text (UIPasteboard), `None` when it holds none. iOS shows its
+/// "pasted from" banner the first time. Off iOS: `None`.
+pub fn paste_text() -> Option<String> {
+    imp::paste_text()
+}
+
+/// A home screen quick action (long press on the app's icon; `UIApplicationShortcutItems`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuickAction {
+    /// Open the world played last.
+    ContinueWorld,
+    /// Join the server joined last.
+    JoinServer,
+}
+
+/// A volume button press, while the buttons are the game's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VolumeStep {
+    Up,
+    Down,
+}
+
+/// An iPad's hardware mouse since the last poll.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MouseState {
+    /// Movement in points (y down).
+    pub delta: (f64, f64),
+    /// Scroll wheel steps (up positive).
+    pub scroll: f64,
+    /// Left, right, middle.
+    pub buttons: [bool; 3],
+}
+
+/// Before the event loop starts: notices a launch from a quick action. Off iOS: nothing.
+pub fn early_setup() {
+    imp::early_setup()
+}
+
+/// Once the window is there: quick actions while the app runs come through too.
+pub fn watch_shortcuts() {
+    imp::watch_shortcuts()
+}
+
+/// The quick action the app was opened with (or sent since), once.
+pub fn take_quick_action() -> Option<QuickAction> {
+    imp::take_quick_action()
+}
+
+/// A screenshot (a PNG) into Photos too. iOS asks the player once (NSPhotoLibraryAddUsageDescription).
+pub fn save_to_photos(path: &std::path::Path) -> bool {
+    imp::save_to_photos(path)
+}
+
+/// The volume buttons become game input (true) or the volume again (false). While on, iOS's
+/// volume pop-up stays hidden and the volume is put back after each press.
+pub fn set_volume_buttons(on: bool) {
+    imp::set_volume_buttons(on)
+}
+
+/// A volume button press since the last call, while `set_volume_buttons(true)`.
+pub fn take_volume_step() -> Option<VolumeStep> {
+    imp::take_volume_step()
+}
+
+/// An iPad's pointer locked to the game (hidden, movement only) or free.
+pub fn set_pointer_locked(on: bool) {
+    imp::set_pointer_locked(on)
+}
+
+/// The hardware mouse's movement, scrolling and buttons since the last call; `None` without one.
+pub fn poll_mouse() -> Option<MouseState> {
+    imp::poll_mouse()
+}
+
+/// Which of `codes` (HID usage codes, as GCKeyCode) are held on a hardware keyboard; `None`
+/// without one.
+pub fn keys_down(codes: &[u16]) -> Option<Vec<u16>> {
+    imp::keys_down(codes)
+}
+
 /// Let the game's sound play alongside other apps' audio (a Discord or FaceTime call, music)
 /// instead of cutting it off: AVAudioSession's Ambient category. Without it the app gets iOS's
 /// default SoloAmbient, which interrupts other apps as soon as the game's audio starts. Like
@@ -340,6 +420,28 @@ mod imp {
     pub fn copy_text(_text: &str) -> bool {
         false
     }
+    pub fn paste_text() -> Option<String> {
+        None
+    }
+    pub fn early_setup() {}
+    pub fn watch_shortcuts() {}
+    pub fn take_quick_action() -> Option<super::QuickAction> {
+        None
+    }
+    pub fn save_to_photos(_path: &std::path::Path) -> bool {
+        false
+    }
+    pub fn set_volume_buttons(_on: bool) {}
+    pub fn take_volume_step() -> Option<super::VolumeStep> {
+        None
+    }
+    pub fn set_pointer_locked(_on: bool) {}
+    pub fn poll_mouse() -> Option<super::MouseState> {
+        None
+    }
+    pub fn keys_down(_codes: &[u16]) -> Option<Vec<u16>> {
+        None
+    }
 }
 
 #[cfg(target_os = "ios")]
@@ -353,6 +455,11 @@ mod imp {
     pub use feel::{haptic, motion, set_gyro};
     mod files;
     pub use files::{share_file, take_opened, watch_opened_files};
+    mod system;
+    pub use system::{
+        early_setup, keys_down, poll_mouse, save_to_photos, set_pointer_locked,
+        set_volume_buttons, take_quick_action, take_volume_step, watch_shortcuts,
+    };
 
     /// The display link `request_high_frame_rate` made (null before), whose frame rate range
     /// `set_frame_rate` changes. Only touched on the main thread.
@@ -568,6 +675,23 @@ mod imp {
             let _: () = msg_send![board, setString: &*string];
         }
         true
+    }
+
+    /// `[UIPasteboard generalPasteboard].string`.
+    pub fn paste_text() -> Option<String> {
+        use objc2::runtime::AnyObject;
+        use objc2::rc::Retained;
+        use objc2::{class, msg_send};
+        use objc2_foundation::NSString;
+        // Safety: UIKit's documented class method and property getter; the string is retained.
+        unsafe {
+            let board: *mut AnyObject = msg_send![class!(UIPasteboard), generalPasteboard];
+            if board.is_null() {
+                return None;
+            }
+            let text: Option<Retained<NSString>> = msg_send![board, string];
+            text.map(|t| t.to_string())
+        }
     }
 
     /// `[[UIApplication sharedApplication] openURL:options:completionHandler:]`.

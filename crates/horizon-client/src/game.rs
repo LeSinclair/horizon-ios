@@ -182,6 +182,9 @@ mod mob_blocks;
 mod mob_gear;
 mod mob_looting;
 mod mob_sounds;
+mod emotes;
+#[cfg(target_os = "ios")]
+mod ios_input;
 mod mod_touch;
 mod mods;
 mod mount_menu;
@@ -2247,6 +2250,9 @@ struct Game<'a> {
     /// When the window lost focus, while it is still without
     /// (`Minecraft.lastActiveTime`: pausing waits 500 ms).
     focus_lost: Option<Instant>,
+    /// iPhone and iPad input beside the touch screen (`ios_input`).
+    #[cfg(target_os = "ios")]
+    ios_input: ios_input::IosInput,
     /// The keyboard's modifier state (`KeyEvent.modifiers`).
     modifiers: winit::keyboard::ModifiersState,
     /// The window's fullscreen request and reported state.
@@ -7900,6 +7906,7 @@ impl Game<'_> {
         self.draw_narrator_toast(&mut batch);
         self.draw_phone_toast(&mut batch);
         self.draw_phone_indicator(&mut batch);
+        self.draw_pause_info(&mut batch);
         self.draw_margin_preview(&mut batch);
         self.draw_idle_dim(&mut batch);
         // A screen that just opened fades in from the UI Style's background.
@@ -7911,6 +7918,9 @@ impl Game<'_> {
         self.frame_graph
             .draw(self.settings.horizon.overlay, &mut batch, &self.gui.atlas);
         self.draw_touch(&mut batch);
+        if self.touch_shown() {
+            self.draw_emotes(&mut batch);
+        }
         // Native mods' keys as touch buttons (Mods button, Mod Controls, pins).
         if self.touch_shown() {
             let in_menu = self.pad_in_menu();
@@ -15923,6 +15933,8 @@ impl ApplicationHandler for Game<'_> {
                     if let Ok(dir) = std::env::current_dir() {
                         horizon_ios::watch_opened_files(&dir.join("saves"));
                     }
+                    // Quick actions while the app runs go to the delegate that just came.
+                    horizon_ios::watch_shortcuts();
                 }
                 Arc::new(w)
             }
@@ -15969,6 +15981,20 @@ impl ApplicationHandler for Game<'_> {
     }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.idle(event_loop);
+    }
+    /// iOS: `applicationWillResignActive` (Control Center, a call, Siri): pause.
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        self.went_inactive();
+    }
+    /// iOS: `didReceiveMemoryWarning`. A big world comes first at iOS's memory limit: the
+    /// memory guard lowers the render distance now (instead of at its next poll), which drops
+    /// the far chunks' meshes and data.
+    fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {
+        log::warn!("iOS memory warning");
+        if self.title.is_none() {
+            self.phone.warn_memory();
+            self.phone_memory_guard();
+        }
     }
     /// The application is ending. On macOS, Quit (Cmd+Q) ends it through
     /// applicationWillTerminate without a CloseRequested; vanilla's GLFW
@@ -17414,6 +17440,8 @@ impl Game<'_> {
         }
         self.poll_pads(event_loop);
         self.touch_frame(event_loop);
+        #[cfg(target_os = "ios")]
+        self.ios_input_frame(event_loop);
         self.stick_keys_frame();
         self.finish_leaving();
         self.finish_quitting(event_loop);
@@ -17637,6 +17665,8 @@ impl<'a> Game<'a> {
             ime_allowed: false,
             ime_area: None,
             focus_lost: None,
+            #[cfg(target_os = "ios")]
+            ios_input: Default::default(),
             modifiers: winit::keyboard::ModifiersState::empty(),
             fullscreen: horizon_client::window::FullscreenState::new(false),
             video_modes: Default::default(),
@@ -19489,6 +19519,8 @@ struct Loading {
     handle: Option<JoinHandle<()>>,
     shown: bool,
     menu: startup_menu::StartupMenu,
+    /// The finger the startup menu follows as its mouse (a phone's or tablet's first down).
+    finger: Option<u64>,
     error: Option<Box<dyn std::error::Error>>,
 }
 impl Loading {
@@ -19589,10 +19621,50 @@ impl Loading {
         if self.window.as_ref().is_none_or(|w| w.id() != id) {
             return;
         }
+        // A phone's touches before the game takes over: the first finger is the mouse (the
+        // touch controls come with the game).
+        if let WindowEvent::Touch(touch) = event {
+            for event in self.touch_as_mouse(touch) {
+                if let Err(error) = self.menu_event(event_loop, event) {
+                    self.error = Some(error);
+                    event_loop.exit();
+                    return;
+                }
+            }
+            return;
+        }
         follow_keymap(&mut event);
         if let Err(error) = self.menu_event(event_loop, event) {
             self.error = Some(error);
             event_loop.exit();
+        }
+    }
+    /// One finger as the mouse: down is a move there and a left press, up a release.
+    fn touch_as_mouse(&mut self, touch: winit::event::Touch) -> Vec<WindowEvent> {
+        use winit::event::TouchPhase;
+        let device_id = touch.device_id;
+        let moved = WindowEvent::CursorMoved { device_id, position: touch.location };
+        let button = |state| WindowEvent::MouseInput { device_id, state, button: MouseButton::Left };
+        match touch.phase {
+            TouchPhase::Started if self.finger.is_none() => {
+                self.finger = Some(touch.id);
+                vec![moved, button(ElementState::Pressed)]
+            }
+            TouchPhase::Moved if self.finger == Some(touch.id) => vec![moved],
+            TouchPhase::Ended if self.finger == Some(touch.id) => {
+                self.finger = None;
+                vec![moved, button(ElementState::Released)]
+            }
+            TouchPhase::Cancelled if self.finger == Some(touch.id) => {
+                self.finger = None;
+                // Lifted nowhere: no click.
+                let away = WindowEvent::CursorMoved {
+                    device_id,
+                    position: winit::dpi::PhysicalPosition::new(-1e6, -1e6),
+                };
+                vec![away, button(ElementState::Released)]
+            }
+            _ => Vec::new(),
         }
     }
     /// The menu bundle arrived: rebuild the loading screen with the real atlas
@@ -19966,6 +20038,7 @@ fn make_loading(
         handle: Some(loader),
         shown: false,
         menu,
+        finger: None,
         error: None,
     };
     Ok(Box::new(loading))

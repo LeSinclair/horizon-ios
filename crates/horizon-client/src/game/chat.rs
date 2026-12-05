@@ -745,6 +745,17 @@ impl Game<'_> {
             focused,
         );
     }
+    /// The touch controls' Paste button: the clipboard into the chat box, as Ctrl+V.
+    pub(super) fn chat_paste(&mut self) {
+        let m = Measure(&self.gui.atlas.font);
+        let c = Commands {
+            dispatcher: chat_tree(&self.remote),
+            registries: &self.ui.registries,
+        };
+        if let Some(screen) = self.ui.chat_screen.as_mut() {
+            screen.shortcut(&m, &c, horizon_client::clipboard::EditShortcut::Paste, &mut self.clipboard);
+        }
+    }
     /// Keys while the chat screen is open.
     pub(super) fn chat_key(&mut self, event: &KeyEvent) {
         if let Some(shortcut) = self.edit_shortcut(event) {
@@ -1472,6 +1483,15 @@ impl Game<'_> {
         let message = match result {
             Ok(_) => {
                 log::info!("Saved screenshot to {}", path.display());
+                // iPhone and iPad: into Photos as well (the camera roll, not just Files).
+                #[cfg(target_os = "ios")]
+                if self.settings.phone.screenshots_to_photos {
+                    if horizon_ios::save_to_photos(&path) {
+                        self.phone_notice("Screenshot saved", "In Photos and in Files › screenshots");
+                    } else {
+                        self.phone_notice("Screenshot saved", "In Files › screenshots (Photos refused it)");
+                    }
+                }
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 let link = Text::styled(
                     name,

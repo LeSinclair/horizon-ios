@@ -263,6 +263,10 @@ pub(super) fn rows(tab: Tab, s: &Settings) -> Vec<VRow> {
                 h(H::PhoneMarginX),
                 h(H::PhoneMarginY),
                 VRow::Gap,
+                h(H::PhonePauseInfo),
+                h(H::PhonePhotos),
+                h(H::PhoneVolumeButtons),
+                VRow::Gap,
                 h(H::PhoneMetalHud),
                 h(H::PhoneDiagnostics),
             ];
@@ -424,6 +428,18 @@ fn phone_description(h: H) -> Option<(Cost, &'static str)> {
         H::PhoneIdleSaver => (
             Cost::None,
             "After a minute without touching the screen in a world, the game drops to 10 frames a second and dims until you touch it again. Saves battery while you're away.",
+        ),
+        H::PhonePhotos => (
+            Cost::None,
+            "Screenshots also go into Photos (the camera roll), not only Files › Horizon › screenshots. iOS asks once for permission.",
+        ),
+        H::PhonePauseInfo => (
+            Cost::None,
+            "The battery level and the time in the pause menu's corner (the status bar stays hidden while you play).",
+        ),
+        H::PhoneVolumeButtons => (
+            Cost::None,
+            "Off: the volume buttons change the volume. Screenshot: either one takes a screenshot in a world. Hotbar: up and down pick the previous and next hotbar slot. In menus they always change the volume.",
         ),
         H::PhoneMarginX => (
             Cost::None,

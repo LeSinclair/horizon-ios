@@ -103,6 +103,8 @@ fn ios_folders() {
     }
     // The game's sound mixes with a call or music in another app instead of stopping it.
     horizon_ios::mix_audio_with_others();
+    // A start from a home screen quick action (Continue World, Join Server) is told at launch.
+    horizon_ios::early_setup();
     // Minecraft's SRV redirects (hypixel.net leads to mc.hypixel.net) through the system's
     // resolver: an app can't read the name servers from /etc/resolv.conf here.
     horizon_protocol::set_system_srv_query(horizon_ios::dns_query_srv);

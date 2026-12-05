@@ -60,6 +60,8 @@ pub(super) struct LauncherApp {
     keyboard: bool,
     play: Option<Instance>,
     api: horizon_client::graphics::GraphicsApi,
+    /// The instance whose Screen Margin (iPhone page) the launcher uses now.
+    margin_from: Option<std::path::PathBuf>,
     pub(super) error: Option<Box<dyn std::error::Error>>,
 }
 
@@ -86,7 +88,13 @@ impl LauncherApp {
             keyboard: false,
             play: None,
             api: settings.horizon.api,
+            margin_from: None,
             error: None,
+        })
+        .map(|mut app| {
+            // From the first frame, not only after a game set it.
+            app.follow_margin();
+            app
         })
     }
 
@@ -265,7 +273,23 @@ impl LauncherApp {
         }
     }
 
+    /// The selected instance's Screen Margin, as its game uses it: the launcher's layout stays
+    /// the same before and after playing (a game left it set before).
+    fn follow_margin(&mut self) {
+        if !cfg!(target_os = "ios") {
+            return;
+        }
+        let dir = &self.launcher.current().dir;
+        if self.margin_from.as_ref() == Some(dir) {
+            return;
+        }
+        let phone = horizon_client::phone::Phone::load(dir);
+        horizon_client::hud::set_screen_margin(phone.screen_margin[0], phone.screen_margin[1]);
+        self.margin_from = Some(dir.clone());
+    }
+
     fn draw(&mut self) {
+        self.follow_margin();
         let size = self.size();
         let mut batch = HudBatch::new(size);
         let cursor = (
@@ -310,6 +334,15 @@ impl LauncherApp {
             if play {
                 break;
             }
+        }
+        // A home screen quick action: Play the instance shown, the game then opens the world
+        // or server (`ios_input`).
+        #[cfg(target_os = "ios")]
+        if self.play.is_none()
+            && let Some(action) = horizon_ios::take_quick_action()
+        {
+            super::ios_input::pass_quick_action(action);
+            self.play = Some(self.launcher.current().clone());
         }
         if let Some(instance) = self.play.take() {
             match self.start(&instance) {

@@ -77,6 +77,9 @@ pub enum H {
     PhoneDiagnostics,
     PhoneIndicator,
     PhoneIdleSaver,
+    PhonePhotos,
+    PhonePauseInfo,
+    PhoneVolumeButtons,
     PhoneMarginX,
     PhoneMarginY,
 }
@@ -659,6 +662,9 @@ impl H {
             H::PhoneDiagnostics => labelled("MetricKit Reports", on_off(s.phone.diagnostics)),
             H::PhoneIndicator => labelled("Throttle Indicator", on_off(s.phone.indicator)),
             H::PhoneIdleSaver => labelled("Idle Battery Saver", on_off(s.phone.idle_saver)),
+            H::PhonePhotos => labelled("Screenshots to Photos", on_off(s.phone.screenshots_to_photos)),
+            H::PhonePauseInfo => labelled("Battery and Clock", on_off(s.phone.pause_info)),
+            H::PhoneVolumeButtons => labelled("Volume Buttons", s.phone.volume_buttons.label()),
             H::PhoneMarginX | H::PhoneMarginY => {
                 let (name, n) = if self == H::PhoneMarginX {
                     ("Screen Margin X", s.phone.screen_margin[0])
@@ -723,6 +729,11 @@ impl H {
             return;
         }
         match self {
+            H::PhoneVolumeButtons => {
+                s.phone.volume_buttons =
+                    step(&crate::phone::VolumeButtons::ALL, s.phone.volume_buttons, back);
+                return;
+            }
             H::PhonePreset => {
                 let preset = step(&crate::phone::PhonePreset::ALL, s.phone.preset, back);
                 crate::phone::apply_preset(preset, s);
@@ -750,6 +761,8 @@ impl H {
             H::PhoneDiagnostics => Some(&mut p.diagnostics),
             H::PhoneIndicator => Some(&mut p.indicator),
             H::PhoneIdleSaver => Some(&mut p.idle_saver),
+            H::PhonePhotos => Some(&mut p.screenshots_to_photos),
+            H::PhonePauseInfo => Some(&mut p.pause_info),
             _ => None,
         };
         if let Some(on) = phone_switch {
@@ -879,6 +892,8 @@ impl Item {
             Item::Horizon(H::PhoneDiagnostics) => s.phone.diagnostics,
             Item::Horizon(H::PhoneIndicator) => s.phone.indicator,
             Item::Horizon(H::PhoneIdleSaver) => s.phone.idle_saver,
+            Item::Horizon(H::PhonePhotos) => s.phone.screenshots_to_photos,
+            Item::Horizon(H::PhonePauseInfo) => s.phone.pause_info,
             Item::Vanilla(Opt::ViewBobbing) => s.view_bobbing,
             Item::Vanilla(Opt::Vsync) => s.vsync,
             Item::Vanilla(Opt::Fullscreen) => s.fullscreen,
@@ -963,6 +978,9 @@ impl Item {
                     | H::PhoneDiagnostics
                     | H::PhoneIndicator
                     | H::PhoneIdleSaver
+                    | H::PhonePhotos
+                    | H::PhonePauseInfo
+                    | H::PhoneVolumeButtons
                     | H::PhoneMarginX
                     | H::PhoneMarginY
             ) | Item::Vanilla(

@@ -231,7 +231,7 @@ impl Game<'_> {
         Ok(())
     }
 
-    fn control_command(
+    pub(super) fn control_command(
         &mut self,
         line: &str,
         reply: &Sender<String>,
@@ -1377,6 +1377,28 @@ fn key_code(name: &str) -> Option<KeyCode> {
         "right" => KeyCode::ArrowRight,
         "up" => KeyCode::ArrowUp,
         "down" => KeyCode::ArrowDown,
+        // An iPad's hardware keyboard sends the rest (`ios_input`).
+        "f7" => KeyCode::F7,
+        "f8" => KeyCode::F8,
+        "f9" => KeyCode::F9,
+        "f10" => KeyCode::F10,
+        "f12" => KeyCode::F12,
+        "minus" => KeyCode::Minus,
+        "equals" => KeyCode::Equal,
+        "leftbracket" => KeyCode::BracketLeft,
+        "rightbracket" => KeyCode::BracketRight,
+        "backslash" => KeyCode::Backslash,
+        "semicolon" => KeyCode::Semicolon,
+        "quote" => KeyCode::Quote,
+        "backquote" => KeyCode::Backquote,
+        "comma" => KeyCode::Comma,
+        "period" => KeyCode::Period,
+        "capslock" => KeyCode::CapsLock,
+        "alt" | "lalt" => KeyCode::AltLeft,
+        "ralt" => KeyCode::AltRight,
+        "rctrl" => KeyCode::ControlRight,
+        "rshift" => KeyCode::ShiftRight,
+        "rsuper" => KeyCode::SuperRight,
         _ => return None,
     })
 }

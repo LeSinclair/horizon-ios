@@ -57,6 +57,29 @@
 	<!-- LAN worlds and friends' games on the local network. -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Horizon finds and joins games on your local network.</string>
+	<!-- Screenshots into Photos (Options > iPhone > Screenshots to Photos): add-only access. -->
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Horizon saves your screenshots to Photos.</string>
+	<!-- Long press on the app icon: back into the last world or server. -->
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).continue-world</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Continue World</string>
+			<key>UIApplicationShortcutItemIconType</key>
+			<string>UIApplicationShortcutIconTypePlay</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).join-server</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Join Last Server</string>
+			<key>UIApplicationShortcutItemIconType</key>
+			<string>UIApplicationShortcutIconTypeCloud</string>
+		</dict>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<!-- The app's Documents folder shows in the Files app (On My iPhone > Horizon): copy the
