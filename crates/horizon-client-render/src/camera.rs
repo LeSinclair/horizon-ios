@@ -6,12 +6,10 @@
 //! The float arithmetic follows vanilla and JOML's default (non-FMA,
 //! non-fast-math) code paths operation by operation.
 use horizon_core::geometry::trig;
-
 /// `(float) Math.PI`.
 const PI: f32 = std::f32::consts::PI;
 /// `(float) (Math.PI / 180.0)`.
 const DEG_TO_RAD: f32 = trig::DEG_TO_RAD;
-
 /// `Math.min(float, float)`: NaN wins and -0.0 is below 0.0.
 pub fn java_min(a: f32, b: f32) -> f32 {
     if a.is_nan() || b.is_nan() {
@@ -57,19 +55,13 @@ pub fn wrap_degrees(angle: f32) -> f32 {
 }
 /// `Mth.clamp(float, float, float)`.
 pub fn clamp(value: f32, min: f32, max: f32) -> f32 {
-    if value < min {
-        min
-    } else {
-        java_min(value, max)
-    }
+    if value < min { min } else { java_min(value, max) }
 }
-
 /// JOML's float trigonometry (`org.joml.Math` without fast math).
 pub mod joml {
     use super::PI;
     const TAU: f32 = std::f32::consts::TAU;
     const HALF_PI: f32 = std::f32::consts::FRAC_PI_2;
-
     /// `Math.sin(float)`: `java.lang.Math.sin` narrowed.
     pub fn sin(rad: f32) -> f32 {
         f64::from(rad).sin() as f32
@@ -84,7 +76,6 @@ pub mod joml {
         }
         if b >= PI { -cos } else { cos }
     }
-
     /// A JOML `Quaternionf` (x, y, z, w).
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Quat {
@@ -134,17 +125,18 @@ pub mod joml {
             let yw = self.y * self.w;
             let k = 1.0 / (xx + yy + zz + ww);
             [
-                (xx - yy - zz + ww) * k * x + (2.0 * (xy - zw) * k * y + 2.0 * (xz + yw) * k * z),
-                2.0 * (xy + zw) * k * x + ((yy - xx - zz + ww) * k * y + 2.0 * (yz - xw) * k * z),
-                2.0 * (xz - yw) * k * x + (2.0 * (yz + xw) * k * y + (zz - xx - yy + ww) * k * z),
+                (xx - yy - zz + ww) * k * x
+                    + (2.0 * (xy - zw) * k * y + 2.0 * (xz + yw) * k * z),
+                2.0 * (xy + zw) * k * x
+                    + ((yy - xx - zz + ww) * k * y + 2.0 * (yz - xw) * k * z),
+                2.0 * (xz - yw) * k * x
+                    + (2.0 * (yz + xw) * k * y + (zz - xx - yy + ww) * k * z),
             ]
         }
     }
-
     const PERSPECTIVE: u8 = 1;
     const IDENTITY: u8 = 4;
     const TRANSLATION: u8 = 8;
-
     /// A JOML `Matrix4f` with its property flags, which select the code
     /// paths (and so the rounding) of later operations. `m[column * 4 + row]`.
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -161,7 +153,22 @@ pub mod joml {
         /// `new Matrix4f()`.
         pub const IDENTITY: Self = Self {
             m: [
-                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
             ],
             properties: 30,
         };
@@ -262,7 +269,6 @@ pub mod joml {
                     }
                 }
                 _ => {
-                    // rotateTowardsXY(sin, cos).
                     let (dx, dy) = (sin, cos);
                     for row in 0..4 {
                         let (l0, l1) = (s.get(0, row), s.get(1, row));
@@ -280,21 +286,16 @@ pub mod joml {
             self.rotate_axis(1, ang);
         }
         pub fn rotate_z(&mut self, ang: f32) {
-            // rotateTowardsXY also short-cuts on identity, but rotateZ has
-            // already taken that branch.
             self.rotate_axis(2, ang);
         }
     }
 }
 use joml::{Mat4, Quat};
-
 /// Camera-relative world view used by terrain, sky and the first-person hand.
 pub fn view_matrix(yaw: f32, pitch: f32) -> glam::Mat4 {
-    // Vanilla uses the conjugate of Camera.rotation, not a world-up look-at.
     let q = Quat::rotation_yxz(PI - yaw * DEG_TO_RAD, -pitch * DEG_TO_RAD, 0.0);
     glam::Mat4::from_quat(glam::Quat::from_xyzw(-q.x, -q.y, -q.z, q.w))
 }
-
 /// `CameraType`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CameraType {
@@ -319,7 +320,6 @@ impl CameraType {
         }
     }
 }
-
 /// What `AbstractClientPlayer.getFieldOfViewModifier` reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FovPlayer {
@@ -339,7 +339,11 @@ pub enum UseItem {
     Other,
 }
 /// `AbstractClientPlayer.getFieldOfViewModifier(firstPerson, effectScale)`.
-pub fn field_of_view_modifier(p: &FovPlayer, first_person: bool, effect_scale: f32) -> f32 {
+pub fn field_of_view_modifier(
+    p: &FovPlayer,
+    first_person: bool,
+    effect_scale: f32,
+) -> f32 {
     let mut modifier = 1.0f32;
     if p.flying {
         modifier *= 1.1;
@@ -355,14 +359,12 @@ pub fn field_of_view_modifier(p: &FovPlayer, first_person: bool, effect_scale: f
                 let scale = java_min(ticks as f32 / 20.0, 1.0);
                 modifier *= 1.0 - scale * scale * 0.15;
             }
-            // isScoping: using a spyglass.
             UseItem::Spyglass if first_person => return 0.1,
             _ => {}
         }
     }
     lerp(effect_scale, 1.0, modifier)
 }
-
 /// The camera entity as `Camera.alignWithEntity` and the field-of-view
 /// death and hurt effects see it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -393,11 +395,7 @@ pub struct LivingCamera {
 impl CameraEntity {
     /// `Entity.getXRot(partialTicks)`.
     pub fn view_x_rot(&self, partial: f32) -> f32 {
-        if partial == 1.0 {
-            self.x_rot
-        } else {
-            lerp(partial, self.x_rot_o, self.x_rot)
-        }
+        if partial == 1.0 { self.x_rot } else { lerp(partial, self.x_rot_o, self.x_rot) }
     }
     /// `LocalPlayer.getViewYRot` (`getYRot(partialTicks)`, a `Mth.rotLerp`).
     pub fn view_y_rot(&self, partial: f32) -> f32 {
@@ -408,7 +406,6 @@ impl CameraEntity {
         }
     }
 }
-
 /// The fluid `Camera.getFluidInCamera` reports, as the field of view sees it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CameraFluid {
@@ -418,7 +415,6 @@ pub enum CameraFluid {
     Lava,
     PowderSnow,
 }
-
 /// `Camera`: the eye-height and field-of-view easing and the view placement.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
@@ -476,13 +472,34 @@ impl Camera {
     pub fn set_rotation(&mut self, y_rot: f32, x_rot: f32) {
         self.x_rot = x_rot;
         self.y_rot = y_rot;
-        self.rotation = Quat::rotation_yxz(PI - y_rot * DEG_TO_RAD, -x_rot * DEG_TO_RAD, 0.0);
+        self.rotation = Quat::rotation_yxz(
+            PI - y_rot * DEG_TO_RAD,
+            -x_rot * DEG_TO_RAD,
+            0.0,
+        );
         self.forwards = self.rotation.transform([0.0, 0.0, -1.0]);
         self.up = self.rotation.transform([0.0, 1.0, 0.0]);
         self.left = self.rotation.transform([-1.0, 0.0, 0.0]);
     }
     /// `Camera.move(forwards, up, right)`.
     pub fn move_by(&mut self, forwards: f32, up: f32, right: f32) {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn astral_chase_view(
+                camera: &mut crate::camera::Camera,
+            ) -> std::ops::ControlFlow<()> {
+                if !crate::mod_list::native_gate("astral_cruiser") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                if crate::gfx::astral_ship::place_camera(&mut camera.position) {
+                    std::ops::ControlFlow::Break(())
+                } else {
+                    std::ops::ControlFlow::Continue(())
+                }
+            }
+            astral_chase_view(&mut *self)
+        } {
+            return __horizon_mixins_return;
+        }
         let offset = self.rotation.transform([right, up, -forwards]);
         self.position = [
             self.position[0] + f64::from(offset[0]),
@@ -528,16 +545,13 @@ impl Camera {
                 mount_scale = s;
                 mount_distance = d as f32;
             }
-            let zoom = self.max_zoom(
-                java_max(scale * distance, mount_scale * mount_distance),
-                &mut clip,
-            );
+            let zoom = self
+                .max_zoom(
+                    java_max(scale * distance, mount_scale * mount_distance),
+                    &mut clip,
+                );
             self.move_by(-zoom, 0.0, 0.0);
-        } else if let Some(LivingCamera {
-            sleeping: Some(bed),
-            ..
-        }) = entity.living
-        {
+        } else if let Some(LivingCamera { sleeping: Some(bed), .. }) = entity.living {
             self.set_rotation(bed.map_or(0.0, |yaw| yaw - 180.0), 0.0);
             self.move_by(0.0, 0.15, 0.0);
         }
@@ -556,10 +570,13 @@ impl Camera {
                 ((i >> 1 & 1) * 2 - 1) as f32,
                 ((i >> 2 & 1) * 2 - 1) as f32,
             ];
-            let from: [f64; 3] = std::array::from_fn(|a| at[a] + f64::from(offset[a] * 0.1));
+            let from: [f64; 3] = std::array::from_fn(|a| {
+                at[a] + f64::from(offset[a] * 0.1)
+            });
             let back = f64::from(-distance);
-            let to: [f64; 3] =
-                std::array::from_fn(|a| from[a] + f64::from(self.forwards[a]) * back);
+            let to: [f64; 3] = std::array::from_fn(|a| {
+                from[a] + f64::from(self.forwards[a]) * back
+            });
             if let Some(hit) = clip(from, to) {
                 let d = [hit[0] - at[0], hit[1] - at[1], hit[2] - at[2]];
                 let dist_sq = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) as f32;
@@ -584,7 +601,8 @@ impl Camera {
         if panoramic {
             return 90.0;
         }
-        let fov = fov_option as f32 * lerp(partial, self.old_fov_modifier, self.fov_modifier);
+        let fov = fov_option as f32
+            * lerp(partial, self.old_fov_modifier, self.fov_modifier);
         modify_fov_based_on_death_or_fluid(partial, fov, effect_scale, dead, fluid)
     }
     /// `Camera.calculateHudFov`.
@@ -603,7 +621,6 @@ impl Camera {
 pub fn depth_far(render_distance_chunks: i32, cloud_range_chunks: i32) -> f32 {
     (render_distance_chunks as f32 * 16.0 * 4.0).max((cloud_range_chunks * 16) as f32)
 }
-
 /// `Projection.getMatrix` for a perspective set up by `setupPerspective`:
 /// JOML's `Matrix4f.setPerspective(fov * DEG_TO_RAD, width / height, near,
 /// far, zZeroToOne)`, column-major. Vanilla's `Projection` passes its planes
@@ -647,9 +664,9 @@ pub fn near_plane_bounds(
     pitch: f32,
     far: f32,
 ) -> ([f64; 3], [f64; 3]) {
-    let projection =
-        glam::Mat4::from_cols_array(&perspective(fov_degrees, width, height, 0.05, far, true));
-    // Frustum.calculateFrustum: projection * modelView.
+    let projection = glam::Mat4::from_cols_array(
+        &perspective(fov_degrees, width, height, 0.05, far, true),
+    );
     let clip_to_world = (projection * view_matrix(yaw, pitch)).inverse();
     let mut min = [f64::INFINITY; 3];
     let mut max = [f64::NEG_INFINITY; 3];
@@ -688,7 +705,6 @@ pub fn modify_fov_based_on_death_or_fluid(
     }
     fov
 }
-
 /// `ClientAvatarState`: the walked distance, view bob and cloak of a player.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AvatarBob {
@@ -748,7 +764,11 @@ impl AvatarBob {
     }
     /// `AbstractClientPlayer.updateBob`: toward the horizontal speed (at most
     /// 0.1) on the ground, toward 0 otherwise.
-    pub fn update_bob(&mut self, on_ground_alive_not_swimming: bool, velocity: [f64; 3]) {
+    pub fn update_bob(
+        &mut self,
+        on_ground_alive_not_swimming: bool,
+        velocity: [f64; 3],
+    ) {
         let target = if on_ground_alive_not_swimming {
             java_min(
                 0.1,
@@ -773,7 +793,6 @@ impl AvatarBob {
         -(self.walk_dist + wda * partial)
     }
 }
-
 /// The parts of `CameraRenderState.entityRenderState` the bobbing reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BobState {
@@ -830,15 +849,15 @@ pub fn bob_view(state: &BobState, pose: &mut Mat4) {
         0.0,
     );
     rotate_degrees(pose, 2, trig::sin(f64::from(walk * PI)) * bob * 3.0);
-    rotate_degrees(
-        pose,
-        0,
-        (trig::cos(f64::from(walk * PI - 0.2)) * bob).abs() * 5.0,
-    );
+    rotate_degrees(pose, 0, (trig::cos(f64::from(walk * PI - 0.2)) * bob).abs() * 5.0);
 }
 /// The bob matrix `GameRenderer.renderLevel` multiplies into the projection
 /// (and `renderItemInHand` into the hand's pose).
-pub fn bob_matrix(state: &BobState, damage_tilt_strength: f64, bob_view_option: bool) -> Mat4 {
+pub fn bob_matrix(
+    state: &BobState,
+    damage_tilt_strength: f64,
+    bob_view_option: bool,
+) -> Mat4 {
     let mut pose = Mat4::IDENTITY;
     bob_hurt(state, damage_tilt_strength, &mut pose);
     if bob_view_option {
@@ -846,7 +865,6 @@ pub fn bob_matrix(state: &BobState, damage_tilt_strength: f64, bob_view_option: 
     }
     pose
 }
-
 /// The spinning effect `GameRenderer.renderLevel` multiplies into the level's
 /// projection after the bob: a skew about a tilted axis, from a portal's or
 /// Nausea's intensity (already scaled by Distortion Effects) and the angle in
@@ -867,21 +885,22 @@ pub fn spinning_effect_matrix(intensity: f32, angle_degrees: f32) -> glam::Mat4 
         * glam::Mat4::from_scale(glam::Vec3::new(1.0 / skew, 1.0, 1.0))
         * glam::Mat4::from_axis_angle(axis, -angle)
 }
-
 #[cfg(test)]
 mod tests {
     #[test]
     fn near_plane_bounds_sit_half_a_near_distance_ahead_of_the_eye() {
-        // Facing +Z (yaw 0): the zero-to-one culling projection puts NDC
-        // z = -1 at -far * near / (2 far - near) in front of the camera.
         let far = 512.0;
         let (min, max) = super::near_plane_bounds(70.0, 1600.0, 900.0, 0.0, 0.0, far);
         let depth = f64::from(far * 0.05 / (2.0 * far - 0.05));
         assert!((min[2] - depth).abs() < 1e-4 && (max[2] - depth).abs() < 1e-4);
         let half_height = depth * 35.0f64.to_radians().tan();
-        assert!((max[1] - half_height).abs() < 1e-4 && (min[1] + half_height).abs() < 1e-4);
+        assert!(
+            (max[1] - half_height).abs() < 1e-4 && (min[1] + half_height).abs() < 1e-4
+        );
         let half_width = half_height * 1600.0 / 900.0;
-        assert!((max[0] - half_width).abs() < 1e-3 && (min[0] + half_width).abs() < 1e-3);
+        assert!(
+            (max[0] - half_width).abs() < 1e-3 && (min[0] + half_width).abs() < 1e-3
+        );
     }
     /// `moveCloak` trails a quarter of the way, jumps from 10 blocks away; the
     /// cape leans back as the player walks forward (south, body yaw 0).
@@ -894,15 +913,11 @@ mod tests {
         assert_eq!(a.cloak, [0.0, 64.0, 0.25]);
         let [flap, lean, lean2] = a.cape(1.0, [0.0, 64.0, 1.0], 0.0, 0.0);
         assert_eq!((flap, lean, lean2), (0.0, 75.0, 0.0));
-        // Falling lifts the flap, at most 32 degrees.
-        assert_eq!(a.cape(1.0, [0.0, 60.0, 0.25], 0.0, 0.0)[0], 32.0);
-        // Gliding takes the lean away.
-        assert_eq!(a.cape(1.0, [0.0, 64.0, 1.0], 0.0, 1.0)[1], 0.0);
+        assert_eq!(a.cape(1.0, [0.0, 60.0, 0.25], 0.0, 0.0) [0], 32.0);
+        assert_eq!(a.cape(1.0, [0.0, 64.0, 1.0], 0.0, 1.0) [1], 0.0);
     }
-
     #[test]
     fn depth_far_covers_the_cloud_range() {
-        // renderDistance 2 with the default Cloud Distance (128 chunks).
         assert_eq!(super::depth_far(2, 128), 2048.0);
         assert_eq!(super::depth_far(32, 2), 2048.0);
         assert_eq!(super::depth_far(12, 12), 768.0);
@@ -963,10 +978,14 @@ mod tests {
         let mut camera = Camera::default();
         camera.align_with_entity(&entity, 1.0, CameraType::ThirdPersonBack, |_, _| None);
         assert!((camera.position[2] + 4.0).abs() < 1e-6);
-        camera.align_with_entity(&entity, 1.0, CameraType::ThirdPersonBack, |_, _| {
-            Some([0.0, 0.0, -1.0])
-        });
-        assert!(camera.position[2] > -1.1 && camera.position[2] < -0.9);
+        camera
+            .align_with_entity(
+                &entity,
+                1.0,
+                CameraType::ThirdPersonBack,
+                |_, _| { Some([0.0, 0.0, -1.0]) },
+            );
+        assert!(camera.position[2] > - 1.1 && camera.position[2] < - 0.9);
     }
     #[test]
     fn fov_modifier_combines_speed_flight_and_bow() {
@@ -976,13 +995,10 @@ mod tests {
             movement_speed: 0.13,
             using: None,
         };
-        assert_eq!(
-            field_of_view_modifier(&p, true, 1.0),
-            (0.13f32 / 0.1 + 1.0) / 2.0
-        );
-        assert_eq!(field_of_view_modifier(&p, true, 0.0), 1.0);
+        assert_eq!(field_of_view_modifier(& p, true, 1.0), (0.13f32 / 0.1 + 1.0) / 2.0);
+        assert_eq!(field_of_view_modifier(& p, true, 0.0), 1.0);
         p.using = Some((UseItem::Spyglass, 3));
-        assert_eq!(field_of_view_modifier(&p, true, 1.0), 0.1);
-        assert_ne!(field_of_view_modifier(&p, false, 1.0), 0.1);
+        assert_eq!(field_of_view_modifier(& p, true, 1.0), 0.1);
+        assert_ne!(field_of_view_modifier(& p, false, 1.0), 0.1);
     }
 }

@@ -2,19 +2,28 @@
 //! off), riding, getting off on top, and the ghastling a dried ghast block
 //! hatches.
 use super::Game;
-use horizon_client::{
-    items::ItemStack,
-    mobs::{MobEvent, happy_ghast},
-};
+use horizon_client::{items::ItemStack, mobs::{MobEvent, happy_ghast}};
 use horizon_core::geometry::{Aabb, Vec3};
 use horizon_world::registry::BlockStateId;
-
 impl Game<'_> {
     /// Client `EntityGetter.getEntityCollisions` for the player: the
     /// entities that `canBeCollidedWith` it, solid happy ghasts, living
     /// shulkers (`Shulker.canBeCollidedWith`) and boats
     /// (`AbstractBoat.canBeCollidedWith`), except the player's own vehicle.
     pub(super) fn player_entity_collisions(&self) -> Vec<Aabb> {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn astral_solid_hull(
+                game: &crate::game::Game<'_>,
+            ) -> std::ops::ControlFlow<Vec<Aabb>> {
+                if !::horizon_client_render::mod_list::native_gate("astral_cruiser") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                crate::game::astral_cruiser::solid_hull(game)
+            }
+            astral_solid_hull(&*self)
+        } {
+            return __horizon_mixins_return;
+        }
         let Some(p) = &self.player else {
             return Vec::new();
         };
@@ -24,11 +33,13 @@ impl Game<'_> {
                 (m.species() == horizon_client::mobs::Species::HappyGhast
                     && Some(m.id) != self.riding
                     && happy_ghast::collides_with_player(m, p.position.y))
-                    || (m.species() == horizon_client::mobs::Species::Shulker && m.alive())
+                    || (m.species() == horizon_client::mobs::Species::Shulker
+                        && m.alive())
             })
             .map(|m| m.bounds())
             .chain(
-                self.boats
+                self
+                    .boats
                     .iter()
                     .filter(|b| Some(b.id) != self.riding)
                     .map(super::boats::Boat::bounds),
@@ -42,39 +53,29 @@ impl Game<'_> {
             return false;
         }
         if m.is_baby() {
-            // Animal.mobInteract: food grows it up.
             return false;
         }
         let at = m.center();
         let sneaking = self.keys.contains(&winit::keyboard::KeyCode::ShiftLeft);
         let harnessed = m.extra.head.is_some();
-        // Equippable.equipOnInteract: a harness goes on a bare adult.
         if item.ends_with("_harness") && item.starts_with("minecraft:") && !harnessed {
             self.mobs[index].extra.head = Some(item.into());
-            self.audio
-                .play("minecraft:entity.happy_ghast.equip", Some(at), 1.0, 1.0);
+            self.audio.play("minecraft:entity.happy_ghast.equip", Some(at), 1.0, 1.0);
             self.consume_held();
             return true;
         }
-        // Equippable.canBeSheared: shears take the harness off again.
-        if item == "minecraft:shears"
-            && harnessed
-            && !sneaking
+        if item == "minecraft:shears" && harnessed && !sneaking
             && let Some(harness) = self.mobs[index].extra.head.take()
         {
-            self.audio
-                .play("minecraft:entity.happy_ghast.unequip", Some(at), 1.0, 1.0);
+            self.audio.play("minecraft:entity.happy_ghast.unequip", Some(at), 1.0, 1.0);
             self.spawn_item(ItemStack::new(&harness, 1), at, [0.0, 0.2, 0.0], 10);
             self.damage_held_tool();
             return true;
         }
         if harnessed && !sneaking {
-            // doPlayerRide.
             let id = self.mobs[index].id;
             self.break_leash(id, true, false);
             let was_empty = self.mobs[index].rider.is_none();
-            // addPassenger: the rider is not standing on top, so no still
-            // timeout.
             self.mobs[index].extra.counter = 0;
             self.yaw = self.mobs[index].yaw;
             self.riding = Some(id);
@@ -90,8 +91,6 @@ impl Game<'_> {
     }
     /// Getting off lands on top of it.
     pub(super) fn dismount_happy_ghast(&mut self, id: u32) {
-        // removePassenger: held still for half a second, and with no one
-        // aboard the ghast forgets its home.
         if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
             m.extra.counter = 10;
             m.ai.home = None;
@@ -113,11 +112,7 @@ impl Game<'_> {
     }
     /// `DriedGhastBlock.spawnGhastling`: a ghastling facing the way the block did.
     pub(super) fn spawn_ghastling(&mut self, pos: [i32; 3], state: BlockStateId) {
-        let at = [
-            f64::from(pos[0]) + 0.5,
-            f64::from(pos[1]),
-            f64::from(pos[2]) + 0.5,
-        ];
+        let at = [f64::from(pos[0]) + 0.5, f64::from(pos[1]), f64::from(pos[2]) + 0.5];
         let facing = self
             .pack
             .assets
@@ -138,8 +133,7 @@ impl Game<'_> {
             m.body_yaw = yaw;
             m.head_yaw = yaw;
             let at = m.center();
-            self.audio
-                .play("minecraft:entity.ghastling.spawn", Some(at), 1.0, 1.0);
+            self.audio.play("minecraft:entity.ghastling.spawn", Some(at), 1.0, 1.0);
         }
     }
 }
