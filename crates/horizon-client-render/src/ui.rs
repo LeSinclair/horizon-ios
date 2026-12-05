@@ -741,6 +741,14 @@ pub fn scrollbar_near(at: (f32, f32), reach: f32) -> Option<f32> {
         .map(|(mid, _, _)| mid)
 }
 
+/// A scroll bar was painted lately: the screen holds a list that scrolls.
+pub fn scrollbar_shown() -> bool {
+    let now = std::time::Instant::now();
+    PAINTED_SCROLLBARS
+        .lock()
+        .is_ok_and(|bars| bars.iter().any(|(when, _)| now.duration_since(*when) < SCROLLBAR_SHOWN))
+}
+
 fn note_scrollbar(x: f32, top: f32, bottom: f32) {
     let now = std::time::Instant::now();
     if let Ok(mut bars) = PAINTED_SCROLLBARS.lock() {

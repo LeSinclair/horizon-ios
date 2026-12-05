@@ -1651,6 +1651,12 @@ impl Title {
                     button.icon = Some((icon, 15.0));
                     buttons.push(button);
                 }
+                // Thumb Menus: Singleplayer lowest, the column near the bottom.
+                if crate::options_ui::thumb_menus() {
+                    for button in &mut buttons {
+                        button.y = crate::options_ui::thumb_flip(button.y, y, y + 116.0, h - 14.0);
+                    }
+                }
                 buttons
             }
             Mode::Select { worlds, selected } => {
@@ -1665,7 +1671,7 @@ impl Title {
                 } else {
                     lang::get_or("selectWorld.select", "Play Selected World")
                 };
-                vec![
+                let mut buttons = vec![
                     b(
                         (w / 2.0).floor() - 154.0,
                         h - 52.0,
@@ -1714,7 +1720,14 @@ impl Title {
                         true,
                         12,
                     ),
-                ]
+                ];
+                // Thumb Menus: Play and Create in the bottom row.
+                if crate::options_ui::thumb_menus() {
+                    for button in &mut buttons {
+                        button.y = if button.y == h - 52.0 { h - 28.0 } else { h - 52.0 };
+                    }
+                }
+                buttons
             }
             Mode::Create {
                 creative, options, ..

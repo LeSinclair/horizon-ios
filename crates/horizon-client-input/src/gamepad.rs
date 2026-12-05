@@ -684,6 +684,9 @@ pub struct PadSettings {
     pub touch_aim_assist: bool,
     /// Holding to mine picks the best tool for the block from your hotbar, then goes back to what you held.
     pub touch_best_tool: bool,
+    /// Thumb Menus: the title screen's and pause menu's main buttons move down within the thumbs'
+    /// reach, the most used one lowest; the world list's Play and Create row goes to the bottom.
+    pub touch_thumb_menus: bool,
     /// Gyro aiming, 0..1: 0 off, 0.5 the phone's turn 1:1, 1 twice that.
     pub touch_gyro: f32,
     /// Gyro aiming only while using an aimed item (bow, crossbow, trident, spyglass).
@@ -728,6 +731,7 @@ impl Default for PadSettings {
             touch_double_tap_sprint: true,
             touch_aim_assist: true,
             touch_best_tool: true,
+            touch_thumb_menus: true,
             touch_gyro: 0.0,
             touch_gyro_aim: false,
             touch_gyro_recenter: 0.5,
@@ -808,6 +812,7 @@ impl PadSettings {
                 "touchDoubleTapSprint" => s.touch_double_tap_sprint = flag(s.touch_double_tap_sprint),
                 "touchAimAssist" => s.touch_aim_assist = flag(s.touch_aim_assist),
                 "touchBestTool" => s.touch_best_tool = flag(s.touch_best_tool),
+                "touchThumbMenus" => s.touch_thumb_menus = flag(s.touch_thumb_menus),
                 "touchGyro" => s.touch_gyro = unit(s.touch_gyro),
                 "touchGyroAim" => s.touch_gyro_aim = flag(s.touch_gyro_aim),
                 "touchGyroRecenter" => s.touch_gyro_recenter = unit(s.touch_gyro_recenter),
@@ -854,7 +859,7 @@ impl PadSettings {
         }
         // The touch settings too, only once changed.
         let d = Self::default();
-        let touch: [(&str, String, bool); 16] = [
+        let touch: [(&str, String, bool); 17] = [
             (
                 "touchScheme",
                 self.touch_scheme.name().into(),
@@ -919,6 +924,11 @@ impl PadSettings {
                 "touchBestTool",
                 bool_text(self.touch_best_tool).into(),
                 self.touch_best_tool != d.touch_best_tool,
+            ),
+            (
+                "touchThumbMenus",
+                bool_text(self.touch_thumb_menus).into(),
+                self.touch_thumb_menus != d.touch_thumb_menus,
             ),
             (
                 "touchGyro",
@@ -2157,6 +2167,7 @@ mod tests {
             touch_double_tap_sprint: false,
             touch_aim_assist: false,
             touch_best_tool: false,
+            touch_thumb_menus: false,
             touch_gyro: 0.75,
             touch_gyro_aim: true,
             touch_gyro_recenter: 0.25,

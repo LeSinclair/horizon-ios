@@ -282,6 +282,8 @@
   "horizon.options.touch_aim_assist.tooltip": "While you draw a bow, crossbow or trident, the aim leans gently onto the mob nearest the crosshair. Singleplayer and your own worlds only.",
   "horizon.options.touch_best_tool": "Best Tool",
   "horizon.options.touch_best_tool.tooltip": "Holding to mine picks the best tool for the block from your hotbar, then goes back to what you held.",
+  "horizon.options.touch_thumb_menus": "Thumb Menus",
+  "horizon.options.touch_thumb_menus.tooltip": "The title screen's and pause menu's buttons move down within reach of your thumbs, the most used one lowest; in the world list, Play and Create go to the bottom row.",
   "horizon.options.touch_gyro_recenter": "Gyro Recenter",
   "horizon.options.touch_gyro_recenter.tooltip": "While you hold the phone turned away from straight, the view slowly keeps turning that way, so you bring the phone back straight without losing your aim. It waits while you move the phone quickly. Higher: faster.",
   "horizon.options.touch_gyro_aim": "Gyro Only While Aiming",

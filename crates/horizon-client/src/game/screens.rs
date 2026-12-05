@@ -111,6 +111,13 @@ fn pause_buttons(
             true,
         ),
     ]);
+    // Thumb Menus: Back to Game lowest, the grid near the bottom.
+    if horizon_client::options_ui::thumb_menus() {
+        let (top, bottom) = (y0 + 50.0, y0 + 166.0 + down);
+        for b in &mut v {
+            b.1 = horizon_client::options_ui::thumb_flip(b.1, top, bottom, h - 8.0);
+        }
+    }
     // With touch the grid spreads wider, as the option screens do.
     let f = horizon_client::options_ui::touch_widening(w);
     if f > 1.0 {
@@ -170,8 +177,13 @@ fn pause_icons(
     additions: bool,
     split: bool,
 ) -> [(f32, f32, &'static str); 4] {
-    let (x0, y0) = pause_grid(w, h, u8::from(links || additions) + u8::from(split));
-    let (x0, y) = (x0 + 60.0, y0 + 98.0);
+    let extra = u8::from(links || additions) + u8::from(split);
+    let (x0, y0) = pause_grid(w, h, extra);
+    let (x0, mut y) = (x0 + 60.0, y0 + 98.0);
+    if horizon_client::options_ui::thumb_menus() {
+        let bottom = y0 + 166.0 + 24.0 * f32::from(extra);
+        y = horizon_client::options_ui::thumb_flip(y, y0 + 50.0, bottom, h - 8.0);
+    }
     [
         (x0, y, "gui/sprites/pause_menu/bug"),
         (x0 + 24.0, y, "gui/sprites/pause_menu/social_interactions"),

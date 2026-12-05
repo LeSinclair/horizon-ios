@@ -1265,11 +1265,18 @@ enum MenuMode {
     /// Pressed: the mouse button is down and follows the finger.
     Drag,
     Scroll,
-    /// Held on a button: the pointer only hovers (its tooltip shows) and lifting clicks
-    /// nothing, as a long press on iOS. Vanilla buttons act on the press, so a hold that pressed
-    /// would act as a tap.
+    /// Held on a button: the pointer hovers (its tooltip shows); lifting still clicks it,
+    /// as an iOS button does after a long touch.
     Peek,
+    /// Moved off where it landed on a button, not scrolling: the button stays pressed while the
+    /// finger is on it (or close, [`BUTTON_SLACK`]), lets go when it leaves, takes it back when
+    /// it returns, and clicks only when the finger lifts on it (iOS's touch-up-inside).
+    Track,
 }
+
+/// GUI pixels around a button a finger may stray and still lift on it (iOS keeps a button
+/// pressed a little way outside its edges).
+pub const BUTTON_SLACK: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug)]
 struct MenuFinger {
@@ -1288,8 +1295,12 @@ struct MenuFinger {
     /// A slide drags with the button down from where the finger landed instead of scrolling
     /// (an inventory with a stack on the cursor: sliding over slots splits it between them).
     slide_drags: bool,
-    /// Landed on a button: holding peeks instead of pressing (`MenuMode::Peek`).
-    on_button: bool,
+    /// Landed on this button (x, y, w, h): holding peeks instead of pressing (`MenuMode::Peek`),
+    /// and lifting clicks only on it.
+    button: Option<[f32; 4]>,
+    /// The screen has a scroll bar: a mainly up-or-down move off a button scrolls the list
+    /// (cancelling the button); elsewhere the button follows the finger instead.
+    scrolls: bool,
     /// The swipe's speed (GUI pixels a second, smoothed) and its last move, for the fling.
     velocity: f32,
     moved_at: Instant,
@@ -1787,7 +1798,8 @@ impl TouchControls {
                     bar_x: bar,
                     slider_y: None,
                     slide_drags: false,
-                    on_button: false,
+                    button: None,
+                    scrolls: false,
                     velocity: 0.0,
                     moved_at: now,
                 });
@@ -1830,15 +1842,18 @@ impl TouchControls {
         }
     }
 
-    /// The menu finger `id` just landed on a button: a tap clicks it, a hold only shows what
-    /// it is (its tooltip) and lifting then does nothing.
-    pub fn menu_on_button(&mut self, id: u64) {
+    /// The menu finger `id` just landed on the button `rect` (x, y, w, h), on a screen that
+    /// `scrolls` or not. It behaves as an iOS button: pressed while the finger is on it, a hold
+    /// shows its tooltip, sliding off lets go and back on takes it again, and it clicks when the
+    /// finger lifts on it. On a scrolling screen an up-or-down swipe scrolls instead.
+    pub fn menu_on_button(&mut self, id: u64, rect: [f32; 4], scrolls: bool) {
         if let Some(finger) = self
             .menu
             .as_mut()
             .filter(|f| f.id == id && f.bar_x.is_none() && f.slider_y.is_none() && !f.slide_drags)
         {
-            finger.on_button = true;
+            finger.button = Some(rect);
+            finger.scrolls = scrolls;
         }
     }
 
@@ -1876,13 +1891,26 @@ impl TouchControls {
             out.push(Menu::Press(false));
             finger.mode = MenuMode::Drag;
         }
+        if matches!(finger.mode, MenuMode::Pending | MenuMode::Peek)
+            && finger.button.is_some()
+            && distance(finger.start, at) > SLOP
+        {
+            // Off a button: an up-or-down swipe on a list scrolls it (the press is cancelled,
+            // as in an iOS scroll view); anything else keeps the button, which follows the
+            // finger on and off.
+            let (mx, my) = ((at.0 - finger.start.0).abs(), (at.1 - finger.start.1).abs());
+            if finger.scrolls && my >= mx {
+                finger.mode = MenuMode::Scroll;
+                finger.carry = at.1 - finger.start.1 - dy;
+                out.push(Menu::Move(-10_000.0, -10_000.0));
+            } else {
+                finger.mode = MenuMode::Track;
+            }
+        }
         if finger.mode == MenuMode::Pending && distance(finger.start, at) > SLOP {
             // Moved before it was held long enough to press: a swipe scrolls. (A late enough
             // move was already pressed by `menu_frame` and drags instead.)
             finger.mode = if now.duration_since(finger.since) < HOLD_TO_PRESS {
-                MenuMode::Scroll
-            } else if finger.on_button {
-                // A slow drag that started on a button scrolls the list, as on iOS.
                 MenuMode::Scroll
             } else {
                 out.push(Menu::Press(false));
@@ -1892,18 +1920,18 @@ impl TouchControls {
                 finger.carry = at.1 - finger.start.1 - dy;
             }
         }
-        if finger.mode == MenuMode::Peek && distance(finger.start, at) > SLOP {
-            // Held, then moved: the list scrolls under it (the tooltip goes).
-            finger.mode = MenuMode::Scroll;
-            finger.carry = at.1 - finger.start.1 - dy;
-            out.push(Menu::Move(-10_000.0, -10_000.0));
-        }
         match finger.mode {
             MenuMode::Drag => out.push(Menu::Move(
                 finger.bar_x.unwrap_or(at.0),
                 finger.slider_y.unwrap_or(at.1),
             )),
             MenuMode::Peek => {}
+            MenuMode::Track => {
+                // The pointer shows the button pressed while the finger is on it (or close),
+                // and leaves it while the finger is away.
+                let (x, y) = finger.button.and_then(|r| on_rect(r, at)).unwrap_or(at);
+                out.push(Menu::Move(x, y));
+            }
             MenuMode::Scroll => {
                 // Smooth: the list follows the finger by fractions of a line (the game rounds
                 // for screens that only step whole lines).
@@ -1954,8 +1982,20 @@ impl TouchControls {
                 Menu::Release(false),
             ],
             MenuMode::Drag => vec![Menu::Release(false)],
-            // No click; the pointer leaves with the finger, so the tooltip goes.
-            MenuMode::Peek => vec![Menu::Move(-10_000.0, -10_000.0)],
+            // Lifted on its button (or close): it clicks there; off it, nothing, and the
+            // pointer leaves with the finger so no tooltip stays.
+            MenuMode::Peek | MenuMode::Track if !cancelled => {
+                match finger.button.and_then(|r| on_rect(r, finger.at)) {
+                    Some((x, y)) => vec![
+                        Menu::Move(x, y),
+                        Menu::Press(false),
+                        Menu::Release(false),
+                        Menu::Move(-10_000.0, -10_000.0),
+                    ],
+                    None => vec![Menu::Move(-10_000.0, -10_000.0)],
+                }
+            }
+            MenuMode::Peek | MenuMode::Track => vec![Menu::Move(-10_000.0, -10_000.0)],
             MenuMode::Scroll => {
                 // Let go while still moving: it carries on (not after the finger stopped).
                 let still = now.duration_since(finger.moved_at) > Duration::from_millis(80);
@@ -1994,7 +2034,7 @@ impl TouchControls {
         match self.menu.as_mut() {
             Some(f)
                 if f.mode == MenuMode::Pending
-                    && f.on_button
+                    && f.button.is_some()
                     && now.duration_since(f.since) >= HOLD_TO_PRESS =>
             {
                 f.mode = MenuMode::Peek;
@@ -2054,6 +2094,16 @@ impl TouchControls {
     pub fn menu_fingers(&self) -> bool {
         self.menu.is_some() || self.second.is_some()
     }
+}
+
+/// Where a finger at `at` presses the button `rect`: the nearest point inside it, if the
+/// finger is on it or within [`BUTTON_SLACK`] of it.
+fn on_rect([x, y, w, h]: [f32; 4], at: (f32, f32)) -> Option<(f32, f32)> {
+    let near = at.0 >= x - BUTTON_SLACK
+        && at.0 < x + w + BUTTON_SLACK
+        && at.1 >= y - BUTTON_SLACK
+        && at.1 < y + h + BUTTON_SLACK;
+    near.then(|| (at.0.clamp(x + 1.0, x + w - 1.0), at.1.clamp(y + 1.0, y + h - 1.0)))
 }
 
 /// Held still this long on an inventory slot: half the stack picked up (a right click), or with
@@ -2791,26 +2841,43 @@ mod tests {
     }
 
     #[test]
-    fn holding_a_button_peeks_and_never_clicks_but_a_tap_does() {
+    fn menu_buttons_click_where_the_finger_lifts_as_on_ios() {
         let mut t = TouchControls::default();
         let now = Instant::now();
+        let rect = [0.0, 0.0, 100.0, 20.0];
+        let clicks = |out: &[Menu]| out.contains(&Menu::Press(false)) && out.contains(&Menu::Release(false));
+        // A hold peeks (tooltip), and lifting still clicks.
         t.menu_down(1, (10.0, 10.0), now, None);
-        t.menu_on_button(1);
+        t.menu_on_button(1, rect, true);
         assert_eq!(t.menu_frame(ms(now, 200)), vec![Menu::Move(10.0, 10.0)]);
-        // A still finger keeps peeking; one that moves on scrolls instead.
-        assert!(t.menu_moved(1, (11.0, 10.0), ms(now, 250)).is_empty());
-        let out = t.menu_moved(1, (11.0, 30.0), ms(now, 300));
-        assert!(out.iter().any(|m| matches!(m, Menu::Wheel(_))), "{out:?}");
-        let up = t.menu_up(1, ms(now, 600), false);
-        assert!(!up.iter().any(|m| matches!(m, Menu::Press(_) | Menu::Release(_))));
-        // A tap still clicks.
+        assert!(clicks(&t.menu_up(1, ms(now, 900), false)));
+        // A tap clicks.
         t.menu_down(2, (10.0, 10.0), ms(now, 1000), None);
-        t.menu_on_button(2);
-        let up = t.menu_up(2, ms(now, 1080), false);
-        assert!(up.contains(&Menu::Press(false)) && up.contains(&Menu::Release(false)));
-        // Off a button a hold still presses (and drags).
+        t.menu_on_button(2, rect, true);
+        assert!(clicks(&t.menu_up(2, ms(now, 1080), false)));
+        // Sliding sideways off the button and lifting there: nothing.
         t.menu_down(3, (10.0, 10.0), ms(now, 2000), None);
-        assert!(t.menu_frame(ms(now, 2200)).contains(&Menu::Press(false)));
+        t.menu_on_button(3, rect, false);
+        t.menu_moved(3, (40.0, 12.0), ms(now, 2050));
+        let away = t.menu_moved(3, (140.0, 12.0), ms(now, 2100));
+        assert_eq!(away, vec![Menu::Move(140.0, 12.0)]);
+        assert!(!clicks(&t.menu_up(3, ms(now, 2200), false)));
+        // ...and back on it before lifting: it clicks, inside the button.
+        t.menu_down(4, (10.0, 10.0), ms(now, 3000), None);
+        t.menu_on_button(4, rect, false);
+        t.menu_moved(4, (140.0, 40.0), ms(now, 3050));
+        t.menu_moved(4, (105.0, 25.0), ms(now, 3100));
+        let up = t.menu_up(4, ms(now, 3200), false);
+        assert!(clicks(&up) && up[0] == Menu::Move(99.0, 19.0), "{up:?}");
+        // On a list an up-or-down swipe scrolls instead and never clicks.
+        t.menu_down(5, (10.0, 10.0), ms(now, 4000), None);
+        t.menu_on_button(5, rect, true);
+        let out = t.menu_moved(5, (11.0, 30.0), ms(now, 4050));
+        assert!(out.iter().any(|m| matches!(m, Menu::Wheel(_))), "{out:?}");
+        assert!(!clicks(&t.menu_up(5, ms(now, 4300), false)));
+        // Off a button a hold still presses (and drags).
+        t.menu_down(6, (10.0, 10.0), ms(now, 5000), None);
+        assert!(t.menu_frame(ms(now, 5200)).contains(&Menu::Press(false)));
     }
 
     fn slot(slot: usize, carrying: bool, has_item: bool) -> SlotTouch {

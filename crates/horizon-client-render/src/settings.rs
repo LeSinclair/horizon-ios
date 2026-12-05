@@ -859,6 +859,8 @@ pub enum Opt {
     TouchAimAssist,
     /// Best Tool (`touch_best_tool`).
     TouchBestTool,
+    /// Thumb Menus (`touch_thumb_menus`).
+    TouchThumbMenus,
     TouchGyro,
     TouchGyroAim,
     /// Gyro Recenter (`touch_gyro_recenter`).

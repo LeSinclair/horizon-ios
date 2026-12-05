@@ -303,6 +303,7 @@ impl Opt {
             Opt::TouchDoubleTapSprint => "horizon.options.touch_double_tap_sprint",
             Opt::TouchAimAssist => "horizon.options.touch_aim_assist",
             Opt::TouchBestTool => "horizon.options.touch_best_tool",
+            Opt::TouchThumbMenus => "horizon.options.touch_thumb_menus",
             Opt::TouchGyro => "horizon.options.touch_gyro",
             Opt::TouchGyroAim => "horizon.options.touch_gyro_aim",
             Opt::TouchGyroRecenter => "horizon.options.touch_gyro_recenter",
@@ -870,6 +871,7 @@ impl Opt {
             Opt::TouchDoubleTapSprint => on_off(s.controller.touch_double_tap_sprint),
             Opt::TouchAimAssist => on_off(s.controller.touch_aim_assist),
             Opt::TouchBestTool => on_off(s.controller.touch_best_tool),
+            Opt::TouchThumbMenus => on_off(s.controller.touch_thumb_menus),
             Opt::TouchGyroAim => on_off(s.controller.touch_gyro_aim),
             Opt::TouchStyle => tr(match s.controller.touch_style {
                 ButtonStyle::Classic => "horizon.options.touch_style.classic",
@@ -1203,6 +1205,7 @@ impl Opt {
             Opt::TouchDoubleTapSprint => s.controller.touch_double_tap_sprint = !s.controller.touch_double_tap_sprint,
             Opt::TouchAimAssist => s.controller.touch_aim_assist = !s.controller.touch_aim_assist,
             Opt::TouchBestTool => s.controller.touch_best_tool = !s.controller.touch_best_tool,
+            Opt::TouchThumbMenus => s.controller.touch_thumb_menus = !s.controller.touch_thumb_menus,
             Opt::TouchGyroAim => s.controller.touch_gyro_aim = !s.controller.touch_gyro_aim,
             Opt::TouchStyle => {
                 let all = ButtonStyle::ALL;
@@ -1787,6 +1790,22 @@ fn option_widget(s: &Settings, opt: Opt, x: f32, y: f32, w: f32) -> Widget {
 /// Touch controls are in use (set by the game each frame): the option screens' columns of
 /// buttons spread over a phone's wide screen ([`touch_widening`]).
 pub static TOUCH_WIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The Thumb Menus setting (Touch Controls), set each frame with [`TOUCH_WIDE`].
+pub static THUMB_MENUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Thumb Menus is on and the touch controls show.
+pub fn thumb_menus() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    TOUCH_WIDE.load(Relaxed) && THUMB_MENUS.load(Relaxed)
+}
+
+/// Thumb Menus: a column of 20-tall buttons spanning `top..bottom` (GUI px, the last button's
+/// bottom edge) turned upside down and moved down to end at `floor`, so the first (most used)
+/// button is lowest, nearest the thumbs. `y` is one button's top; returns its new top.
+pub fn thumb_flip(y: f32, top: f32, bottom: f32, floor: f32) -> f32 {
+    let new_top = (floor - (bottom - top)).max(top);
+    (new_top + bottom - y - 20.0).floor()
+}
 
 /// How much wider the option screens' buttons are drawn for `w` GUI pixels of width: vanilla's
 /// 310-wide columns are cramped on a phone (labels cut off, small targets), so with touch they
@@ -2838,6 +2857,7 @@ impl OptionsUi {
                 Opt::TouchStyle,
                 Opt::UiStyle,
                 Opt::MenuAnimations,
+                Opt::TouchThumbMenus,
                 Opt::TouchHaptics,
             ]))
             .collect(),
@@ -7158,6 +7178,7 @@ mod tests {
             Opt::TouchDoubleTapSprint,
             Opt::TouchAimAssist,
             Opt::TouchBestTool,
+            Opt::TouchThumbMenus,
             Opt::AutoJump,
         ] {
             assert!(opts.contains(&opt), "{opt:?} missing");

@@ -61,6 +61,10 @@ pub(super) struct TouchState {
     /// Best Tool: the slot held before holding to mine picked a tool, and the tool's slot
     /// (back to the first when the finger lets go, if the tool is still the one held).
     tool_return: Option<(usize, usize)>,
+    /// A finger that landed on the chat's lines: a quick still tap opens the chat; one that
+    /// moves or stays is handed to the controls as if it had landed anywhere else (looking
+    /// around over the chat no longer opens it). (finger, where, when)
+    chat_tap: Option<(u64, (f32, f32), Instant)>,
     /// Touch Controls › Customize Layout is open (`touch_editor`).
     pub(super) editor: Option<horizon_client::touch::LayoutEditor>,
     /// Fingers on an inventory's slots: tap, double tap, drag and drop, hold to split.
@@ -203,9 +207,11 @@ impl Game<'_> {
                     if self.touch_carrying() {
                         self.touch.controls.menu_slide_drags(id);
                     }
-                    // On a button a hold only shows its tooltip (vanilla buttons act on the press).
-                    if on_button(at) {
-                        self.touch.controls.menu_on_button(id);
+                    // On a button it behaves as an iOS button: click on lifting on it, slide off to
+                    // cancel (vanilla buttons act on the press, so the press waits for the lift).
+                    if let Some(rect) = button_at(at) {
+                        let scrolls = horizon_client::ui::scrollbar_shown();
+                        self.touch.controls.menu_on_button(id, rect, scrolls);
                     }
                     out
                 }
@@ -230,10 +236,31 @@ impl Game<'_> {
                 TouchPhase::Ended | TouchPhase::Cancelled if self.mod_touch_release(id) => {
                     Vec::new()
                 }
-                // A tap on the chat's lines opens the chat; this finger then does nothing else.
+                // On the chat's lines: wait to see whether it is a tap (opens the chat) or a
+                // swipe or hold (the controls get it).
                 TouchPhase::Started if self.touch_chat_hit(&batch, &layout, at) => {
-                    self.touch.controls.ignore(id);
-                    self.open_chat("");
+                    self.touch.chat_tap = Some((id, at, now));
+                    Vec::new()
+                }
+                TouchPhase::Moved
+                    if self.touch.chat_tap.is_some_and(|(f, start, _)| {
+                        f == id && (at.0 - start.0).hypot(at.1 - start.1) <= horizon_client::touch::SLOP
+                    }) =>
+                {
+                    Vec::new()
+                }
+                TouchPhase::Moved if self.touch.chat_tap.is_some_and(|(f, ..)| f == id) => {
+                    let mut out = self.touch_chat_hand_over(&layout);
+                    out.extend(self.touch.controls.moved(&layout, id, at));
+                    out
+                }
+                TouchPhase::Ended | TouchPhase::Cancelled
+                    if self.touch.chat_tap.is_some_and(|(f, ..)| f == id) =>
+                {
+                    let (_, _, since) = self.touch.chat_tap.take().unwrap_or((id, at, now));
+                    if touch.phase == TouchPhase::Ended && now.duration_since(since) < CHAT_TAP {
+                        self.open_chat("");
+                    }
                     Vec::new()
                 }
                 TouchPhase::Started => {
@@ -267,6 +294,10 @@ impl Game<'_> {
         };
         let shown = self.touch_shown();
         horizon_client::options_ui::TOUCH_WIDE.store(shown, std::sync::atomic::Ordering::Relaxed);
+        horizon_client::options_ui::THUMB_MENUS.store(
+            self.settings.controller.touch_thumb_menus,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         if !shown && (self.touch.controls.playing_fingers() || self.touch.controls.menu_fingers()) {
             let layout = self.touch_layout(&batch);
             let out = self.touch.controls.release_all();
@@ -301,9 +332,26 @@ impl Game<'_> {
             let layout = self.touch_layout(&batch);
             self.touch_follow_finger(&layout, &batch);
             self.touch.controls.double_tap_sprint = self.settings.controller.touch_double_tap_sprint;
-            let out = self.touch.controls.frame(&layout, now);
+            let mut out = Vec::new();
+            if self.touch.chat_tap.is_some_and(|(_, _, since)| now.duration_since(since) >= CHAT_TAP) {
+                // Held on the chat: not a tap, so it mines or uses as anywhere else.
+                out = self.touch_chat_hand_over(&layout);
+            }
+            out.extend(self.touch.controls.frame(&layout, now));
             self.touch_play(&layout, &batch, out);
         }
+    }
+
+    /// The finger waiting on the chat's lines (`chat_tap`) goes to the controls, landing where
+    /// and when it did.
+    fn touch_chat_hand_over(&mut self, layout: &Layout) -> Vec<Play> {
+        let Some((id, start, since)) = self.touch.chat_tap.take() else {
+            return Vec::new();
+        };
+        if !self.captured && self.focused {
+            self.capture(true);
+        }
+        self.touch.controls.down(layout, id, start, since)
     }
 
     /// Tap interact: aim through the finger on the world, or keep a tap's aim until its tick.
@@ -1399,12 +1447,19 @@ fn snap_to_target(at: (f32, f32)) -> (f32, f32) {
         })
 }
 
-/// `at` is on a button (last frame's widgets and focus targets).
-fn on_button(at: (f32, f32)) -> bool {
+/// A finger on the chat's lines lifted within this, without moving, opens the chat.
+const CHAT_TAP: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// The button under `at` (last frame's widgets and focus targets): its x, y, w, h.
+fn button_at(at: (f32, f32)) -> Option<[f32; 4]> {
     use horizon_client::widgets::{Kind, last, last_targets};
     let inside = |[x, y, w, h]: [f32; 4]| at.0 >= x && at.0 < x + w && at.1 >= y && at.1 < y + h;
-    last().iter().any(|w| w.kind == Kind::Button && inside([w.x, w.y, w.w, w.h]))
-        || last_targets().iter().any(|t| t.kind == Kind::Button && inside(t.rect))
+    last()
+        .iter()
+        .filter(|w| w.kind == Kind::Button)
+        .map(|w| [w.x, w.y, w.w, w.h])
+        .chain(last_targets().iter().filter(|t| t.kind == Kind::Button).map(|t| t.rect))
+        .find(|&r| inside(r))
 }
 
 fn slider_row(at: (f32, f32)) -> Option<f32> {
