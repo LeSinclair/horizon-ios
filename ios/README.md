@@ -51,6 +51,8 @@ for `aarch64-apple-ios` (checked on Linux with `cargo check`); it has not been r
 | **Live Log** (iPhone page, off): the newest 10 log lines over the game, coloured by level | `logging::recent`, `game/phone.rs` `draw_log_viewer` |
 | **Portrait Mode** (iPhone page, off, experimental): lets the game turn upright; off = landscape only | `game/ios_input.rs` `ios_orientation`, `Info.plist` orientations |
 | **Camera Sky** (iPhone page, off, experimental): the back camera behind a see-through sky (not underwater); asks for the camera once | `horizon-ios` `imp/camera.rs`, `gfx.rs` `camera_sky` (`PostMultiplied` surface) |
+| **Chat above the keyboard**: while the chat is open, the chat and its input sit on the on-screen keyboard's top edge | `horizon-ios` `imp/keyboard.rs` `keyboard_height`, `game/chat.rs` `chat_keyboard_lift` |
+| **Back from the background on a server**: away longer than 12 s (servers drop a player after 15 s without an answer) it joins the server again at once; a lost connection within 30 s of coming back rejoins too, whether Auto Reconnect is on or not (no more "End of stream") | `game/phone.rs` `came_back`, `reconnect.rs` `Tracker::resume`, `game/extras.rs` `reconnect_after` |
 | Button hints after Java Edition's controller mods: Controllable's bar along the bottom of menus, MidnightControls' action indicators beside the hotbar | `pad_hints.rs`, `game/pad_menu.rs` `draw_pad_hints`; `buttonHints:off\|menus\|always` in `horizon-controller.txt` (default `always` on iOS, `off` elsewhere) |
 
 Horizon's existing controller UI does the rest: focus navigation through every screen (or a

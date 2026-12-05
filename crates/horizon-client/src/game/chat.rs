@@ -947,7 +947,7 @@ impl Game<'_> {
         let cursor = self.cursor;
         let height = self.renderer.as_ref().map_or(720.0, |r| {
             HudBatch::new([r.config.width, r.config.height]).height
-        });
+        }) - f32::from_bits(KEYBOARD_LIFT.load(std::sync::atomic::Ordering::Relaxed));
         let m = Measure(&self.gui.atlas.font);
         let c = Commands {
             dispatcher: chat_tree(&self.remote),
@@ -1108,15 +1108,33 @@ impl Game<'_> {
             self.run_command(command);
         }
     }
+    /// GUI pixels the open chat moves up so the iPhone's on-screen keyboard doesn't cover it
+    /// (the keyboard's height less the margin below the GUI); 0 elsewhere.
+    fn chat_keyboard_lift(&self, batch: &HudBatch) -> f32 {
+        if !super::phone::ON || self.screen != Screen::Chat || batch.scale <= 0.0 {
+            return 0.0;
+        }
+        #[cfg(target_os = "ios")]
+        let keyboard = horizon_ios::keyboard_height();
+        #[cfg(not(target_os = "ios"))]
+        let keyboard = 0.0;
+        let covered = keyboard / batch.scale - batch.bleed[3];
+        covered.clamp(0.0, batch.height * 0.7).ceil()
+    }
     /// Chat lines over the HUD (focused while the chat screen is open).
     pub(super) fn draw_chat(&mut self, batch: &mut HudBatch) {
         let focused = self.screen == Screen::Chat;
         if self.ui.hide_gui && !focused {
             return;
         }
+        let lift = self.chat_keyboard_lift(batch);
+        KEYBOARD_LIFT.store(lift.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        // Laid out on a GUI that ends at the keyboard's top.
+        batch.height -= lift;
         self.ui
             .chat
             .draw(batch, &self.gui.atlas, self.ticks, focused);
+        batch.height += lift;
     }
     /// `HoverEvent.EntityTooltipInfo.getTooltipLines`: the name when the
     /// event has one, the entity type and the UUID.
@@ -1154,6 +1172,12 @@ impl Game<'_> {
         Some(horizon_protocol::crypto::uuid_string(bits))
     }
     pub(super) fn draw_chat_screen(&mut self, batch: &mut HudBatch) {
+        let lift = self.chat_keyboard_lift(batch);
+        batch.height -= lift;
+        self.draw_chat_screen_above(batch);
+        batch.height += lift;
+    }
+    fn draw_chat_screen_above(&mut self, batch: &mut HudBatch) {
         let Some(mut screen) = self.ui.chat_screen.take() else {
             return;
         };
@@ -1624,3 +1648,6 @@ mod tests {
         assert_eq!(shared.nodes.len(), vanilla.nodes.len());
     }
 }
+
+/// The chat's last keyboard lift (`chat_keyboard_lift`), for its clicks.
+static KEYBOARD_LIFT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);

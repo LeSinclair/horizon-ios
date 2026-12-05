@@ -16036,6 +16036,11 @@ impl Game<'_> {
             let was = WINDOW_HIDDEN.swap(hidden, std::sync::atomic::Ordering::Relaxed);
             if hidden && !was {
                 self.went_to_background();
+            } else if !hidden
+                && was
+                && let Err(e) = self.came_back()
+            {
+                log::warn!("Horizon: joining again after the background failed: {e:#}");
             }
         }
         // A phone's or tablet's touches: the touch controls turn them into play input or the

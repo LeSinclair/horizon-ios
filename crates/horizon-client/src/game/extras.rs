@@ -106,12 +106,28 @@ impl Game<'_> {
         key: Option<&str>,
         from_server: bool,
     ) -> Option<Retry> {
+        let now = std::time::Instant::now();
+        // Back from the iPhone's background (iOS froze the game and its connection; the server
+        // dropped it): join again at once.
+        if super::phone::ON
+            && super::phone::back_from_background_within(std::time::Duration::from_secs(30))
+            && let Some(retry) = self.extras.reconnect.resume(reason, key, from_server, now + std::time::Duration::from_secs(1))
+        {
+            log::info!("Horizon: the connection ended after the app was in the background; joining again");
+            return Some(retry);
+        }
         if !self.settings.extras.auto_reconnect {
             self.extras.reconnect.reset();
             return None;
         }
         let now = std::time::Instant::now();
         self.extras.reconnect.ended(reason, key, from_server, now)
+    }
+    /// A join again right now to the server of this session (`came_back`).
+    pub(super) fn rejoin_now(&mut self) -> Option<Retry> {
+        self.extras
+            .reconnect
+            .resume("Timed out", Some("disconnect.timeout"), false, std::time::Instant::now())
     }
     /// Show the attempt's countdown on the Disconnected screen.
     pub(super) fn offer_reconnect(&mut self, retry: Option<Retry>) {

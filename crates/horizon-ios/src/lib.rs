@@ -311,6 +311,12 @@ pub fn set_metal_hud(surface: &wgpu::Surface<'_>, on: bool) -> bool {
     imp::set_metal_hud(surface, on)
 }
 
+/// Physical pixels the on-screen keyboard covers at the bottom of the screen (0 while hidden,
+/// and off iOS). Main thread.
+pub fn keyboard_height() -> f32 {
+    imp::keyboard_height()
+}
+
 /// Camera Sky: the back camera's picture behind the game's (see-through) sky, or not. Call it
 /// on the main thread after each resize too (the picture follows the window). Off iOS: false.
 pub fn set_camera_background(surface: &wgpu::Surface<'_>, on: bool) -> bool {
@@ -527,6 +533,9 @@ mod imp {
     pub fn set_camera_background(_surface: &wgpu::Surface<'_>, _on: bool) -> bool {
         false
     }
+    pub fn keyboard_height() -> f32 {
+        0.0
+    }
     pub fn set_diagnostics(_dir: Option<&std::path::Path>) -> bool {
         false
     }
@@ -637,6 +646,8 @@ mod imp {
         dark_mode, donate_activity, preferred_language, reduce_motion, set_companion,
         set_key_commands, take_key_commands,
     };
+    mod keyboard;
+    pub use keyboard::keyboard_height;
     mod camera;
     pub use camera::set_camera_background;
     mod nearby;

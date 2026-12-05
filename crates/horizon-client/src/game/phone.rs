@@ -6,7 +6,20 @@ use super::Game;
 use horizon_client::hud::HudBatch;
 use horizon_client::toasts::SystemToast;
 use horizon_client::phone::Governor;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// When the app went to the background (`Some` while there), and when it came back.
+static BACKGROUND: Mutex<(Option<Instant>, Option<Instant>)> = Mutex::new((None, None));
+
+/// Whether the app came back from the background less than `within` ago.
+pub(super) fn back_from_background_within(within: Duration) -> bool {
+    let b = BACKGROUND.lock().unwrap_or_else(|e| e.into_inner());
+    b.1.is_some_and(|t| t.elapsed() < within)
+}
+
+/// A server drops a player that sends no keep-alive for 15 s (iOS freezes a backgrounded app).
+const SERVER_PATIENCE: Duration = Duration::from_secs(12);
 
 /// The governor runs on iPhone and iPad only: elsewhere the page isn't there.
 pub(super) const ON: bool = cfg!(target_os = "ios");
@@ -30,6 +43,7 @@ impl Game<'_> {
     /// pauses and saves at once, so it is safe if iOS closes the app there, and coming back
     /// lands on the pause menu instead of in the middle of a fight.
     pub(super) fn went_to_background(&mut self) {
+        BACKGROUND.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(Instant::now());
         if !ON || self.title.is_some() || self.player.is_none() {
             return;
         }
@@ -42,6 +56,31 @@ impl Game<'_> {
         if let Err(e) = self.save_game_with(false) {
             log::warn!("saving on going to the background failed: {e:#}");
         }
+    }
+
+    /// Back on screen from the background. Away longer than a server waits for an answer, a
+    /// server's connection is gone even if iOS hasn't said so yet: join again now, instead of
+    /// the "End of stream" or "Timed out" screen a moment later.
+    pub(super) fn came_back(&mut self) -> horizon_client::Result<()> {
+        let away = {
+            let mut b = BACKGROUND.lock().unwrap_or_else(|e| e.into_inner());
+            let away = b.0.take().map(|t| t.elapsed());
+            b.1 = Some(Instant::now());
+            away
+        };
+        let Some(away) = away else {
+            return Ok(());
+        };
+        if !ON || !self.external_server() || self.options.split_guest || away < SERVER_PATIENCE {
+            return Ok(());
+        }
+        let Some(retry) = self.rejoin_now() else {
+            return Ok(());
+        };
+        log::info!("Horizon: {} s in the background; joining {} again", away.as_secs(), horizon_client::net::shown_address(&retry.address));
+        self.leave_server(Some("Back from the background: joining again".to_owned()))?;
+        self.offer_reconnect(Some(retry));
+        Ok(())
     }
 
     /// The app stopped being active without leaving the screen (Control Center, Notification

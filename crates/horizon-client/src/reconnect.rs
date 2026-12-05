@@ -144,6 +144,16 @@ impl Tracker {
     pub fn address(&self) -> Option<&str> {
         self.address.as_deref()
     }
+    /// An attempt at `at`, outside the back-off (the phone came back from the background, where
+    /// iOS froze the connection): any lost connection, whether auto-reconnect is on or not.
+    pub fn resume(&mut self, reason: &str, key: Option<&str>, from_server: bool, at: Instant) -> Option<Retry> {
+        let address = self.address.clone()?;
+        if !allowed(reason, key, from_server) && !reason.to_lowercase().contains("timed out") {
+            return None;
+        }
+        self.attempts = 0;
+        Some(Retry { address, name: self.name.clone(), lan: self.lan, at, attempt: 1 })
+    }
     /// A connection to `address` as `name` starts: a new address starts
     /// counting anew.
     pub fn connecting(&mut self, address: &str, name: &str, lan: bool) {
@@ -199,6 +209,20 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coming_back_from_the_background_rejoins_lost_connections_only() {
+        let mut tracker = Tracker::default();
+        let now = Instant::now();
+        assert!(tracker.resume("End of stream", None, false, now).is_none(), "no server yet");
+        tracker.connecting("mc.example.net", "Tester", false);
+        for _ in 0..DELAYS.len() {
+            let _ = tracker.ended("Timed out", Some("disconnect.timeout"), false, now);
+        }
+        let retry = tracker.resume("End of stream", Some("disconnect.endOfStream"), false, now).unwrap();
+        assert_eq!((retry.address.as_str(), retry.at), ("mc.example.net", now));
+        assert!(tracker.resume("You are banned from this server", None, true, now).is_none());
+    }
 
     #[test]
     fn reconnect_keeps_the_selected_server_kind() {
