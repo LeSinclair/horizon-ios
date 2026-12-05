@@ -79,7 +79,11 @@ impl LauncherApp {
         horizon_client::hud::GUI_SCALE.store(settings.gui_scale, Ordering::Relaxed);
         // The startup intro plays over the launcher.
         horizon_client::intro::start(&root);
-        let launcher = Launcher::new(root);
+        let crashed = horizon_client::safe_start::crashed_last_time(&root);
+        let mut launcher = Launcher::new(root);
+        if crashed {
+            launcher.offer_safe_start();
+        }
         Ok(Self {
             window: None,
             renderer: None,
@@ -412,6 +416,7 @@ impl LauncherApp {
             }
         }
         std::env::set_current_dir(&instance.dir)?;
+        horizon_client::safe_start::arm(&self.launcher.home.root);
         log::info!("Horizon: playing instance {} ({})", instance.name, instance.dir.display());
         let options = Options::read()?.ok_or("no options")?;
         if let Some(error) = missing_resources(&options.resources) {

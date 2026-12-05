@@ -735,6 +735,9 @@ pub struct Renderer {
     pending_commands: Vec<wgpu::CommandBuffer>,
     /// The Metal Performance HUD as last set (`set_phone`); `None` before.
     metal_hud: Option<bool>,
+    /// Camera Sky (iPhone page): the surface is see-through where the sky would be and the
+    /// back camera shows behind it.
+    camera_sky: bool,
     /// HDR output (Horizon setting): `Some` while the swapchain is HDR.
     hdr: Option<hdr::Hdr>,
     /// Which pixels of each block sprite may shine in HDR output (terrain.wgsl's
@@ -3368,6 +3371,7 @@ impl Renderer {
             world_post,
             pending_commands: Vec::new(),
             metal_hud: None,
+            camera_sky: false,
             hdr: None,
             emission_stats,
             hdr_output,
@@ -3559,7 +3563,11 @@ impl Renderer {
         }
         self.config.width = width;
         self.config.height = height;
-        if self.surface.is_some() {
+        if let Some(surface) = &self.surface {
+            if self.camera_sky {
+                // The camera's picture follows the window's new size.
+                horizon_ios::set_camera_background(surface, true);
+            }
             self.configure_surface();
         } else {
             self.offscreen = Some(Self::offscreen_target(&self.device, &self.config));
@@ -4263,7 +4271,22 @@ impl Renderer {
     }
     /// The iPhone page's renderer settings: MetalFX upscaling (where the device runs it) and
     /// Apple's Metal Performance HUD.
-    pub fn set_phone(&mut self, metalfx: bool, metal_hud: bool) {
+    pub fn set_phone(&mut self, metalfx: bool, metal_hud: bool, camera_sky: bool) {
+        if camera_sky != self.camera_sky
+            && let Some(surface) = &self.surface
+        {
+            let on = camera_sky && horizon_ios::set_camera_background(surface, true);
+            if !on {
+                horizon_ios::set_camera_background(surface, false);
+            }
+            self.camera_sky = camera_sky;
+            self.config.alpha_mode = if on {
+                wgpu::CompositeAlphaMode::PostMultiplied
+            } else {
+                wgpu::CompositeAlphaMode::Opaque
+            };
+            self.configure_surface();
+        }
         let supported = self.world_post.metalfx_supported(&self.device);
         crate::phone::set_metalfx_supported(supported);
         self.world_post.metalfx = metalfx && supported;
@@ -6120,7 +6143,10 @@ impl Renderer {
                 a: 1.0,
             }
         };
-        let sky_visible = sky_open(frame);
+        // Camera Sky: see-through where the sky would be (not on the title, not underwater).
+        let camera_sky = self.camera_sky && !frame.title && !frame.underwater;
+        let clear = if camera_sky { wgpu::Color::TRANSPARENT } else { clear };
+        let sky_visible = sky_open(frame) && !camera_sky;
         // One of Horizon's own packs: this frame's inputs; in a timed frame its sky draws in a
         // pass of its own, so that it has a time of its own.
         let mut native_sky_pass = false;

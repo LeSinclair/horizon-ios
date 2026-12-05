@@ -350,6 +350,25 @@ fn ours(target: &str) -> bool {
     target.starts_with("horizon")
 }
 
+/// The newest log lines, for the iPhone page's Live Log overlay.
+static LIVE_LOG: Mutex<VecDeque<(log::Level, String)>> = Mutex::new(VecDeque::new());
+const RECENT_LINES: usize = 64;
+
+fn remember_recent(level: log::Level, message: &str) {
+    let mut recent = LIVE_LOG.lock().unwrap_or_else(|e| e.into_inner());
+    if recent.len() >= RECENT_LINES {
+        recent.pop_front();
+    }
+    let line: String = message.lines().next().unwrap_or("").chars().take(160).collect();
+    recent.push_back((level, format!("{} {line}", Local::now().format("%H:%M:%S"))));
+}
+
+/// The newest `n` log lines (oldest first) with their levels.
+pub fn recent(n: usize) -> Vec<(log::Level, String)> {
+    let recent = LIVE_LOG.lock().unwrap_or_else(|e| e.into_inner());
+    recent.iter().skip(recent.len().saturating_sub(n)).cloned().collect()
+}
+
 impl log::Log for Logger {
     fn enabled(&self, meta: &log::Metadata) -> bool {
         meta.level() <= log::Level::Info
@@ -390,6 +409,7 @@ impl log::Log for Logger {
             _ => {}
         }
         let stderr = ours(record.target()).then(|| message.clone());
+        remember_recent(level, &message);
         self.send(thread, level, &message, stderr);
         if gate == Gate::Last {
             self.write(

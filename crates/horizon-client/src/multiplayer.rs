@@ -178,9 +178,47 @@ fn favicon_bytes(json: &serde_json::Value) -> Option<Vec<u8>> {
     crate::skins::base64_decode(&base64)
 }
 fn ping_all(servers: &[ServerEntry], pings: &Pings, icons: &Icons, file: &Path) {
+    ping_servers(servers, pings, icons, file, false);
+}
+/// Favourite servers: the file of starred addresses beside servers.dat (Horizon's own).
+fn favourites_file(servers_dat: &Path) -> PathBuf {
+    servers_dat.with_file_name("horizon-favourite-servers.txt")
+}
+pub fn favourites(servers_dat: &Path) -> std::collections::BTreeSet<String> {
+    std::fs::read_to_string(favourites_file(servers_dat))
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+fn toggle_favourite(servers_dat: &Path, address: &str) {
+    let mut all = favourites(servers_dat);
+    if !all.remove(address) {
+        all.insert(address.to_owned());
+    }
+    let text: String = all.iter().map(|a| format!("{a}\n")).collect();
+    let _ = std::fs::write(favourites_file(servers_dat), text);
+}
+/// Starred servers first, each group in the saved order.
+fn favourites_first(servers: &mut [ServerEntry], favourites: &std::collections::BTreeSet<String>) {
+    servers.sort_by_key(|s| !favourites.contains(&s.ip));
+}
+/// The star's spot in a row, relative to the row's content (bottom right, under the status).
+fn over_star(x: f32, y: f32) -> bool {
+    (ROW_WIDTH - 4.0 - 16.0..ROW_WIDTH - 2.0).contains(&x) && (18.0..32.0).contains(&y)
+}
+/// The list refreshes the servers' status every 30 seconds while it is open.
+static REFRESH: Mutex<Option<(std::time::Instant, PathBuf)>> = Mutex::new(None);
+const REFRESH_EVERY: Duration = Duration::from_secs(30);
+/// `refresh`: a background refresh keeps the last answer shown until the new one comes.
+fn ping_servers(servers: &[ServerEntry], pings: &Pings, icons: &Icons, file: &Path, refresh: bool) {
     for s in servers {
         let address = s.ip.clone();
-        pings.lock().unwrap().insert(address.clone(), Ping::Pinging);
+        if !refresh || !pings.lock().unwrap().contains_key(&address) {
+            pings.lock().unwrap().insert(address.clone(), Ping::Pinging);
+        }
         let saved = s.icon.clone();
         if let Some(pixels) = saved
             .as_deref()
@@ -608,10 +646,13 @@ impl Screen {
     }
 
     pub fn list(saves: &Path) -> Self {
-        let servers = servers::load(&servers_file(saves));
+        let file = servers_file(saves);
+        let mut servers = servers::load(&file);
+        favourites_first(&mut servers, &favourites(&file));
         let pings: Pings = Arc::default();
         let icons: Icons = Arc::default();
-        ping_all(&servers, &pings, &icons, &servers_file(saves));
+        ping_all(&servers, &pings, &icons, &file);
+        *REFRESH.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), file));
         Self::List {
             servers,
             selected: None,
@@ -985,6 +1026,22 @@ impl Screen {
                     true,
                 );
                 let games = lan.games();
+                // Favourite servers: the status refreshes in the background.
+                {
+                    let mut refresh = REFRESH.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some((at, file)) = refresh.as_mut()
+                        && at.elapsed() >= REFRESH_EVERY
+                    {
+                        *at = std::time::Instant::now();
+                        ping_servers(servers, pings, icons, file, true);
+                    }
+                }
+                let starred = REFRESH
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                    .map(|(_, file)| favourites(file))
+                    .unwrap_or_default();
                 let (top, bottom, left) = list_area(w, h);
                 let content = content_height(servers.len(), games.len());
                 let mut scroll = *scroll;
@@ -1146,6 +1203,20 @@ impl Screen {
                             }
                             let icon_x = cx + ROW_WIDTH - 4.0 - 15.0;
                             batch.sprite_scaled(atlas, &sprite, icon_x, cy, 10.0, 8.0, u32::MAX);
+                            // Favourite: a gold star; an empty one on the hovered row.
+                            let star = starred.contains(&server.ip);
+                            if star || hovered == Some(row) {
+                                let (rx, ry) = (cursor.0 - cx, cursor.1 - cy);
+                                let colour = if star {
+                                    0xFFFFD040
+                                } else if hovered == Some(row) && over_star(rx, ry) {
+                                    0xFFFFFFFF
+                                } else {
+                                    0xFF808080
+                                };
+                                let glyph = if star { "\u{2605}" } else { "\u{2606}" };
+                                batch.text(atlas, glyph, icon_x - 1.0, cy + 21.0, colour, true);
+                            }
                             let sw = atlas.font.width_text(&status).ceil();
                             batch.text_styled(
                                 atlas,
@@ -1507,6 +1578,16 @@ impl Screen {
                 if let Some(Row::Server(k)) = row {
                     let row_top = top + 2.0 - scroll.amount.trunc() + k as f32 * ROW_HEIGHT;
                     let (rx, ry) = ((x - left - 2.0).floor(), (y - row_top - 2.0).floor());
+                    // The star: favourite or not, favourites first.
+                    if over_star(rx, ry) {
+                        let file = servers_file(saves);
+                        let address = servers[k].ip.clone();
+                        toggle_favourite(&file, &address);
+                        favourites_first(servers, &favourites(&file));
+                        save_servers(&file, servers);
+                        *selected = servers.iter().position(|s| s.ip == address);
+                        return Outcome::None;
+                    }
                     if over_right_half(rx, ry) {
                         *selected = Some(k);
                         return Outcome::Connect {

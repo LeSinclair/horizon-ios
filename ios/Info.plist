@@ -34,16 +34,19 @@
 		<string>arm64</string>
 		<string>metal</string>
 	</array>
-	<!-- Landscape only, full screen, no status bar. -->
+	<!-- Landscape (the window allows portrait only with Portrait Mode on), full screen, no status bar. -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
+		<string>UIInterfaceOrientationPortrait</string>
 	</array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 	</array>
 	<key>UIRequiresFullScreen</key>
 	<true/>
@@ -79,6 +82,8 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Horizon finds and joins games on your local network and on iPhones and iPads nearby.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Camera Sky (iPhone settings) shows the camera behind the game instead of the sky. Nothing is recorded.</string>
 	<!-- Screenshots into Photos (Options > iPhone > Screenshots to Photos): add-only access. -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Horizon saves your screenshots to Photos.</string>

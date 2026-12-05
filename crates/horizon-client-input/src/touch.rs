@@ -1315,6 +1315,13 @@ pub struct TouchControls {
     /// The Sprint button was tapped: sprinting stays on (Bedrock's sprint button) until it is
     /// tapped again or the player stops moving. Holding it needed a second thumb on the stick's side.
     sprint_latched: bool,
+    /// Double-Tap Sprint (the setting, set by the game each frame): the joystick pushed
+    /// forward twice quickly sprints until it leaves forward.
+    pub double_tap_sprint: bool,
+    /// The joystick was last pointing forward; when it last stopped; its double push sprints.
+    stick_forward: bool,
+    stick_forward_ended: Option<Instant>,
+    stick_double: bool,
     menu: Option<MenuFinger>,
     /// A second finger in a menu: (id, when it landed); a two-finger tap right-clicks.
     second: Option<(u64, Instant)>,
@@ -1394,8 +1401,15 @@ impl TouchControls {
                 holding: None,
             }
         };
+        let stick_forward = match role {
+            Role::Stick { origin, at, .. } => Some(Self::stick_points_forward(origin, at, layout.stick_radius())),
+            _ => None,
+        };
         self.fingers.retain(|f| f.id != id);
         self.fingers.push(Finger { id, role });
+        if let Some(forward) = stick_forward {
+            out.extend(self.stick_forward_now(forward, now));
+        }
         out
     }
 
@@ -1406,6 +1420,8 @@ impl TouchControls {
         let diagonals = self.diagonals();
         let radius = layout.stick_radius();
         let latched = self.sprint_latched;
+        let double = self.stick_double;
+        let mut stick_forward = None;
         if let Some(finger) = self.fingers.iter_mut().find(|f| f.id == id) {
             match &mut finger.role {
                 Role::Stick {
@@ -1414,11 +1430,12 @@ impl TouchControls {
                     sprinting,
                 } => {
                     *now_at = at;
+                    stick_forward = Some(Self::stick_points_forward(*origin, at, radius));
                     let sprint = Self::sprint_push(*origin, at, radius);
                     if sprint != *sprinting {
                         *sprinting = sprint;
-                        // The latch keeps the key down whatever the push does.
-                        if !latched {
+                        // The latch (or a double push) keeps the key down whatever the push does.
+                        if !latched && !double {
                             out.push(Play::Action("key.sprint", sprint));
                         }
                     }
@@ -1453,6 +1470,9 @@ impl TouchControls {
                 Role::Button(_) => {}
             }
         }
+        if let Some(forward) = stick_forward {
+            out.extend(self.stick_forward_now(forward, Instant::now()));
+        }
         out.extend(self.end_dpad_sprint());
         self.look.0 += look.0;
         self.look.1 += look.1;
@@ -1466,6 +1486,7 @@ impl TouchControls {
         };
         let finger = self.fingers.remove(i);
         let moving = matches!(finger.role, Role::Stick { .. } | Role::Arrow(_));
+        let stick = matches!(finger.role, Role::Stick { .. });
         let mut out = match finger.role {
             // The latch, not the finger, holds the sprint.
             Role::Button(Control::Sprint) => Vec::new(),
@@ -1474,6 +1495,9 @@ impl TouchControls {
             } if self.sprint_latched => Vec::new(),
             _ => Self::release(finger, Some(now)),
         };
+        if stick {
+            out.extend(self.stick_forward_now(false, now));
+        }
         // Stopped moving: the latched sprint ends too.
         if moving && self.sprint_latched && !self.stick_held() && !self.moving_arrow() {
             self.sprint_latched = false;
@@ -1612,6 +1636,7 @@ impl TouchControls {
     pub fn sprinting(&self) -> bool {
         self.sprint_latched
             || self.dpad_sprint
+            || self.stick_double
             || self.fingers.iter().any(|f| {
                 matches!(
                     f.role,
@@ -1643,6 +1668,36 @@ impl TouchControls {
         self.fingers
             .iter()
             .any(|f| matches!(f.role, Role::Stick { .. }))
+    }
+
+    /// The joystick points forward: pushed at least half way, within 45° of straight ahead.
+    fn stick_points_forward(origin: (f32, f32), at: (f32, f32), radius: f32) -> bool {
+        let (dx, dy) = (at.0 - origin.0, at.1 - origin.1);
+        -dy > radius * 0.5 && -dy > dx.abs()
+    }
+
+    /// Double-Tap Sprint: the stick turned to forward (or away from it) at `now`.
+    fn stick_forward_now(&mut self, forward: bool, now: Instant) -> Option<Play> {
+        if forward == self.stick_forward {
+            return None;
+        }
+        self.stick_forward = forward;
+        let others = self.sprint_latched || self.stick_sprinting() || self.dpad_sprint;
+        if !forward {
+            self.stick_forward_ended = Some(now);
+            if std::mem::take(&mut self.stick_double) && !others {
+                return Some(Play::Action("key.sprint", false));
+            }
+            return None;
+        }
+        let quick = self
+            .stick_forward_ended
+            .is_some_and(|t| now.duration_since(t) <= DOUBLE_TAP);
+        if self.double_tap_sprint && quick && !self.stick_double {
+            self.stick_double = true;
+            return (!others).then_some(Play::Action("key.sprint", true));
+        }
+        None
     }
 
     fn sprint_push(origin: (f32, f32), at: (f32, f32), radius: f32) -> bool {
@@ -1690,7 +1745,9 @@ impl TouchControls {
             self.ignored.push(finger.id);
         }
         let latched = std::mem::take(&mut self.sprint_latched);
-        if std::mem::take(&mut self.dpad_sprint) || latched {
+        let double = std::mem::take(&mut self.stick_double);
+        self.stick_forward = false;
+        if std::mem::take(&mut self.dpad_sprint) || latched || double {
             out.push(Play::Action("key.sprint", false));
         }
         self.look = (0.0, 0.0);
@@ -3207,5 +3264,38 @@ mod tests {
             assert_eq!(Scheme::parse(s.name()), s);
         }
         assert_eq!(Scheme::parse("nonsense"), Scheme::Joystick);
+    }
+
+    #[test]
+    fn a_double_push_on_the_stick_sprints() {
+        let layout = Layout::new(
+            560.0,
+            280.0,
+            Config { scheme: Scheme::Joystick, floating_stick: false, ..Config::default() },
+            Context::default(),
+        );
+        let mut c = TouchControls { double_tap_sprint: true, ..Default::default() };
+        let center = layout.stick_home();
+        let r = layout.stick_radius();
+        let t = Instant::now();
+        let fwd = (center.0, center.1 - r * 0.9);
+        let sprint = |out: &[Play]| out.iter().any(|p| matches!(p, Play::Action("key.sprint", true)));
+        // Push, back to the middle, push again quickly: sprint.
+        let mut out = c.down(&layout, 1, center, t);
+        out.extend(c.moved(&layout, 1, fwd));
+        assert!(!sprint(&out));
+        c.moved(&layout, 1, center);
+        let out = c.moved(&layout, 1, fwd);
+        assert!(sprint(&out), "{out:?}");
+        assert!(c.sprinting());
+        // Back to the middle: it ends.
+        let out = c.moved(&layout, 1, center);
+        assert!(out.iter().any(|p| matches!(p, Play::Action("key.sprint", false))));
+        // Off: no sprint.
+        let mut off = TouchControls::default();
+        off.down(&layout, 1, center, t);
+        off.moved(&layout, 1, fwd);
+        off.moved(&layout, 1, center);
+        assert!(!sprint(&off.moved(&layout, 1, fwd)));
     }
 }

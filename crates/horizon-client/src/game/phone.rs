@@ -48,6 +48,7 @@ impl Game<'_> {
     /// Centre, a call's banner, Siri): a world in play pauses at once, like going to the
     /// background but without the save (which comes if it really goes there).
     pub(super) fn went_inactive(&mut self) {
+        horizon_client::safe_start::playing(false);
         if !ON || self.title.is_some() || self.player.is_none() {
             return;
         }
@@ -72,7 +73,7 @@ impl Game<'_> {
             return;
         }
         let a = (Governor::IDLE_DIM * 255.0) as u8;
-        let (w, h) = (batch.width, batch.height);
+        let (w, h) = (batch.width as f32, batch.height as f32);
         batch.fill(&self.gui.atlas, 0.0, 0.0, w, h, horizon_client::hud::rgba(0, 0, 0, a));
     }
 
@@ -96,7 +97,7 @@ impl Game<'_> {
         let phone = &self.settings.phone;
         horizon_client::hud::set_screen_margin(phone.screen_margin[0], phone.screen_margin[1]);
         if let Some(r) = self.renderer.as_mut() {
-            r.set_phone(phone.metalfx, phone.metal_hud);
+            r.set_phone(phone.metalfx, phone.metal_hud, phone.camera_background);
         }
         let reports = Self::options_path().with_file_name("diagnostics");
         horizon_client::phone::ios::set_diagnostics(phone.diagnostics.then_some(reports.as_path()));
@@ -112,6 +113,7 @@ impl Game<'_> {
         let before = self.world_scale();
         if let Some(since) = self.phone.poll_due(dt) {
             let device = horizon_client::phone::ios::device_state();
+            self.phone_battery_warning(device.battery_percent, device.charging);
             self.phone.observe(device, &self.settings.phone, since);
             self.phone_memory_guard();
         }
@@ -213,7 +215,7 @@ impl Game<'_> {
         }
         let atlas = &self.gui.atlas;
         let tint = super::touch::horizon(horizon_theme::DARK.accent, (a * 110.0) as u8);
-        let (w, h) = (batch.width, batch.height);
+        let (w, h) = (batch.width as f32, batch.height as f32);
         // Each strip at an edge bleeds out over the margin beside it.
         let edges = [
             (0.0, 0.0, 1.0, h),
@@ -349,6 +351,65 @@ impl Game<'_> {
             },
             None => self.phone_notice("Invite", "This server can't be shared"),
         }
+    }
+
+    /// Live Log (For Bug Reports): the newest log lines, small, in the bottom left corner,
+    /// warnings yellow and errors red.
+    pub(super) fn draw_log_viewer(&self, batch: &mut HudBatch) {
+        if !self.settings.phone.log_viewer {
+            return;
+        }
+        let (w, h) = (batch.width as f32, batch.height as f32);
+        use horizon_client::hud::rgba;
+        let lines = horizon_client::logging::recent(10);
+        let atlas = &self.gui.atlas;
+        let line_h = 9.0;
+        let top = h - 40.0 - line_h * lines.len() as f32;
+        let width = (w * 0.6).max(120.0);
+        batch.fill(atlas, 2.0, top - 2.0, width, line_h * lines.len() as f32 + 4.0, rgba(0, 0, 0, 140));
+        for (i, (level, text)) in lines.iter().enumerate() {
+            let colour = match level {
+                log::Level::Error => rgba(255, 110, 90, 255),
+                log::Level::Warn => rgba(255, 220, 100, 255),
+                _ => rgba(230, 230, 230, 255),
+            };
+            let mut text = text.clone();
+            while text.len() > 4 && atlas.font.width(&text) > width - 6.0 {
+                let cut = text.char_indices().nth_back(1).map_or(0, |(i, _)| i);
+                text.truncate(cut);
+            }
+            batch.text(atlas, &text, 4.0, top + i as f32 * line_h, colour, true);
+        }
+    }
+
+    /// Low battery: at 20 % and again at 10 % (not charging) the world is saved and a notice
+    /// suggests the Battery Saver preset, once each until the phone is charged.
+    fn phone_battery_warning(&mut self, level: Option<u8>, charging: bool) {
+        use std::sync::atomic::{AtomicU8, Ordering};
+        /// The last level warned at (100: none since charging).
+        static WARNED: AtomicU8 = AtomicU8::new(100);
+        let Some(level) = level else {
+            return;
+        };
+        if charging || level > 25 {
+            WARNED.store(100, Ordering::Relaxed);
+            return;
+        }
+        let step = if level <= 10 { 10 } else if level <= 20 { 20 } else { return };
+        if WARNED.load(Ordering::Relaxed) <= step || self.player.is_none() {
+            return;
+        }
+        WARNED.store(step, Ordering::Relaxed);
+        let saved = self.remote.is_none() && self.save_game_with(false).is_ok();
+        let preset = horizon_client::phone::PhonePreset::Battery;
+        let on_saver = self.settings.phone.preset == preset;
+        let line = match (saved, on_saver) {
+            (true, true) => format!("World saved. {level}% left: plug in soon"),
+            (true, false) => "World saved. Battery Saver (Video Settings › iPhone) lasts longer".to_owned(),
+            (false, true) => format!("{level}% left: plug in soon"),
+            (false, false) => "Battery Saver (Video Settings › iPhone) lasts longer".to_owned(),
+        };
+        self.phone_notice(&format!("Battery {level}%"), &line);
     }
 
     /// A short notice in the phone's toast slot (screenshot saved, emote set, …).

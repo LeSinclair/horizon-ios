@@ -84,6 +84,8 @@ pub(super) struct IosInput {
     on_tv: bool,
     tv_age: f32,
     last_frame: Option<Instant>,
+    /// Portrait Mode as last applied to the window.
+    portrait: Option<bool>,
 }
 
 impl Game<'_> {
@@ -105,6 +107,25 @@ impl Game<'_> {
             self.ios_external_display();
             self.ios_charging_boost();
         }
+        self.ios_orientation();
+    }
+
+    /// Portrait Mode (iPhone page): the window may also turn upright.
+    fn ios_orientation(&mut self) {
+        use winit::platform::ios::{ValidOrientations, WindowExtIOS};
+        let want = self.settings.phone.portrait;
+        if self.ios_input.portrait == Some(want) {
+            return;
+        }
+        let Some(window) = self.window.clone() else {
+            return;
+        };
+        self.ios_input.portrait = Some(want);
+        window.set_valid_orientations(if want {
+            ValidOrientations::LandscapeAndPortrait
+        } else {
+            ValidOrientations::Landscape
+        });
     }
 
     fn ios_key_commands(&mut self, event_loop: &dyn super::event_loop::EventLoopCtl) {

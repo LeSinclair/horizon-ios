@@ -311,6 +311,12 @@ pub fn set_metal_hud(surface: &wgpu::Surface<'_>, on: bool) -> bool {
     imp::set_metal_hud(surface, on)
 }
 
+/// Camera Sky: the back camera's picture behind the game's (see-through) sky, or not. Call it
+/// on the main thread after each resize too (the picture follows the window). Off iOS: false.
+pub fn set_camera_background(surface: &wgpu::Surface<'_>, on: bool) -> bool {
+    imp::set_camera_background(surface, on)
+}
+
 /// MetricKit's reports (a day's CPU, GPU, memory, heat and battery use, and diagnostics of hangs
 /// and crashes) are written as JSON into `dir` as iOS delivers them; `None` stops. Off iOS: false.
 pub fn set_diagnostics(dir: Option<&std::path::Path>) -> bool {
@@ -518,6 +524,9 @@ mod imp {
     pub fn set_metal_hud(_surface: &wgpu::Surface<'_>, _on: bool) -> bool {
         false
     }
+    pub fn set_camera_background(_surface: &wgpu::Surface<'_>, _on: bool) -> bool {
+        false
+    }
     pub fn set_diagnostics(_dir: Option<&std::path::Path>) -> bool {
         false
     }
@@ -628,6 +637,8 @@ mod imp {
         dark_mode, donate_activity, preferred_language, reduce_motion, set_companion,
         set_key_commands, take_key_commands,
     };
+    mod camera;
+    pub use camera::set_camera_background;
     mod nearby;
     pub use nearby::{nearby_browse, nearby_host, nearby_hosts, nearby_join, nearby_stop_hosting};
 

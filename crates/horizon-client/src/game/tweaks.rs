@@ -362,7 +362,8 @@ impl Game<'_> {
     /// (chest-like ones only) sits by its title, the main inventory's by
     /// the "Inventory" label's line.
     fn sort_buttons(&self) -> Vec<((f32, f32), Vec<usize>)> {
-        if !self.settings.extras.sort
+        // Touch: the buttons show without the extra (a finger has no sort key).
+        if !(self.settings.extras.sort || self.touch_shown())
             || self.screen != Screen::Inventory
             || self.station.is_some()
             || self.mount_active()
@@ -431,9 +432,11 @@ impl Game<'_> {
         let batch = HudBatch::new([r.config.width, r.config.height]);
         let (ox, oy) = self.inventory_origin(&batch);
         let (cx, cy) = self.cursor;
+        // A finger gets a few pixels more on every side.
+        let m = if self.touch_shown() { 4.0 } else { 0.0 };
         let hit = self.sort_buttons().into_iter().find(|((x, y), _)| {
             let (x, y) = (ox + x, oy + y);
-            cx >= x && cx < x + SORT_BUTTON && cy >= y && cy < y + SORT_BUTTON
+            cx >= x - m && cx < x + SORT_BUTTON + m && cy >= y - m && cy < y + SORT_BUTTON + m
         });
         let Some((_, slots)) = hit else {
             return false;

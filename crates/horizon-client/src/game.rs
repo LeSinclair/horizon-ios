@@ -7907,6 +7907,7 @@ impl Game<'_> {
         self.draw_phone_indicator(&mut batch);
         self.draw_pause_info(&mut batch);
         self.draw_invite_button(&mut batch);
+        self.draw_log_viewer(&mut batch);
         self.draw_margin_preview(&mut batch);
         self.draw_idle_dim(&mut batch);
         // A screen that just opened fades in from the UI Style's background.
@@ -8834,6 +8835,7 @@ impl Game<'_> {
             None
         };
         self.draw_carried(batch);
+        self.draw_touch_item_details(batch, ox, oy);
         self.draw_slot_tooltip(batch);
         self.draw_native_screen_tooltip(batch);
         if let Some(lines) = effect_tip {
@@ -15907,6 +15909,7 @@ impl Game<'_> {
 impl ApplicationHandler for Game<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
+            horizon_client::safe_start::playing(true);
             return;
         }
         // The Window constructor: created fullscreen when options.txt or --fullscreen says so.
@@ -17385,6 +17388,7 @@ impl Game<'_> {
     }
     /// The loop ended: close the pads' output, save the world, write the perf report.
     pub(super) fn shut_down(&mut self) {
+        horizon_client::safe_start::playing(false);
         self.pad_close_output();
         if let Err(e) = self.save_for_exit() {
             log::warn!("Horizon: failed to save the world on exit: {e}");

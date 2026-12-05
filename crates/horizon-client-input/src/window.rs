@@ -605,8 +605,11 @@ pub fn with_start_size(
 pub fn ios_attributes(
     attributes: winit::window::WindowAttributes,
 ) -> winit::window::WindowAttributes {
-    use winit::platform::ios::{ScreenEdge, WindowAttributesExtIOS};
+    use winit::platform::ios::{ScreenEdge, ValidOrientations, WindowAttributesExtIOS};
+    // Info.plist allows portrait too, for the iPhone page's Portrait Mode: the game turns
+    // that on (`ios_input`); the launcher and the start stay sideways.
     attributes
+        .with_valid_orientations(ValidOrientations::Landscape)
         .with_prefers_status_bar_hidden(true)
         .with_prefers_home_indicator_hidden(true)
         .with_preferred_screen_edges_deferring_system_gestures(ScreenEdge::ALL)

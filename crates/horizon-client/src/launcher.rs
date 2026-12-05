@@ -659,6 +659,12 @@ enum Modal {
     Notice(String),
     /// The app must be reopened (content mods load once per run): Close Horizon or Cancel.
     Reopen(String),
+    /// The last run ended in a world without leaving it (a crash): Start Safely or Normal.
+    SafeStart,
+    /// A mod's settings (`mod_config`), the entries in `Launcher::mod_settings`.
+    ModSettings { id: String, title: String },
+    /// Typing a text setting's new value (back to the settings after).
+    SettingText { id: String, title: String, index: usize, text: String },
     /// A mod's page: its name, what kind it is, and everything its description says.
     Details {
         title: String,
@@ -670,6 +676,11 @@ enum Modal {
 /// What a tap on a spot does (recorded while drawing, tested on the next tap).
 #[derive(Clone, Debug, PartialEq)]
 enum Hit {
+    /// The mod page's Settings, and a setting's toggle, − / + and text field.
+    ModSettings(String),
+    SettingToggle(usize),
+    SettingStep(usize, bool),
+    SettingEdit(usize),
     Select(String),
     NewInstance,
     Play,
@@ -761,6 +772,9 @@ pub struct Launcher {
     kept_index: Option<Arc<Index>>,
     /// How far a mod's page is scrolled (dp) and how far it can go.
     modal_scroll: (f32, f32),
+    /// The open mod page's id (for its Settings button) and the settings being edited.
+    details_id: Option<String>,
+    mod_settings: Vec<crate::mod_config::Entry>,
     /// The game files' download from Mojang.
     download: crate::game_files::Shared,
     /// The sign-in code put on the clipboard last.
@@ -903,6 +917,8 @@ impl Launcher {
             whooshed: false,
             kept_index: None,
             modal_scroll: (0.0, 0.0),
+            details_id: None,
+            mod_settings: Vec::new(),
             copied_code: None,
             pending_actions: Vec::new(),
             modrinth: Arc::default(),
@@ -953,6 +969,11 @@ impl Launcher {
             .unwrap_or(&self.instances[0])
     }
 
+    /// The last run crashed in a world: ask about a safe start.
+    pub fn offer_safe_start(&mut self) {
+        self.modal = Some(Modal::SafeStart);
+    }
+
     /// Open a tab (as its tap does).
     pub fn open_tab(&mut self, tab: Tab) {
         self.tap(Hit::Tab(tab));
@@ -960,7 +981,8 @@ impl Launcher {
 
     /// Whether a text field is open (the on-screen keyboard should show).
     pub fn wants_keyboard(&self) -> bool {
-        matches!(self.modal, Some(Modal::Name { .. })) || (self.search_focused && self.modal.is_none())
+        matches!(self.modal, Some(Modal::Name { .. } | Modal::SettingText { .. }))
+            || (self.search_focused && self.modal.is_none())
     }
 
     /// What to do now that the Play animation has run (the game starts behind its last frame).
@@ -1100,7 +1122,7 @@ impl Launcher {
             if !self.dragging && ((at.0 - down.0).powi(2) + (at.1 - down.1).powi(2)).sqrt() > 8.0 {
                 self.dragging = true;
             }
-            if self.dragging && matches!(self.modal, Some(Modal::Details { .. })) {
+            if self.dragging && matches!(self.modal, Some(Modal::Details { .. } | Modal::ModSettings { .. })) {
                 let (offset, max) = &mut self.modal_scroll;
                 *offset = (*offset - dy).clamp(0.0, *max);
             } else if self.dragging && self.modal.is_none() && inside(self.list_area, down) {
@@ -1157,7 +1179,7 @@ impl Launcher {
 
     /// A wheel or trackpad scroll over the list (dp, positive = down).
     pub fn scroll_by(&mut self, amount: f32) {
-        if matches!(self.modal, Some(Modal::Details { .. })) {
+        if matches!(self.modal, Some(Modal::Details { .. } | Modal::ModSettings { .. })) {
             let (offset, max) = &mut self.modal_scroll;
             *offset = (*offset + amount).clamp(0.0, *max);
             return;
@@ -1277,13 +1299,49 @@ impl Launcher {
             Hit::Details(id) => {
                 self.modal = Some(self.details(&id));
                 self.modal_scroll = (0.0, 0.0);
+                self.details_id = Some(id);
+            }
+            Hit::ModSettings(id) => {
+                let title = match &self.modal {
+                    Some(Modal::Details { title, .. }) => title.clone(),
+                    _ => id.clone(),
+                };
+                self.mod_settings = crate::mod_config::load(&self.current().dir, &id);
+                self.modal = Some(Modal::ModSettings { id, title });
+                self.modal_scroll = (0.0, 0.0);
+            }
+            Hit::SettingToggle(i) | Hit::SettingStep(i, _) => {
+                if let Some(entry) = self.mod_settings.get_mut(i) {
+                    let value = match (&entry.value, &hit_step(&hit)) {
+                        (crate::mod_config::Value::Bool(b), _) => crate::mod_config::Value::Bool(!b),
+                        (v, Some(up)) => v.stepped(*up),
+                        (v, None) => v.clone(),
+                    };
+                    if let Err(e) = crate::mod_config::set(entry, value) {
+                        self.news(format!("Couldn't save: {e}"), true);
+                    }
+                }
+            }
+            Hit::SettingEdit(i) => {
+                if let (Some(entry), Some(Modal::ModSettings { id, title })) = (self.mod_settings.get(i), self.modal.clone()) {
+                    let text = match &entry.value {
+                        crate::mod_config::Value::Text(t) => t.clone(),
+                        other => other.shown(),
+                    };
+                    self.modal = Some(Modal::SettingText { id, title, index: i, text });
+                }
             }
             Hit::Retry => {
                 self.registry.lock().unwrap().index = IndexState::NotLoaded;
                 self.load_registry();
             }
             Hit::ModalOk => self.modal_ok(),
-            Hit::ModalCancel => self.modal = None,
+            Hit::ModalCancel => {
+                self.modal = match self.modal.take() {
+                    Some(Modal::SettingText { id, title, .. }) => Some(Modal::ModSettings { id, title }),
+                    _ => None,
+                };
+            }
             Hit::Nothing => {}
             Hit::UpdateNow => return self.install_update(),
             Hit::UpdateLater => {
@@ -1509,6 +1567,19 @@ impl Launcher {
             }
             // iOS has no relaunch: the app closes and the player taps its icon again.
             Some(Modal::Reopen(_)) => std::process::exit(0),
+            Some(Modal::SettingText { id, title, index, text }) => {
+                if let Some(entry) = self.mod_settings.get_mut(index)
+                    && let Err(e) = crate::mod_config::set(entry, crate::mod_config::Value::Text(text))
+                {
+                    self.news(format!("Couldn't save: {e}"), true);
+                }
+                self.modal = Some(Modal::ModSettings { id, title });
+            }
+            Some(Modal::SafeStart) => {
+                crate::safe_start::set_safe(true);
+                self.news("Safe start: mods off and Battery Saver for this run".into(), false);
+                self.tap(Hit::Play);
+            }
             Some(Modal::ConfirmDelete(id)) => {
                 if let Some(instance) = self.instances.iter().find(|i| i.id == id).cloned() {
                     match self.home.delete(&instance) {
@@ -1544,9 +1615,9 @@ impl Launcher {
             "\n" | "\r" => return self.modal_ok(),
             _ => {}
         }
-        if let Some(Modal::Name { text: field, .. }) = &mut self.modal {
+        if let Some(Modal::Name { text: field, .. } | Modal::SettingText { text: field, .. }) = &mut self.modal {
             for c in text.chars().filter(|c| !c.is_control()) {
-                if field.chars().count() < 32 {
+                if field.chars().count() < 64 {
                     field.push(c);
                 }
             }
@@ -1557,7 +1628,7 @@ impl Launcher {
             self.search.pop();
             return;
         }
-        if let Some(Modal::Name { text, .. }) = &mut self.modal {
+        if let Some(Modal::Name { text, .. } | Modal::SettingText { text, .. }) = &mut self.modal {
             text.pop();
         }
     }
@@ -2672,6 +2743,10 @@ impl Launcher {
             self.draw_details(ui, &title, &badge, &body);
             return;
         }
+        if let Some(Modal::ModSettings { title, .. }) = self.modal.clone() {
+            self.draw_mod_settings(ui, &title);
+            return;
+        }
         let (title, body, ok, field) = match self.modal.clone() {
             Some(Modal::Name { rename, text }) => (
                 if rename.is_some() { "Rename instance" } else { "New instance" }.to_owned(),
@@ -2699,7 +2774,21 @@ impl Launcher {
             Some(Modal::Notice(text)) if text == GAME_FILES_HELP => ("Game files needed".into(), text, "OK", None),
             Some(Modal::Notice(text)) => ("Can't do that".into(), text, "OK", None),
             Some(Modal::Reopen(text)) => ("Reopen Horizon".into(), text, "Close Horizon", None),
-            Some(Modal::Details { .. }) | None => return,
+            Some(Modal::SettingText { index, text, .. }) => (
+                self.mod_settings.get(index).map_or_else(String::new, |e| e.label()),
+                String::new(),
+                "Save",
+                Some(text),
+            ),
+            Some(Modal::SafeStart) => (
+                "Horizon stopped last time".into(),
+                "It closed while you were playing. Start once with every mod off and the Battery \
+                 Saver preset? If it keeps happening, About › Send log makes a zip for a bug report."
+                    .into(),
+                "Start safely",
+                None,
+            ),
+            Some(Modal::Details { .. } | Modal::ModSettings { .. }) | None => return,
         };
         let lines = wrap(ui, Face::Regular, 14.0, &body, cw - 48.0);
         let ch = 24.0 + 36.0 + lines.len() as f32 * 22.0 + if field.is_some() { 56.0 } else { 0.0 } + 24.0 + 40.0 + 24.0;
@@ -2747,9 +2836,10 @@ impl Launcher {
         ui.text_line(Face::Medium, 14.0, 40.0, o[0] + 20.0, o[1], color::ON_ACCENT(), ok);
         self.hits.push((o, Hit::ModalOk));
         if !notice {
-            let cw2 = ui.measure(Face::Medium, 14.0, "Cancel") + 40.0;
+            let cancel = if matches!(self.modal, Some(Modal::SafeStart)) { "Normal start" } else { "Cancel" };
+            let cw2 = ui.measure(Face::Medium, 14.0, cancel) + 40.0;
             let c = [o[0] - GAP - cw2, y, cw2, 40.0];
-            small_button(ui, c, "Cancel", inside(c, self.pointer) && self.down.is_some());
+            small_button(ui, c, cancel, inside(c, self.pointer) && self.down.is_some());
             self.hits.push((c, Hit::ModalCancel));
         }
     }
@@ -2823,6 +2913,115 @@ impl Launcher {
         ui.rounded(o[0], o[1], o[2], o[3], 20.0, if pressed { color::with_alpha(color::ACCENT(), 0.8) } else { color::ACCENT() });
         ui.text_line(Face::Medium, 14.0, 40.0, o[0] + 20.0, o[1], color::ON_ACCENT(), "Close");
         self.hits.push((o, Hit::ModalCancel));
+        // Mod settings on touch: when the mod has settings in this instance.
+        if let Some(id) = self.details_id.clone()
+            && !crate::mod_config::load(&self.current().dir, &id).is_empty()
+        {
+            let sw = ui.measure(Face::Medium, 14.0, "Settings") + 40.0;
+            let r = [o[0] - GAP - sw, o[1], sw, 40.0];
+            small_button(ui, r, "Settings", inside(r, self.pointer) && self.down.is_some());
+            self.hits.push((r, Hit::ModSettings(id)));
+        }
+    }
+
+    /// A mod's settings as rows: a switch for true/false, − and + for numbers, a field for
+    /// text; each change is saved at once.
+    fn draw_mod_settings(&mut self, ui: &mut Ui, title: &str) {
+        let (w, h) = (ui.w, ui.h);
+        let cw = 560.0f32.min(w - 48.0);
+        let row_h = 52.0;
+        let head = 24.0 + 28.0 + 26.0;
+        let foot = 24.0 + 40.0 + 24.0;
+        let body_h = (self.mod_settings.len().max(1)) as f32 * row_h;
+        let ch = (head + body_h + foot).min(h - 32.0);
+        let view = ch - head - foot;
+        self.modal_scroll.1 = (body_h - view).max(0.0);
+        self.modal_scroll.0 = self.modal_scroll.0.clamp(0.0, self.modal_scroll.1);
+        let (cx, cy) = ((w - cw) / 2.0, (h - ch) / 2.0);
+        ui.rounded(cx, cy, cw, ch, 18.0, color::SURFACE());
+        ui.border(cx, cy, cw, ch, 18.0, color::BORDER());
+        self.hits.push(([cx, cy, cw, ch], Hit::Nothing));
+        let shown = ellipsize(ui, Face::SemiBold, 20.0, &format!("{title} settings"), cw - 48.0);
+        ui.text(Face::SemiBold, 20.0, cx + 24.0, cy + 24.0, color::TEXT(), &shown);
+        ui.text(Face::Regular, 12.0, cx + 24.0, cy + 52.0, color::MUTED(), "Saved at once; most mods read them when a world opens.");
+        let top = cy + head;
+        let start = ui.batch.vertices.len();
+        if self.mod_settings.is_empty() {
+            ui.text(Face::Regular, 14.0, cx + 24.0, top + 14.0, color::MUTED(), "No settings yet: play once with the mod on.");
+        }
+        let pressed = |me: &Self, r: [f32; 4]| inside(r, me.pointer) && me.down.is_some();
+        for i in 0..self.mod_settings.len() {
+            let y = top + i as f32 * row_h - self.modal_scroll.0;
+            if y + row_h < top || y > top + view {
+                continue;
+            }
+            let entry = self.mod_settings[i].clone();
+            if i > 0 {
+                ui.rounded(cx + 24.0, y, cw - 48.0, 1.0, 0.0, color::BORDER());
+            }
+            let right = cx + cw - 24.0;
+            let control_w = match entry.value {
+                crate::mod_config::Value::Bool(_) => 52.0,
+                crate::mod_config::Value::Number(..) => 150.0,
+                crate::mod_config::Value::Text(_) => 180.0,
+            };
+            let label = ellipsize(ui, Face::Regular, 14.0, &entry.label(), cw - 48.0 - control_w - 12.0);
+            ui.text_line(Face::Regular, 14.0, row_h, cx + 24.0, y, color::TEXT(), &label);
+            let visible = |r: [f32; 4]| r[1] >= top - 1.0 && r[1] + r[3] <= top + view + 1.0;
+            match &entry.value {
+                crate::mod_config::Value::Bool(on) => {
+                    let r = [right - 52.0, y + 12.0, 52.0, 28.0];
+                    let plate = if *on { color::ACCENT() } else { color::RAISED() };
+                    ui.rounded(r[0], r[1], r[2], r[3], 14.0, plate);
+                    let knob = if *on { r[0] + 26.0 } else { r[0] + 2.0 };
+                    ui.rounded(knob, r[1] + 2.0, 24.0, 24.0, 12.0, color::TEXT());
+                    if visible(r) {
+                        self.hits.push((r, Hit::SettingToggle(i)));
+                    }
+                }
+                crate::mod_config::Value::Number(..) => {
+                    let minus = [right - 150.0, y + 8.0, 40.0, 36.0];
+                    let plus = [right - 40.0, y + 8.0, 40.0, 36.0];
+                    small_button(ui, minus, "\u{2212}", pressed(self, minus));
+                    small_button(ui, plus, "+", pressed(self, plus));
+                    let v = entry.value.shown();
+                    let vw = ui.measure(Face::Medium, 14.0, &v);
+                    ui.text_line(Face::Medium, 14.0, row_h, right - 95.0 - vw / 2.0, y, color::TEXT(), &v);
+                    if visible(minus) {
+                        self.hits.push((minus, Hit::SettingStep(i, false)));
+                        self.hits.push((plus, Hit::SettingStep(i, true)));
+                    }
+                }
+                crate::mod_config::Value::Text(t) => {
+                    let r = [right - 180.0, y + 8.0, 180.0, 36.0];
+                    ui.rounded(r[0], r[1], r[2], r[3], 10.0, if pressed(self, r) { color::HOVER() } else { color::RAISED() });
+                    let shown = ellipsize(ui, Face::Regular, 13.0, if t.is_empty() { "(empty)" } else { t }, 160.0);
+                    ui.text_line(Face::Regular, 13.0, 36.0, r[0] + 10.0, r[1], color::TEXT(), &shown);
+                    if visible(r) {
+                        self.hits.push((r, Hit::SettingEdit(i)));
+                    }
+                }
+            }
+        }
+        ui.clip_since(start, cx, top, cw, view);
+        if self.modal_scroll.1 > 0.0 {
+            let bar_h = (view * view / body_h).max(24.0);
+            let by = top + (view - bar_h) * (self.modal_scroll.0 / self.modal_scroll.1);
+            ui.rounded(cx + cw - 12.0, by, 3.0, bar_h, 1.5, color::with_alpha(color::TEXT(), 0.25));
+        }
+        let ow = ui.measure(Face::Medium, 14.0, "Done") + 40.0;
+        let o = [cx + cw - 24.0 - ow, cy + ch - 24.0 - 40.0, ow, 40.0];
+        ui.rounded(o[0], o[1], o[2], o[3], 20.0, if pressed(self, o) { color::with_alpha(color::ACCENT(), 0.8) } else { color::ACCENT() });
+        ui.text_line(Face::Medium, 14.0, 40.0, o[0] + 20.0, o[1], color::ON_ACCENT(), "Done");
+        self.hits.push((o, Hit::ModalCancel));
+    }
+}
+
+/// A setting's − (false) or + (true).
+fn hit_step(hit: &Hit) -> Option<bool> {
+    match hit {
+        Hit::SettingStep(_, up) => Some(*up),
+        _ => None,
     }
 }
 

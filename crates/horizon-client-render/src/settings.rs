@@ -384,6 +384,10 @@ impl Settings {
         if crate::phone::take_launcher_preset(&mut settings) {
             settings.save(path);
         }
+        // Safe mode after a crash: the Battery Saver preset for this run (not saved here).
+        if crate::mod_list::safe_mode() {
+            crate::phone::apply_preset(crate::phone::PhonePreset::Battery, &mut settings);
+        }
         settings.describe_for_crashes();
         // Options.load: the backend asked for at startup, what a restart is measured from.
         Self {
@@ -849,6 +853,12 @@ pub enum Opt {
     /// How the touch buttons look (`touch::ButtonStyle`).
     TouchStyle,
     TouchHaptics,
+    /// Double-Tap Sprint (`touch_double_tap_sprint`).
+    TouchDoubleTapSprint,
+    /// Bow Aim Assist (`touch_aim_assist`).
+    TouchAimAssist,
+    /// Best Tool (`touch_best_tool`).
+    TouchBestTool,
     TouchGyro,
     TouchGyroAim,
     /// Gyro Recenter (`touch_gyro_recenter`).

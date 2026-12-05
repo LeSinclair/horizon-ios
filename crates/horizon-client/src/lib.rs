@@ -64,6 +64,8 @@ pub mod flatgen;
 pub mod friends_screen;
 pub mod furnace;
 pub mod app_update;
+pub mod safe_start;
+pub mod mod_config;
 pub mod log_bundle;
 pub mod modrinth;
 pub mod game_files;

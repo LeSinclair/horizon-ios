@@ -218,6 +218,12 @@ pub struct Phone {
     pub screen_margin: [u32; 2],
     /// The launcher picked `preset` for this instance: the game writes its values at the next
     /// start (`take_launcher_preset`).
+    /// The newest log lines over the game (for bug reports).
+    pub log_viewer: bool,
+    /// The game turns with the phone held upright too (portrait).
+    pub portrait: bool,
+    /// The back camera fills the sky (an AR gimmick).
+    pub camera_background: bool,
     pub apply_at_start: bool,
 }
 
@@ -241,6 +247,9 @@ impl Default for Phone {
             charging_boost: false,
             follow_ios: true,
             tv_screen: true,
+            camera_background: false,
+            portrait: false,
+            log_viewer: false,
             screen_margin: [0, 0],
             apply_at_start: false,
         }
@@ -287,6 +296,9 @@ impl Phone {
                 "chargingBoost" => p.charging_boost = flag(p.charging_boost),
                 "followIos" => p.follow_ios = flag(p.follow_ios),
                 "gameOnTv" => p.tv_screen = flag(p.tv_screen),
+                "cameraBackground" => p.camera_background = flag(p.camera_background),
+                "portrait" => p.portrait = flag(p.portrait),
+                "logViewer" => p.log_viewer = flag(p.log_viewer),
                 // `screenMargin` (one for every edge) was before X and Y.
                 "screenMargin" | "screenMarginX" | "screenMarginY" => {
                     let axes: &[usize] = match key {
@@ -307,7 +319,7 @@ impl Phone {
     }
     pub fn serialize(&self) -> String {
         format!(
-            "preset:{}\ncalmMenus:{}\nmetalfx:{}\ndynamicResolution:{}\nheatProtection:{}\nlowPowerMode:{}\nmemoryGuard:{}\nmetalHud:{}\ndiagnostics:{}\nindicator:{}\nidleSaver:{}\nscreenshotsToPhotos:{}\npauseInfo:{}\nvolumeButtons:{}\nchargingBoost:{}\nfollowIos:{}\ngameOnTv:{}\nscreenMarginX:{}\nscreenMarginY:{}\napplyAtStart:{}\n",
+            "preset:{}\ncalmMenus:{}\nmetalfx:{}\ndynamicResolution:{}\nheatProtection:{}\nlowPowerMode:{}\nmemoryGuard:{}\nmetalHud:{}\ndiagnostics:{}\nindicator:{}\nidleSaver:{}\nscreenshotsToPhotos:{}\npauseInfo:{}\nvolumeButtons:{}\nchargingBoost:{}\nfollowIos:{}\ngameOnTv:{}\nscreenMarginX:{}\nscreenMarginY:{}\nlogViewer:{}\nportrait:{}\ncameraBackground:{}\napplyAtStart:{}\n",
             self.preset.name(),
             bool_text(self.calm_menus),
             bool_text(self.metalfx),
@@ -327,6 +339,9 @@ impl Phone {
             bool_text(self.tv_screen),
             self.screen_margin[0],
             self.screen_margin[1],
+            bool_text(self.log_viewer),
+            bool_text(self.portrait),
+            bool_text(self.camera_background),
             bool_text(self.apply_at_start),
         )
     }
@@ -714,6 +729,9 @@ mod tests {
             charging_boost: true,
             follow_ios: false,
             tv_screen: false,
+            camera_background: true,
+            portrait: true,
+            log_viewer: true,
             screen_margin: [4, 2],
             apply_at_start: true,
         };

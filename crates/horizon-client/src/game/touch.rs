@@ -58,6 +58,9 @@ pub(super) struct TouchState {
     pub(super) hardware: bool,
     /// A swipe's scrolling not sent yet, for screens that only scroll whole lines.
     wheel_carry: f32,
+    /// Best Tool: the slot held before holding to mine picked a tool, and the tool's slot
+    /// (back to the first when the finger lets go, if the tool is still the one held).
+    tool_return: Option<(usize, usize)>,
     /// Touch Controls › Customize Layout is open (`touch_editor`).
     pub(super) editor: Option<horizon_client::touch::LayoutEditor>,
     /// Fingers on an inventory's slots: tap, double tap, drag and drop, hold to split.
@@ -297,6 +300,7 @@ impl Game<'_> {
         } else {
             let layout = self.touch_layout(&batch);
             self.touch_follow_finger(&layout, &batch);
+            self.touch.controls.double_tap_sprint = self.settings.controller.touch_double_tap_sprint;
             let out = self.touch.controls.frame(&layout, now);
             self.touch_play(&layout, &batch, out);
         }
@@ -369,6 +373,8 @@ impl Game<'_> {
             degrees *= 0.125;
         }
         let y = if settings.touch_invert_y { -dy } else { dy };
+        let radians = degrees.to_radians();
+        self.feel.note_swipe(dx * radians, y * radians);
         self.turn_player(
             f64::from(dx * degrees / 0.15),
             f64::from(y * degrees / 0.15),
@@ -441,6 +447,15 @@ impl Game<'_> {
                     continue;
                 }
             };
+            if action == "key.attack" {
+                if down {
+                    self.touch_best_tool();
+                } else if let Some((before, tool)) = self.touch.tool_return.take()
+                    && self.selected == tool
+                {
+                    self.selected = before;
+                }
+            }
             if down {
                 // Pressed again before its held-back release went out.
                 if let Some(i) = self.touch.late_releases.iter().position(|a| *a == action) {
@@ -460,6 +475,100 @@ impl Game<'_> {
                     self.touch_action(action, false);
                 }
             }
+        }
+    }
+
+    /// Item details (as Bedrock's touch inventory): a stack a tap picked up keeps its slot
+    /// outlined and its tooltip beside the inventory until it is put down, so the finger
+    /// never hides what was picked.
+    pub(super) fn draw_touch_item_details(&mut self, batch: &mut HudBatch, ox: f32, oy: f32) {
+        if !self.touch_shown() || self.touch.hardware {
+            return;
+        }
+        let Some(stack) = self.carried.clone() else {
+            return;
+        };
+        if let Some(slot) = self.slot_at(batch, self.cursor.0, self.cursor.1) {
+            let (sx, sy) = self.slot_position(slot);
+            let (x, y) = (ox + sx - 1.0, oy + sy - 1.0);
+            let atlas = &self.gui.atlas;
+            let c = horizon_client::hud::rgba(255, 255, 255, 230);
+            batch.fill(atlas, x - 1.0, y - 1.0, 20.0, 1.0, c);
+            batch.fill(atlas, x - 1.0, y + 18.0, 20.0, 1.0, c);
+            batch.fill(atlas, x - 1.0, y, 1.0, 18.0, c);
+            batch.fill(atlas, x + 18.0, y, 1.0, 18.0, c);
+        }
+        // Beside the window (left of it when there is no room on the right).
+        let right = ox + 176.0 + 6.0;
+        let x = if right + 120.0 <= batch.width as f32 { right } else { (ox - 130.0).max(2.0) };
+        self.draw_stack_tooltip(batch, &stack, x - 12.0, oy + 12.0);
+    }
+
+    /// Move All (double tap): the other slots on the same side as the one at `(x, y)` holding
+    /// the same item (a container's slots, or the player's inventory).
+    fn touch_same_item_slots(&mut self, batch: &HudBatch, x: f32, y: f32) -> Vec<usize> {
+        if self.carried.is_some() || self.creative_inventory_open() || self.creative_tab_open() {
+            return Vec::new();
+        }
+        let Some(k) = self.slot_at(batch, x, y) else {
+            return Vec::new();
+        };
+        let Some(stack) = self.slot_view(k) else {
+            return Vec::new();
+        };
+        let all = self.slots();
+        // With a container open the player's whole inventory is one side; without, the hotbar
+        // and the inventory above it are (as vanilla's quick move treats them).
+        let container = all.iter().any(|s| (300..500).contains(s));
+        let side = |s: usize| match s {
+            300..500 => Some(0),
+            0..9 if container => Some(1),
+            0..9 => Some(2),
+            9..36 => Some(1),
+            _ => None,
+        };
+        let candidates: Vec<usize> = all
+            .into_iter()
+            .filter(|&s| s != k && side(s).is_some() && side(s) == side(k))
+            .collect();
+        candidates
+            .into_iter()
+            .filter(|&s| self.slot_view(s).is_some_and(|o| o.same_item_same_components(&stack)))
+            .collect()
+    }
+
+    /// Best Tool: holding to mine a block takes the hotbar's best tool for it (one that gets
+    /// its drops first, then the fastest); nothing changes for a mob or when the hand is best.
+    fn touch_best_tool(&mut self) {
+        if !self.settings.controller.touch_best_tool
+            || self.screen != Screen::Playing
+            || self.title.is_some()
+            || self.pick_entity_hit().is_some()
+        {
+            return;
+        }
+        let Some(hit) = self.pick() else {
+            return;
+        };
+        let state = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
+        let facts = self.res.facts().get(state);
+        if facts.hardness <= 0.0 {
+            return;
+        }
+        let name = facts.name.clone();
+        let items = self.items();
+        let score = |stack: Option<&horizon_client::items::ItemStack>| {
+            let correct = items.correct_for_drops(stack, &name);
+            (correct, items.mining_speed(stack, &name))
+        };
+        let held = score(self.stack_in(self.selected));
+        let best = (0..9)
+            .map(|slot| (slot, score(self.stack_in(slot))))
+            .filter(|(_, s)| s.0 >= held.0 && s.1 > held.1 + 0.01 || s.0 && !held.0)
+            .max_by(|a, b| (a.1 .0, a.1 .1).partial_cmp(&(b.1 .0, b.1 .1)).unwrap_or(std::cmp::Ordering::Equal));
+        if let Some((slot, _)) = best {
+            self.touch.tool_return = Some((self.selected, slot));
+            self.selected = slot;
         }
     }
 
@@ -517,6 +626,9 @@ impl Game<'_> {
                     button: button(right),
                 },
                 Menu::QuickMove(x, y) => {
+                    // Move All: the other stacks of the same item on the same side follow it
+                    // (vanilla's Shift + double click), noted before the click moves this one.
+                    let same = self.touch_same_item_slots(batch, x, y);
                     // A shift-click: Shift held for just this click.
                     let shift = winit::keyboard::ModifiersState::SHIFT;
                     let had = self.modifiers.contains(shift);
@@ -546,6 +658,9 @@ impl Game<'_> {
                     }
                     if !had {
                         self.modifiers.remove(shift);
+                    }
+                    for slot in same {
+                        self.tweak_click(slot, 0, horizon_client::menu::Input::QuickMove);
                     }
                     continue;
                 }

@@ -678,6 +678,12 @@ pub struct PadSettings {
     pub touch_style: crate::touch::ButtonStyle,
     /// A haptic tap for touch presses, swings, broken blocks, hotbar picks and damage (iPhone).
     pub touch_haptics: bool,
+    /// Push the joystick forward twice quickly to start sprinting, as with W on a keyboard.
+    pub touch_double_tap_sprint: bool,
+    /// While you draw a bow, crossbow or trident, the aim leans gently onto the mob nearest the crosshair. Singleplayer and your own worlds only.
+    pub touch_aim_assist: bool,
+    /// Holding to mine picks the best tool for the block from your hotbar, then goes back to what you held.
+    pub touch_best_tool: bool,
     /// Gyro aiming, 0..1: 0 off, 0.5 the phone's turn 1:1, 1 twice that.
     pub touch_gyro: f32,
     /// Gyro aiming only while using an aimed item (bow, crossbow, trident, spyglass).
@@ -719,6 +725,9 @@ impl Default for PadSettings {
             touch_opacity: 0.5,
             touch_style: crate::touch::ButtonStyle::Classic,
             touch_haptics: true,
+            touch_double_tap_sprint: true,
+            touch_aim_assist: true,
+            touch_best_tool: true,
             touch_gyro: 0.0,
             touch_gyro_aim: false,
             touch_gyro_recenter: 0.5,
@@ -796,6 +805,9 @@ impl PadSettings {
                 "touchOpacity" => s.touch_opacity = unit(s.touch_opacity),
                 "touchStyle" => s.touch_style = crate::touch::ButtonStyle::parse(value),
                 "touchHaptics" => s.touch_haptics = flag(s.touch_haptics),
+                "touchDoubleTapSprint" => s.touch_double_tap_sprint = flag(s.touch_double_tap_sprint),
+                "touchAimAssist" => s.touch_aim_assist = flag(s.touch_aim_assist),
+                "touchBestTool" => s.touch_best_tool = flag(s.touch_best_tool),
                 "touchGyro" => s.touch_gyro = unit(s.touch_gyro),
                 "touchGyroAim" => s.touch_gyro_aim = flag(s.touch_gyro_aim),
                 "touchGyroRecenter" => s.touch_gyro_recenter = unit(s.touch_gyro_recenter),
@@ -842,7 +854,7 @@ impl PadSettings {
         }
         // The touch settings too, only once changed.
         let d = Self::default();
-        let touch: [(&str, String, bool); 13] = [
+        let touch: [(&str, String, bool); 16] = [
             (
                 "touchScheme",
                 self.touch_scheme.name().into(),
@@ -892,6 +904,21 @@ impl PadSettings {
                 "touchHaptics",
                 bool_text(self.touch_haptics).into(),
                 self.touch_haptics != d.touch_haptics,
+            ),
+            (
+                "touchDoubleTapSprint",
+                bool_text(self.touch_double_tap_sprint).into(),
+                self.touch_double_tap_sprint != d.touch_double_tap_sprint,
+            ),
+            (
+                "touchAimAssist",
+                bool_text(self.touch_aim_assist).into(),
+                self.touch_aim_assist != d.touch_aim_assist,
+            ),
+            (
+                "touchBestTool",
+                bool_text(self.touch_best_tool).into(),
+                self.touch_best_tool != d.touch_best_tool,
             ),
             (
                 "touchGyro",
@@ -2127,6 +2154,9 @@ mod tests {
             touch_opacity: 0.9,
             touch_style: crate::touch::ButtonStyle::Rounded,
             touch_haptics: false,
+            touch_double_tap_sprint: false,
+            touch_aim_assist: false,
+            touch_best_tool: false,
             touch_gyro: 0.75,
             touch_gyro_aim: true,
             touch_gyro_recenter: 0.25,

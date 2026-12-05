@@ -300,6 +300,9 @@ impl Opt {
             Opt::UiStyle => "horizon.options.ui_style",
             Opt::MenuAnimations => "horizon.options.menu_animations",
             Opt::TouchHaptics => "horizon.options.touch_haptics",
+            Opt::TouchDoubleTapSprint => "horizon.options.touch_double_tap_sprint",
+            Opt::TouchAimAssist => "horizon.options.touch_aim_assist",
+            Opt::TouchBestTool => "horizon.options.touch_best_tool",
             Opt::TouchGyro => "horizon.options.touch_gyro",
             Opt::TouchGyroAim => "horizon.options.touch_gyro_aim",
             Opt::TouchGyroRecenter => "horizon.options.touch_gyro_recenter",
@@ -864,6 +867,9 @@ impl Opt {
             Opt::TouchSwapJumpSneak => on_off(s.controller.touch_swap_jump_sneak),
             Opt::TouchInvertY => on_off(s.controller.touch_invert_y),
             Opt::TouchHaptics => on_off(s.controller.touch_haptics),
+            Opt::TouchDoubleTapSprint => on_off(s.controller.touch_double_tap_sprint),
+            Opt::TouchAimAssist => on_off(s.controller.touch_aim_assist),
+            Opt::TouchBestTool => on_off(s.controller.touch_best_tool),
             Opt::TouchGyroAim => on_off(s.controller.touch_gyro_aim),
             Opt::TouchStyle => tr(match s.controller.touch_style {
                 ButtonStyle::Classic => "horizon.options.touch_style.classic",
@@ -1194,6 +1200,9 @@ impl Opt {
             }
             Opt::TouchInvertY => s.controller.touch_invert_y = !s.controller.touch_invert_y,
             Opt::TouchHaptics => s.controller.touch_haptics = !s.controller.touch_haptics,
+            Opt::TouchDoubleTapSprint => s.controller.touch_double_tap_sprint = !s.controller.touch_double_tap_sprint,
+            Opt::TouchAimAssist => s.controller.touch_aim_assist = !s.controller.touch_aim_assist,
+            Opt::TouchBestTool => s.controller.touch_best_tool = !s.controller.touch_best_tool,
             Opt::TouchGyroAim => s.controller.touch_gyro_aim = !s.controller.touch_gyro_aim,
             Opt::TouchStyle => {
                 let all = ButtonStyle::ALL;
@@ -2815,11 +2824,13 @@ impl OptionsUi {
                 Opt::TouchSwapJumpSneak,
                 Opt::PadToggleSneak,
                 Opt::AutoJump,
+                Opt::TouchDoubleTapSprint,
+                Opt::TouchBestTool,
             ]))
             .chain(std::iter::once(Row::Header("horizon.options.touch.group.look")))
             .chain(pairs(&[Opt::TouchSensitivity, Opt::TouchInvertY, Opt::TouchCrosshair]))
             .chain(std::iter::once(Row::Header("horizon.options.touch.group.gyro")))
-            .chain(pairs(&[Opt::TouchGyro, Opt::TouchGyroAim, Opt::TouchGyroRecenter]))
+            .chain(pairs(&[Opt::TouchGyro, Opt::TouchGyroAim, Opt::TouchGyroRecenter, Opt::TouchAimAssist]))
             .chain(std::iter::once(Row::Header("horizon.options.touch.group.feel")))
             .chain(pairs(&[
                 Opt::TouchSize,
@@ -7144,6 +7155,9 @@ mod tests {
             Opt::TouchGyro,
             Opt::TouchGyroAim,
             Opt::TouchGyroRecenter,
+            Opt::TouchDoubleTapSprint,
+            Opt::TouchAimAssist,
+            Opt::TouchBestTool,
             Opt::AutoJump,
         ] {
             assert!(opts.contains(&opt), "{opt:?} missing");

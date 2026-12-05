@@ -18,7 +18,16 @@ static NATIVE_OFF: RwLock<BTreeSet<String>> = RwLock::new(BTreeSet::new());
 /// switched-off mod stays compiled in (no rebuild leaves it out), and on any thread (the
 /// integrated server's hooks have no `Game` to ask).
 pub fn native_gate(id: &str) -> bool {
-    NATIVE_OFF.read().map_or(true, |off| !off.contains(id))
+    !safe_mode() && NATIVE_OFF.read().map_or(true, |off| !off.contains(id))
+}
+
+/// Safe mode after a crash: this run every mod is off (native and content).
+static SAFE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_safe_mode(on: bool) {
+    SAFE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn safe_mode() -> bool {
+    SAFE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Makes `off` the switched-off set [`native_gate`] answers from.
@@ -81,9 +90,13 @@ pub struct NativePage {
 
 impl ModList {
     pub fn load(dir: &Path) -> Self {
-        fs::read_to_string(dir.join(FILE))
+        let mut list = fs::read_to_string(dir.join(FILE))
             .map(|t| Self::parse(&t))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if safe_mode() {
+            list.enabled.clear();
+        }
+        list
     }
     pub fn parse(text: &str) -> Self {
         let ids = |value: &str| -> BTreeSet<String> {

@@ -83,6 +83,9 @@ pub enum H {
     PhoneChargingBoost,
     PhoneFollowIos,
     PhoneTvScreen,
+    PhoneCamera,
+    PhonePortrait,
+    PhoneLogViewer,
     PhoneMarginX,
     PhoneMarginY,
 }
@@ -671,6 +674,9 @@ impl H {
             H::PhoneChargingBoost => labelled("Charging Boost", on_off(s.phone.charging_boost)),
             H::PhoneFollowIos => labelled("Follow iOS Settings", on_off(s.phone.follow_ios)),
             H::PhoneTvScreen => labelled("Game on External Display", on_off(s.phone.tv_screen)),
+            H::PhoneCamera => labelled("Camera Sky", on_off(s.phone.camera_background)),
+            H::PhonePortrait => labelled("Portrait Mode", on_off(s.phone.portrait)),
+            H::PhoneLogViewer => labelled("Live Log", on_off(s.phone.log_viewer)),
             H::PhoneMarginX | H::PhoneMarginY => {
                 let (name, n) = if self == H::PhoneMarginX {
                     ("Screen Margin X", s.phone.screen_margin[0])
@@ -772,6 +778,9 @@ impl H {
             H::PhoneChargingBoost => Some(&mut p.charging_boost),
             H::PhoneFollowIos => Some(&mut p.follow_ios),
             H::PhoneTvScreen => Some(&mut p.tv_screen),
+            H::PhoneCamera => Some(&mut p.camera_background),
+            H::PhonePortrait => Some(&mut p.portrait),
+            H::PhoneLogViewer => Some(&mut p.log_viewer),
             _ => None,
         };
         if let Some(on) = phone_switch {
@@ -906,6 +915,9 @@ impl Item {
             Item::Horizon(H::PhoneChargingBoost) => s.phone.charging_boost,
             Item::Horizon(H::PhoneFollowIos) => s.phone.follow_ios,
             Item::Horizon(H::PhoneTvScreen) => s.phone.tv_screen,
+            Item::Horizon(H::PhoneCamera) => s.phone.camera_background,
+            Item::Horizon(H::PhonePortrait) => s.phone.portrait,
+            Item::Horizon(H::PhoneLogViewer) => s.phone.log_viewer,
             Item::Vanilla(Opt::ViewBobbing) => s.view_bobbing,
             Item::Vanilla(Opt::Vsync) => s.vsync,
             Item::Vanilla(Opt::Fullscreen) => s.fullscreen,
@@ -996,6 +1008,9 @@ impl Item {
                     | H::PhoneChargingBoost
                     | H::PhoneFollowIos
                     | H::PhoneTvScreen
+                    | H::PhoneCamera
+                    | H::PhonePortrait
+                    | H::PhoneLogViewer
                     | H::PhoneMarginX
                     | H::PhoneMarginY
             ) | Item::Vanilla(

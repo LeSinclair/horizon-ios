@@ -267,15 +267,18 @@ pub(super) fn rows(tab: Tab, s: &Settings) -> Vec<VRow> {
                 VRow::Heading("Screen"),
                 h(H::PhoneMarginX),
                 h(H::PhoneMarginY),
+                h(H::PhonePortrait),
                 h(H::PhonePauseInfo),
                 h(H::PhoneTvScreen),
                 VRow::Heading("iPhone Features"),
                 h(H::PhoneVolumeButtons),
                 h(H::PhonePhotos),
                 h(H::PhoneFollowIos),
+                h(H::PhoneCamera),
                 VRow::Heading("For Bug Reports"),
                 h(H::PhoneMetalHud),
                 h(H::PhoneDiagnostics),
+                h(H::PhoneLogViewer),
             ];
             let status = crate::phone::status();
             if !status.is_empty() {
@@ -455,6 +458,18 @@ fn phone_description(h: H) -> Option<(Cost, &'static str)> {
         H::PhoneFollowIos => (
             Cost::None,
             "Follows iOS: the game starts in your iPhone's language the first time, and Reduce Motion (Settings › Accessibility › Motion) turns the menu animations off.",
+        ),
+        H::PhoneLogViewer => (
+            Cost::None,
+            "The newest lines of the game's log over the game, small, in the bottom left corner. Turn it on while you reproduce a bug, then use Send log in the launcher's About tab.",
+        ),
+        H::PhonePortrait => (
+            Cost::None,
+            "The game also turns when you hold the phone upright: a tall view with the controls laid out for it. Off keeps it sideways (landscape).",
+        ),
+        H::PhoneCamera => (
+            Cost::None,
+            "Experimental: the back camera's picture shows where the sky would be, so the world floats in your room. Costs battery; iOS asks once for the camera.",
         ),
         H::PhoneTvScreen => (
             Cost::None,
