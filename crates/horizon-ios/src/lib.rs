@@ -88,13 +88,69 @@ pub fn install_update(ipa_url: &str) -> bool {
     imp::install_update(ipa_url)
 }
 
-/// A home screen quick action (long press on the app's icon; `UIApplicationShortcutItems`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A home screen quick action (long press on the app's icon; `UIApplicationShortcutItems`),
+/// a Siri suggestion, or an invite link.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QuickAction {
     /// Open the world played last.
     ContinueWorld,
     /// Join the server joined last.
     JoinServer,
+    /// An invite link was opened: join this address (a server, `host:port`, or `friend:<code>`).
+    Join(String),
+}
+
+/// The URL scheme of invite links (Info.plist `CFBundleURLTypes`).
+pub const INVITE_SCHEME: &str = "horizonmc";
+
+/// An invite link for `address`: `horizonmc://join?server=<address>`.
+pub fn invite_link(address: &str) -> String {
+    let mut out = format!("{INVITE_SCHEME}://join?server=");
+    for b in address.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// The address in an invite link, `None` for any other URL.
+pub fn parse_invite(url: &str) -> Option<String> {
+    let rest = url.strip_prefix(INVITE_SCHEME)?.strip_prefix("://join")?;
+    let query = rest.trim_start_matches('/').strip_prefix('?')?;
+    let value = query.split('&').find_map(|kv| kv.strip_prefix("server="))?;
+    let bytes = value.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+                out.push(u8::from_str_radix(hex, 16).ok()?);
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    let address = String::from_utf8(out).ok()?.trim().to_owned();
+    // Something to connect to, nothing that could be a command.
+    let ok = !address.is_empty()
+        && address.len() <= 300
+        && address.chars().all(|c| c.is_ascii_graphic());
+    ok.then_some(address)
+}
+
+/// The share sheet with an invite message and a QR code of `link`. Off iOS: false.
+pub fn share_invite(message: &str, link: &str) -> bool {
+    imp::share_invite(message, link)
 }
 
 /// A volume button press, while the buttons are the game's.
@@ -438,6 +494,9 @@ pub fn nearby_join(id: u32) -> Result<String, String> {
 #[cfg(not(target_os = "ios"))]
 mod imp {
     pub fn haptic(_kind: super::Haptic) {}
+    pub fn share_invite(_message: &str, _link: &str) -> bool {
+        false
+    }
     pub fn share_file(_path: &std::path::Path) -> bool {
         false
     }
@@ -565,7 +624,7 @@ mod imp {
         set_volume_buttons, take_quick_action, take_volume_step, watch_shortcuts,
     };
     mod ui;
-    pub use ui::{
+    pub use ui::{share_invite, 
         dark_mode, donate_activity, preferred_language, reduce_motion, set_companion,
         set_key_commands, take_key_commands,
     };
@@ -938,6 +997,20 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn invite_links_round_trip() {
+        for address in ["play.example.net", "192.168.1.20:25565", "friend:2A7KQ-M3XPD-ZZ"] {
+            let link = super::invite_link(address);
+            assert!(link.starts_with("horizonmc://join?server="));
+            assert_eq!(super::parse_invite(&link).as_deref(), Some(address));
+        }
+        assert_eq!(super::parse_invite("horizonmc://join/?server=a.b&x=1").as_deref(), Some("a.b"));
+        assert_eq!(super::parse_invite("https://join?server=a.b"), None);
+        assert_eq!(super::parse_invite("horizonmc://join?server="), None);
+        assert_eq!(super::parse_invite("horizonmc://join?server=a%0Ab"), None);
+        assert_eq!(super::parse_invite("horizonmc://join?server=a%4"), None);
+    }
+
     #[test]
     fn gyro_turns_with_the_phone_in_either_landscape_side() {
         // Upright in landscape, the portrait right edge up (gravity along -x).

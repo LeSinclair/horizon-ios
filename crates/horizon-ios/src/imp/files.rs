@@ -48,7 +48,7 @@ unsafe impl Encode for Rect {
 /// The view controller on top: the key window's root, then whatever it presents.
 ///
 /// Safety: on the main thread.
-unsafe fn top_controller() -> Option<*mut AnyObject> {
+pub(super) unsafe fn top_controller() -> Option<*mut AnyObject> {
     unsafe {
         let app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
         if app.is_null() {
@@ -95,13 +95,20 @@ pub fn share_file(path: &Path) -> bool {
         };
         let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
         let items = NSArray::from_slice(&[&*url]);
+        present_share(top, (&*items as *const NSArray<NSURL>).cast_mut().cast())
+    }
+}
+
+/// The share sheet for `items` (an NSArray), over `top`. Safety: on the main thread.
+pub(super) unsafe fn present_share(top: *mut AnyObject, items: *mut AnyObject) -> bool {
+    unsafe {
         let none: *const AnyObject = std::ptr::null();
         let Some(class) = AnyClass::get(c"UIActivityViewController") else {
             return false;
         };
         let alloc: Allocated<AnyObject> = msg_send![class, alloc];
         let sheet: Option<Retained<AnyObject>> =
-            msg_send![alloc, initWithActivityItems: &*items, applicationActivities: none];
+            msg_send![alloc, initWithActivityItems: items, applicationActivities: none];
         let Some(sheet) = sheet else {
             return false;
         };
@@ -207,7 +214,12 @@ extern "C-unwind" fn open_url(
     url: *mut AnyObject,
     _options: *mut AnyObject,
 ) -> Bool {
+    // An invite link (horizonmc://join?server=…) joins; anything else is a file.
     // Safety: UIKit passes the opened NSURL.
+    if unsafe { super::system::note_url(url) } {
+        return Bool::YES;
+    }
+    // Safety: as above.
     Bool::new(unsafe { take_in(url) })
 }
 

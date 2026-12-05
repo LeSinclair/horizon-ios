@@ -107,16 +107,53 @@ pub enum VolumeButtons {
     Screenshot,
     /// Up: the previous hotbar slot; down: the next.
     Hotbar,
+    /// Up: use (place, eat, open); down: attack (mine a tap's worth, hit).
+    UseAttack,
+    /// Up: jump; down: sneak (on and off, as Toggle Sneak).
+    JumpSneak,
+    /// Up: swap hands; down: drop the held item.
+    SwapDrop,
+    /// Either button: the next camera perspective.
+    Perspective,
+    /// Up: chat; down: the inventory.
+    ChatInventory,
 }
 
 impl VolumeButtons {
-    pub const ALL: [VolumeButtons; 3] = [Self::Off, Self::Screenshot, Self::Hotbar];
+    pub const ALL: [VolumeButtons; 8] = [
+        Self::Off,
+        Self::Screenshot,
+        Self::Hotbar,
+        Self::UseAttack,
+        Self::JumpSneak,
+        Self::SwapDrop,
+        Self::Perspective,
+        Self::ChatInventory,
+    ];
     pub fn name(self) -> &'static str {
         match self {
             Self::Off => "off",
             Self::Screenshot => "screenshot",
             Self::Hotbar => "hotbar",
+            Self::UseAttack => "useAttack",
+            Self::JumpSneak => "jumpSneak",
+            Self::SwapDrop => "swapDrop",
+            Self::Perspective => "perspective",
+            Self::ChatInventory => "chatInventory",
         }
+    }
+    /// The key mappings (`key.*`) volume up and volume down press; `None` for Off.
+    pub fn actions(self) -> Option<(&'static str, &'static str)> {
+        Some(match self {
+            Self::Off => return None,
+            Self::Screenshot => ("key.screenshot", "key.screenshot"),
+            Self::Hotbar => ("pad.hotbarPrevious", "pad.hotbarNext"),
+            Self::UseAttack => ("key.use", "key.attack"),
+            Self::JumpSneak => ("key.jump", "key.sneak"),
+            Self::SwapDrop => ("key.swapOffhand", "key.drop"),
+            Self::Perspective => ("key.togglePerspective", "key.togglePerspective"),
+            Self::ChatInventory => ("key.chat", "key.inventory"),
+        })
     }
     pub fn parse(s: &str) -> Self {
         Self::ALL.into_iter().find(|v| v.name() == s).unwrap_or_default()
@@ -126,6 +163,11 @@ impl VolumeButtons {
             Self::Off => "Volume",
             Self::Screenshot => "Screenshot",
             Self::Hotbar => "Hotbar",
+            Self::UseAttack => "Use / Attack",
+            Self::JumpSneak => "Jump / Sneak",
+            Self::SwapDrop => "Swap Hands / Drop",
+            Self::Perspective => "Perspective",
+            Self::ChatInventory => "Chat / Inventory",
         }
     }
 }

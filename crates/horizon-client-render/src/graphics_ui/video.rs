@@ -58,6 +58,8 @@ pub(super) enum VRow {
     Button(Action, Text, Option<bool>),
     /// Grey text.
     Note(String),
+    /// A group's name over its options (the iPhone page).
+    Heading(&'static str),
 }
 
 const MARGIN: f32 = 6.0;
@@ -244,32 +246,34 @@ pub(super) fn rows(tab: Tab, s: &Settings) -> Vec<VRow> {
             rows
         }
         Tab::Phone => {
+            // Grouped by what they're for; each group under its name.
             let mut rows = vec![
+                VRow::Heading("Performance"),
                 h(H::PhonePreset),
-                VRow::Gap,
                 v(Opt::MaxFps),
                 v(Opt::RenderDistance),
                 v(Opt::SimulationDistance),
                 h(H::ResolutionScale),
                 h(H::PhoneMetalFx),
-                VRow::Gap,
                 h(H::PhoneDynamicResolution),
+                VRow::Heading("Battery and Heat"),
                 h(H::PhoneHeatProtection),
                 h(H::PhoneLowPower),
+                h(H::PhoneChargingBoost),
                 h(H::PhoneCalmMenus),
+                h(H::PhoneIdleSaver),
                 h(H::PhoneMemoryGuard),
                 h(H::PhoneIndicator),
-                h(H::PhoneIdleSaver),
+                VRow::Heading("Screen"),
                 h(H::PhoneMarginX),
                 h(H::PhoneMarginY),
-                VRow::Gap,
                 h(H::PhonePauseInfo),
-                h(H::PhonePhotos),
-                h(H::PhoneVolumeButtons),
-                h(H::PhoneChargingBoost),
-                h(H::PhoneFollowIos),
                 h(H::PhoneTvScreen),
-                VRow::Gap,
+                VRow::Heading("iPhone Features"),
+                h(H::PhoneVolumeButtons),
+                h(H::PhonePhotos),
+                h(H::PhoneFollowIos),
+                VRow::Heading("For Bug Reports"),
                 h(H::PhoneMetalHud),
                 h(H::PhoneDiagnostics),
             ];
@@ -442,7 +446,7 @@ fn phone_description(h: H) -> Option<(Cost, &'static str)> {
         ),
         H::PhoneVolumeButtons => (
             Cost::None,
-            "Off: the volume buttons change the volume. Screenshot: either one takes a screenshot in a world. Hotbar: up and down pick the previous and next hotbar slot. In menus they always change the volume.",
+            "What the volume buttons do in a world (in menus they always change the volume). Off: the volume. Screenshot: either one. Hotbar: previous / next slot. Use / Attack: up places or uses, down hits or mines. Jump / Sneak: up jumps, down turns sneaking on and off. Swap Hands / Drop. Perspective: either one. Chat / Inventory.",
         ),
         H::PhoneChargingBoost => (
             Cost::High,
@@ -681,6 +685,11 @@ impl GraphicsUi {
             let row_hover = in_list && ui::hovered(cursor, x, y, rw, ROW);
             match row {
                 VRow::Gap => {}
+                VRow::Heading(name) => {
+                    let name = lang::get(name);
+                    batch.text_styled(atlas, &Text::literal(name), x + 2.0, y + 8.0, theme(), true);
+                    batch.fill(atlas, x, y + ROW - 2.0, rw, 1.0, rgba(0x94, 0xE4, 0xD3, 0x70));
+                }
                 VRow::Note(text) => {
                     let lines = atlas.font.split(&Text::literal(text), rw - 2.0 * PAD);
                     let top = if lines.len() > 1 { y + 1.0 } else { y + 6.0 };

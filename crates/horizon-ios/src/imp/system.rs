@@ -100,6 +100,22 @@ fn note_kind(kind: Option<String>) {
     *SHORTCUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(action);
 }
 
+/// An opened URL that is an invite link (`horizonmc://join?server=…`): noted as a quick
+/// action that joins it. Safety: `url` is an NSURL or null.
+pub(super) unsafe fn note_url(url: *mut AnyObject) -> bool {
+    if url.is_null() {
+        return false;
+    }
+    // Safety: NSURL's absoluteString.
+    let text: Option<Retained<NSString>> = unsafe { msg_send![url, absoluteString] };
+    let Some(address) = text.and_then(|t| crate::parse_invite(&t.to_string())) else {
+        return false;
+    };
+    log::info!("invite link opened");
+    *SHORTCUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(QuickAction::Join(address));
+    true
+}
+
 /// `-application:performActionForShortcutItem:completionHandler:` (the app was running).
 extern "C-unwind" fn perform_shortcut(
     _this: &AnyObject,
@@ -142,6 +158,10 @@ extern "C-unwind" fn launched(_this: &AnyObject, _cmd: Sel, note: *mut AnyObject
         if info.is_null() {
             return;
         }
+        // A cold start from an invite link.
+        let key = NSString::from_str("UIApplicationLaunchOptionsURLKey");
+        let url: *mut AnyObject = msg_send![info, objectForKey: &*key];
+        note_url(url);
         let key = NSString::from_str("UIApplicationLaunchOptionsShortcutItemKey");
         let item: *mut AnyObject = msg_send![info, objectForKey: &*key];
         note_shortcut(item);

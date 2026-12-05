@@ -71,6 +71,8 @@ const TEXT_ENTRY_KEYS: [&str; 5] = ["esc", "up", "down", "left", "right"];
 pub(super) struct IosInput {
     /// The volume buttons are the game's now.
     volume_on: bool,
+    /// A volume button's action, pressed and let go a moment later (a jump needs a tick held).
+    volume_held: Option<(&'static str, Instant)>,
     /// The pointer is locked to the game now.
     locked: bool,
     buttons: [bool; 3],
@@ -229,10 +231,15 @@ impl Game<'_> {
             return;
         };
         if self.title.is_none() {
-            self.phone_notice("Quick action", "Leave this world first");
+            self.phone_notice("Quick action", "Leave this world first, then try again");
             return;
         }
-        let result = match action {
+        let result = match &action {
+            // An invite link (a friend's QR code or message).
+            QuickAction::Join(address) => {
+                let name = self.options.player_name();
+                self.connect_server(address, &name)
+            }
             QuickAction::ContinueWorld => match last_world() {
                 Some(folder) => self.open_world(&folder, Some(&folder), None, false, None),
                 None => {
@@ -270,6 +277,15 @@ impl Game<'_> {
             horizon_ios::set_volume_buttons(want);
             self.ios_input.volume_on = want;
         }
+        // Let go of the last press once it was held ~0.1 s (or at once when leaving a world).
+        if let Some((action, at)) = self.ios_input.volume_held
+            && (!want || at.elapsed().as_millis() >= 110)
+        {
+            self.ios_input.volume_held = None;
+            if let Err(e) = self.pad_action(action, false) {
+                log::debug!("volume button {action} up: {e}");
+            }
+        }
         if !want {
             return;
         }
@@ -277,16 +293,25 @@ impl Game<'_> {
             return;
         };
         self.last_input = Instant::now();
-        match mode {
-            VolumeButtons::Screenshot => self.take_screenshot(),
-            VolumeButtons::Hotbar => {
-                let action = match step {
-                    horizon_ios::VolumeStep::Up => gamepad::HOTBAR_PREVIOUS,
-                    horizon_ios::VolumeStep::Down => gamepad::HOTBAR_NEXT,
-                };
-                let _ = self.pad_action(action, true);
-            }
-            VolumeButtons::Off => {}
+        let Some((up, down)) = mode.actions() else {
+            return;
+        };
+        let action = match step {
+            horizon_ios::VolumeStep::Up => up,
+            horizon_ios::VolumeStep::Down => down,
+        };
+        if mode == VolumeButtons::Screenshot {
+            self.take_screenshot();
+            return;
+        }
+        if let Some((held, _)) = self.ios_input.volume_held.take() {
+            let _ = self.pad_action(held, false);
+        }
+        if let Err(e) = self.pad_action(action, true) {
+            log::debug!("volume button {action}: {e}");
+        }
+        if action != gamepad::HOTBAR_PREVIOUS && action != gamepad::HOTBAR_NEXT {
+            self.ios_input.volume_held = Some((action, Instant::now()));
         }
     }
 

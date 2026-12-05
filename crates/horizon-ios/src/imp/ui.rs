@@ -259,3 +259,98 @@ pub fn set_companion(text: Option<&str>) {
         }
     }
 }
+
+// ---- Invites ----
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct AffineTransform {
+    a: f64,
+    b: f64,
+    c: f64,
+    d: f64,
+    tx: f64,
+    ty: f64,
+}
+// Safety: CGAffineTransform's layout and encoding (six CGFloats).
+unsafe impl objc2::encode::Encode for AffineTransform {
+    const ENCODING: objc2::encode::Encoding = objc2::encode::Encoding::Struct(
+        "CGAffineTransform",
+        &[f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING],
+    );
+}
+
+/// A CGImageRef (a Core Foundation object).
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+struct CgImage(*mut std::ffi::c_void);
+// Safety: a pointer to the opaque CGImage struct.
+unsafe impl objc2::encode::Encode for CgImage {
+    const ENCODING: objc2::encode::Encoding =
+        objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("CGImage", &[]));
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGImageRelease(image: *mut std::ffi::c_void);
+}
+#[link(name = "CoreImage", kind = "framework")]
+unsafe extern "C" {}
+
+/// `text` as a QR code (Core Image's generator), a sharp UIImage about 400 points wide.
+unsafe fn qr_image(text: &str) -> Option<Retained<AnyObject>> {
+    unsafe {
+        let name = NSString::from_str("CIQRCodeGenerator");
+        let filter: *mut AnyObject = msg_send![AnyClass::get(c"CIFilter")?, filterWithName: &*name];
+        if filter.is_null() {
+            return None;
+        }
+        let bytes = text.as_bytes();
+        let data: *mut AnyObject =
+            msg_send![class!(NSData), dataWithBytes: bytes.as_ptr().cast::<std::ffi::c_void>(), length: bytes.len()];
+        let _: () = msg_send![filter, setValue: data, forKey: &*NSString::from_str("inputMessage")];
+        let _: () = msg_send![filter, setValue: &*NSString::from_str("M"), forKey: &*NSString::from_str("inputCorrectionLevel")];
+        let small: *mut AnyObject = msg_send![filter, outputImage];
+        if small.is_null() {
+            return None;
+        }
+        let extent: Rect = msg_send![small, extent];
+        let scale = (400.0 / extent.size.width.max(1.0)).floor().max(1.0);
+        let big: *mut AnyObject = msg_send![
+            small,
+            imageByApplyingTransform: AffineTransform { a: scale, b: 0.0, c: 0.0, d: scale, tx: 0.0, ty: 0.0 }
+        ];
+        if big.is_null() {
+            return None;
+        }
+        let context: *mut AnyObject = msg_send![AnyClass::get(c"CIContext")?, context];
+        if context.is_null() {
+            return None;
+        }
+        let extent: Rect = msg_send![big, extent];
+        let cg: CgImage = msg_send![context, createCGImage: big, fromRect: extent];
+        if cg.0.is_null() {
+            return None;
+        }
+        let image: Option<Retained<AnyObject>> = msg_send![class!(UIImage), imageWithCGImage: cg];
+        CGImageRelease(cg.0);
+        image
+    }
+}
+
+/// The share sheet with an invite: `message` (with the link in it) and a QR code of `link`
+/// that a friend's camera opens. On the main thread.
+pub fn share_invite(message: &str, link: &str) -> bool {
+    // Safety: UIKit's documented classes, on the main thread; the array keeps its items.
+    unsafe {
+        let Some(top) = super::files::top_controller() else {
+            return false;
+        };
+        let items: *mut AnyObject = msg_send![class!(NSMutableArray), array];
+        let _: () = msg_send![items, addObject: &*NSString::from_str(message)];
+        if let Some(qr) = qr_image(link) {
+            let _: () = msg_send![items, addObject: &*qr];
+        }
+        super::files::present_share(top, items)
+    }
+}

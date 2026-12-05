@@ -851,6 +851,8 @@ pub enum Opt {
     TouchHaptics,
     TouchGyro,
     TouchGyroAim,
+    /// Gyro Recenter (`touch_gyro_recenter`).
+    TouchGyroRecenter,
     /// How the menus look (`ui_style::UiStyle`), apart from the touch buttons.
     UiStyle,
     /// The menus' animations (`ui_style::set_animations`).

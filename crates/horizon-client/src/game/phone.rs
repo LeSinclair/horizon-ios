@@ -275,6 +275,82 @@ impl Game<'_> {
         }
     }
 
+    /// What an invite link joins: the server played on, or this world's Play with Friends
+    /// code (`friend:<code>`). None in a world not shared yet, or on a server that is only
+    /// reached here (a nearby game, a local address).
+    pub(super) fn invite_address(&self) -> Option<String> {
+        if self.external_server() {
+            let a = self.server_address()?;
+            let local = a.starts_with("nearby:") || a.starts_with("127.") || a.starts_with("localhost");
+            return (!local).then(|| a.to_owned());
+        }
+        let code = self.friends_view().code?;
+        Some(format!("{}{code}", horizon_client::net::FRIEND))
+    }
+
+    /// The pause screen's Invite button, top right (iPhone and iPad): x, y, width, height.
+    fn invite_rect(&self, w: f32) -> Option<[f32; 4]> {
+        let shown = ON
+            && self.screen == super::Screen::Paused
+            && self.title.is_none()
+            && (self.friends_view().shown || self.invite_address().is_some());
+        shown.then(|| [w - 66.0, 6.0, 60.0, 20.0])
+    }
+
+    pub(super) fn draw_invite_button(&self, batch: &mut HudBatch) {
+        let Some([x, y, w, h]) = self.invite_rect(batch.width) else {
+            return;
+        };
+        let hover = horizon_client::ui::hovered(self.cursor, x, y, w, h);
+        horizon_client::widgets::record("Invite", [x, y, w, h], true);
+        horizon_client::ui::button(
+            batch,
+            &self.gui.atlas,
+            x,
+            y,
+            w,
+            h,
+            &horizon_client::text::Text::literal(horizon_client::lang::get("Invite")),
+            true,
+            hover,
+        );
+    }
+
+    /// A click on the pause screen: true when it was the Invite button's.
+    pub(super) fn invite_click(&mut self, w: f32) -> bool {
+        let Some([x, y, bw, bh]) = self.invite_rect(w) else {
+            return false;
+        };
+        if !horizon_client::ui::hovered(self.cursor, x, y, bw, bh) {
+            return false;
+        }
+        self.audio.play_button_click();
+        self.invite();
+        true
+    }
+
+    /// Invite: the share sheet with a `horizonmc://` link and its QR code. In a world not
+    /// shared yet, Play with Friends starts first (its code is the link's).
+    pub(super) fn invite(&mut self) {
+        use horizon_client::phone::ios;
+        match self.invite_address() {
+            Some(address) => {
+                let link = ios::invite_link(&address);
+                let message = format!("Join me in Horizon! Tap to join: {link}");
+                if !ios::share_invite(&message, &link) {
+                    use horizon_client::clipboard::Clipboard;
+                    self.clipboard.set(&link);
+                    self.phone_notice("Invite", "Invite link copied");
+                }
+            }
+            None if !self.external_server() => match self.friends_start() {
+                Ok(()) => self.phone_notice("Invite", "Making your invite: tap Invite again in a moment"),
+                Err(e) => self.phone_notice("Invite failed", &e.to_string()),
+            },
+            None => self.phone_notice("Invite", "This server can't be shared"),
+        }
+    }
+
     /// A short notice in the phone's toast slot (screenshot saved, emote set, …).
     pub(super) fn phone_notice(&mut self, title: &str, message: &str) {
         let title = horizon_client::lang::get(title);

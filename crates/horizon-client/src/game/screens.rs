@@ -395,6 +395,10 @@ impl Game<'_> {
             let b = HudBatch::new(size);
             (b.width, b.height)
         };
+        // iPhone: the Invite button in the corner.
+        if self.invite_click(w) {
+            return Ok(());
+        }
         let links = !self.server_links().is_empty();
         let additions = self.pause_screen_additions();
         let icons = pause_icons(w, h, links, additions.is_some(), self.options.split_guest);

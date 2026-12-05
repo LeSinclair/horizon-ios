@@ -682,6 +682,10 @@ pub struct PadSettings {
     pub touch_gyro: f32,
     /// Gyro aiming only while using an aimed item (bow, crossbow, trident, spyglass).
     pub touch_gyro_aim: bool,
+    /// Gyro Recenter, 0..1 (0 off): while the phone is held turned away from where gyro aiming
+    /// started, the view keeps turning that way, gently, so the player brings the phone back
+    /// straight without losing the aim (1: 80% of the turn a second).
+    pub touch_gyro_recenter: f32,
     /// Action name -> button, `None` for unbound; missing means the default.
     bindings: BTreeMap<&'static str, Option<Button>>,
 }
@@ -717,6 +721,7 @@ impl Default for PadSettings {
             touch_haptics: true,
             touch_gyro: 0.0,
             touch_gyro_aim: false,
+            touch_gyro_recenter: 0.5,
             bindings: BTreeMap::new(),
         }
     }
@@ -793,6 +798,7 @@ impl PadSettings {
                 "touchHaptics" => s.touch_haptics = flag(s.touch_haptics),
                 "touchGyro" => s.touch_gyro = unit(s.touch_gyro),
                 "touchGyroAim" => s.touch_gyro_aim = flag(s.touch_gyro_aim),
+                "touchGyroRecenter" => s.touch_gyro_recenter = unit(s.touch_gyro_recenter),
                 other => {
                     if let Some(action) = other.strip_prefix("bind_") {
                         let button = if value == "none" {
@@ -836,7 +842,7 @@ impl PadSettings {
         }
         // The touch settings too, only once changed.
         let d = Self::default();
-        let touch: [(&str, String, bool); 12] = [
+        let touch: [(&str, String, bool); 13] = [
             (
                 "touchScheme",
                 self.touch_scheme.name().into(),
@@ -896,6 +902,11 @@ impl PadSettings {
                 "touchGyroAim",
                 bool_text(self.touch_gyro_aim).into(),
                 self.touch_gyro_aim != d.touch_gyro_aim,
+            ),
+            (
+                "touchGyroRecenter",
+                self.touch_gyro_recenter.to_string(),
+                self.touch_gyro_recenter != d.touch_gyro_recenter,
             ),
         ];
         for situation in crate::touch::Situation::ALL {
@@ -2118,6 +2129,7 @@ mod tests {
             touch_haptics: false,
             touch_gyro: 0.75,
             touch_gyro_aim: true,
+            touch_gyro_recenter: 0.25,
             touch_layouts: {
                 let mut l = crate::touch::Layouts::default();
                 *l.get_mut(crate::touch::Situation::Swimming) =

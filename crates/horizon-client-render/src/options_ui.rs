@@ -302,6 +302,7 @@ impl Opt {
             Opt::TouchHaptics => "horizon.options.touch_haptics",
             Opt::TouchGyro => "horizon.options.touch_gyro",
             Opt::TouchGyroAim => "horizon.options.touch_gyro_aim",
+            Opt::TouchGyroRecenter => "horizon.options.touch_gyro_recenter",
             Opt::ModelPart(i) => [
                 "options.modelPart.cape",
                 "options.modelPart.jacket",
@@ -377,6 +378,7 @@ impl Opt {
             Opt::TouchSize => Kind::Slider(s.controller.touch_size),
             Opt::TouchOpacity => Kind::Slider(s.controller.touch_opacity),
             Opt::TouchGyro => Kind::Slider(s.controller.touch_gyro),
+            Opt::TouchGyroRecenter => Kind::Slider(s.controller.touch_gyro_recenter),
             Opt::PadMoveDeadzone => unit(s.controller.move_deadzone, 0.0, 0.5),
             Opt::PadLookDeadzone => unit(s.controller.look_deadzone, 0.0, 0.5),
             Opt::SprintWindow => unit(s.sprint_window as f32, 0.0, 10.0),
@@ -643,6 +645,13 @@ impl Opt {
                     generic(c, tr("options.off"))
                 } else {
                     percent(c, 2.0 * s.controller.touch_gyro)
+                }
+            }
+            Opt::TouchGyroRecenter => {
+                if s.controller.touch_gyro_recenter == 0.0 {
+                    generic(c, tr("options.off"))
+                } else {
+                    percent(c, s.controller.touch_gyro_recenter)
                 }
             }
             Opt::PadMoveDeadzone | Opt::PadLookDeadzone => {
@@ -946,6 +955,7 @@ impl Opt {
             Opt::TouchSize => s.controller.touch_size = step(0.0, 20.0) / 20.0,
             Opt::TouchOpacity => s.controller.touch_opacity = step(0.0, 20.0) / 20.0,
             Opt::TouchGyro => s.controller.touch_gyro = step(0.0, 20.0) / 20.0,
+            Opt::TouchGyroRecenter => s.controller.touch_gyro_recenter = step(0.0, 20.0) / 20.0,
             Opt::PadMoveDeadzone => s.controller.move_deadzone = step(0.0, 50.0) / 100.0,
             Opt::PadLookDeadzone => s.controller.look_deadzone = step(0.0, 50.0) / 100.0,
             Opt::SprintWindow => s.sprint_window = step(0.0, 10.0) as i32,
@@ -2794,26 +2804,30 @@ impl OptionsUi {
                 ),
                 None,
             ))
+            // Grouped: the buttons, turning the view, the gyro, how it all looks and feels.
+            .chain(std::iter::once(Row::Header("horizon.options.touch.group.controls")))
             .chain(pairs(&[
                 Opt::TouchPreset,
                 Opt::PadPreset,
                 Opt::TouchMode,
                 Opt::TouchScheme,
-                Opt::TouchCrosshair,
                 Opt::TouchFloatingStick,
                 Opt::TouchSwapJumpSneak,
-                Opt::TouchSensitivity,
-                Opt::TouchInvertY,
+                Opt::PadToggleSneak,
+                Opt::AutoJump,
+            ]))
+            .chain(std::iter::once(Row::Header("horizon.options.touch.group.look")))
+            .chain(pairs(&[Opt::TouchSensitivity, Opt::TouchInvertY, Opt::TouchCrosshair]))
+            .chain(std::iter::once(Row::Header("horizon.options.touch.group.gyro")))
+            .chain(pairs(&[Opt::TouchGyro, Opt::TouchGyroAim, Opt::TouchGyroRecenter]))
+            .chain(std::iter::once(Row::Header("horizon.options.touch.group.feel")))
+            .chain(pairs(&[
                 Opt::TouchSize,
                 Opt::TouchOpacity,
                 Opt::TouchStyle,
                 Opt::UiStyle,
                 Opt::MenuAnimations,
                 Opt::TouchHaptics,
-                Opt::TouchGyro,
-                Opt::TouchGyroAim,
-                Opt::PadToggleSneak,
-                Opt::AutoJump,
             ]))
             .collect(),
             Page::Mouse => pairs(MOUSE_OPTIONS),
@@ -7129,6 +7143,7 @@ mod tests {
             Opt::TouchHaptics,
             Opt::TouchGyro,
             Opt::TouchGyroAim,
+            Opt::TouchGyroRecenter,
             Opt::AutoJump,
         ] {
             assert!(opts.contains(&opt), "{opt:?} missing");

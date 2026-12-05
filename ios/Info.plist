@@ -60,6 +60,18 @@
 		<string>_horizon-play._tcp</string>
 		<string>_horizon-play._udp</string>
 	</array>
+	<!-- Invite links: horizonmc://join?server=<address> (pause menu > Invite, its QR code). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).invite</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>horizonmc</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).continue-world</string>

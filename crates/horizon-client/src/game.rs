@@ -7510,7 +7510,6 @@ impl Game<'_> {
             .mouse
             .handle_accumulated_movement(time, active, grabbed, look)
         {
-            self.tutorial.mouse(xo, yo);
             let zoom = self.zoom_turn_scale();
             self.turn_player(xo * zoom, yo * zoom);
         }
@@ -7907,6 +7906,7 @@ impl Game<'_> {
         self.draw_phone_toast(&mut batch);
         self.draw_phone_indicator(&mut batch);
         self.draw_pause_info(&mut batch);
+        self.draw_invite_button(&mut batch);
         self.draw_margin_preview(&mut batch);
         self.draw_idle_dim(&mut batch);
         // A screen that just opened fades in from the UI Style's background.
