@@ -997,7 +997,7 @@ impl Game<'_> {
 
     /// The chat's buttons, left of the close button: Send (Enter), then the history arrows,
     /// older (Up) and newer (Down). No keyboard needed for either.
-    fn touch_chat_buttons(&self, batch: &HudBatch) -> Option<[([f32; 4], ChatButton); 4]> {
+    fn touch_chat_buttons(&self, batch: &HudBatch) -> Option<[([f32; 4], ChatButton); 5]> {
         let [x, y, w, h] = self.touch_close_area(batch)?;
         if self.screen != Screen::Chat || self.ui.chat_screen.is_none() {
             return None;
@@ -1007,8 +1007,10 @@ impl Game<'_> {
         let down = x - (w + GAP);
         let up = down - (w + GAP);
         let send = up - GAP - SEND;
+        let paste = send - GAP - SEND;
         Some([
-            ([send - GAP - SEND, y, SEND, h], ChatButton::Paste),
+            ([paste - GAP - SEND, y, SEND, h], ChatButton::Tab),
+            ([paste, y, SEND, h], ChatButton::Paste),
             ([send, y, SEND, h], ChatButton::Send),
             ([up, y, w, h], ChatButton::Older),
             ([down, y, w, h], ChatButton::Newer),
@@ -1033,6 +1035,8 @@ impl Game<'_> {
             ChatButton::Send => self.chat_key_code(winit::keyboard::KeyCode::Enter, None),
             // The system clipboard into the box (no Cmd+V on a phone).
             ChatButton::Paste => self.chat_paste(),
+            // Tab: the suggestions' completion, as on a keyboard.
+            ChatButton::Tab => self.chat_key_code(winit::keyboard::KeyCode::Tab, None),
         }
     }
 
@@ -1073,7 +1077,7 @@ impl Game<'_> {
             let usable = match button {
                 ChatButton::Older => !history.is_empty(),
                 ChatButton::Newer => browsing,
-                ChatButton::Send | ChatButton::Paste => true,
+                ChatButton::Send | ChatButton::Paste | ChatButton::Tab => true,
             };
             let a = if usable { 235 } else { 90 };
             let edge = if button == ChatButton::Send {
@@ -1091,8 +1095,12 @@ impl Game<'_> {
                 rgba(0, 0, 0, 170),
             );
             let (cx, cy) = (x + w / 2.0, y + h / 2.0);
-            if matches!(button, ChatButton::Send | ChatButton::Paste) {
-                let word = if button == ChatButton::Send { "Send" } else { "Paste" };
+            if matches!(button, ChatButton::Send | ChatButton::Paste | ChatButton::Tab) {
+                let word = match button {
+                    ChatButton::Send => "Send",
+                    ChatButton::Tab => "Tab",
+                    _ => "Paste",
+                };
                 let label = horizon_client::text::Text::literal(word);
                 let tw = atlas.font.width_text(&label);
                 batch.text_styled(
@@ -1613,6 +1621,8 @@ fn ring(batch: &mut HudBatch, atlas: &HudAtlas, c: (f32, f32), r: f32, width: f3
 /// The chat screen's touch buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ChatButton {
+    /// The Tab key: completes the command or name being typed (cycles on further taps).
+    Tab,
     Paste,
     Send,
     Older,
