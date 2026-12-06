@@ -69,6 +69,27 @@ pub(super) struct TouchState {
     pub(super) editor: Option<horizon_client::touch::LayoutEditor>,
     /// Fingers on an inventory's slots: tap, double tap, drag and drop, hold to split.
     pub(super) inventory: horizon_client::touch::InventoryTouch,
+    /// A finger resting in a text box: (finger, where, since). Held still long enough, it
+    /// opens the Paste bubble when it lifts.
+    field_hold: Option<(u64, (f32, f32), Instant)>,
+    /// The Paste bubble (GUI px), as iOS's edit menu: a tap on it pastes, any other closes it.
+    /// With the screen it opened on (it goes when that does).
+    paste_bubble: Option<([f32; 4], Screen, bool)>,
+}
+
+/// How long a finger rests in a text box before Paste is offered (iOS's long press).
+const HOLD_TO_PASTE: std::time::Duration = std::time::Duration::from_millis(450);
+
+/// Whether `at` (GUI px) is on a text box (the last frame's targets).
+fn on_text_field(at: (f32, f32)) -> bool {
+    horizon_client::widgets::last_targets().iter().any(|t| {
+        let [x, y, w, h] = t.rect;
+        t.kind == horizon_client::widgets::Kind::Field
+            && at.0 >= x
+            && at.0 < x + w
+            && at.1 >= y
+            && at.1 < y + h
+    })
 }
 
 impl Game<'_> {
@@ -157,6 +178,8 @@ impl Game<'_> {
                 // the touch is the close button's alone.
                 // The chat's history arrows (no arrow keys on a phone): older and newer
                 // sent messages into the box.
+                // The Paste bubble takes a tap on it; any other touch closes it.
+                TouchPhase::Started if self.touch_paste_tap(at) => Vec::new(),
                 // A pinned mod key made for inventories (a recipe viewer's).
                 TouchPhase::Started if self.mod_touch_down(&batch, id, at, true) => Vec::new(),
                 TouchPhase::Ended | TouchPhase::Cancelled if self.mod_touch_release(id) => {
@@ -189,6 +212,9 @@ impl Game<'_> {
                 }
                 TouchPhase::Started => {
                     self.touch_keyboard(at);
+                    if on_text_field(at) {
+                        self.touch.field_hold = Some((id, at, now));
+                    }
                     // A scroll bar under the fingertip (8 GUI px either side of it) is taken
                     // hold of, as by the mouse.
                     let bar = horizon_client::ui::scrollbar_near(at, 8.0);
@@ -215,9 +241,24 @@ impl Game<'_> {
                     }
                     out
                 }
-                TouchPhase::Moved => self.touch.controls.menu_moved(id, at, now),
-                TouchPhase::Ended => self.touch.controls.menu_up(id, now, false),
-                TouchPhase::Cancelled => self.touch.controls.menu_up(id, now, true),
+                TouchPhase::Moved => {
+                    // A finger that slides is selecting or scrolling, not asking for Paste.
+                    if let Some((f, start, _)) = self.touch.field_hold
+                        && f == id
+                        && (at.0 - start.0).powi(2) + (at.1 - start.1).powi(2) > 16.0
+                    {
+                        self.touch.field_hold = None;
+                    }
+                    self.touch.controls.menu_moved(id, at, now)
+                }
+                TouchPhase::Ended => {
+                    self.touch_hold_ended(id, now);
+                    self.touch.controls.menu_up(id, now, false)
+                }
+                TouchPhase::Cancelled => {
+                    self.touch.field_hold = None;
+                    self.touch.controls.menu_up(id, now, true)
+                }
             };
             self.touch_menu(event_loop, &batch, out);
         } else {
@@ -862,14 +903,7 @@ impl Game<'_> {
         if !self.ime_allowed {
             return;
         }
-        let on_field = horizon_client::widgets::last_targets().iter().any(|t| {
-            let [x, y, w, h] = t.rect;
-            t.kind == horizon_client::widgets::Kind::Field
-                && at.0 >= x
-                && at.0 < x + w
-                && at.1 >= y
-                && at.1 < y + h
-        });
+        let on_field = on_text_field(at);
         if on_field == !self.touch.keyboard_hidden {
             return;
         }
@@ -902,6 +936,56 @@ impl Game<'_> {
         // Where the touch layout's Inventory page puts it (top right by default).
         let a = self.touch_layout(batch).close_button();
         Some([a.x, a.y, a.w, a.h])
+    }
+
+    /// A long, still press in a text box that has the focus: the Paste bubble above it.
+    fn touch_hold_ended(&mut self, id: u64, now: Instant) {
+        let Some((f, at, since)) = self.touch.field_hold.take() else {
+            return;
+        };
+        if f != id || now.duration_since(since) < HOLD_TO_PASTE || !self.text_field_focused() {
+            return;
+        }
+        horizon_client::phone::ios::haptic(horizon_client::phone::ios::Haptic::Selection);
+        let rect = [(at.0 - 22.0).max(2.0), (at.1 - 32.0).max(2.0), 44.0, 20.0];
+        self.touch.paste_bubble = Some((rect, self.screen, self.title.is_some()));
+    }
+
+    /// A finger lands while the Paste bubble is up: on it, the clipboard goes into the focused
+    /// text box (as typed text) and the touch is taken; anywhere else the bubble just closes.
+    fn touch_paste_tap(&mut self, at: (f32, f32)) -> bool {
+        let Some(([x, y, w, h], screen, title)) = self.touch.paste_bubble.take() else {
+            return false;
+        };
+        if screen != self.screen || title != self.title.is_some() {
+            return false;
+        }
+        if !(at.0 >= x - 4.0 && at.0 < x + w + 4.0 && at.1 >= y - 4.0 && at.1 < y + h + 4.0) {
+            return false;
+        }
+        use horizon_client::clipboard::Clipboard;
+        let text = self.clipboard.get();
+        if !text.is_empty() {
+            self.audio.play_button_click();
+            self.ime_commit(&text);
+        }
+        true
+    }
+
+    /// The Paste bubble: a dark box with a white edge and its word, as the chat's buttons.
+    fn draw_touch_paste(&self, batch: &mut HudBatch) {
+        let Some(([x, y, w, h], screen, title)) = self.touch.paste_bubble else {
+            return;
+        };
+        if screen != self.screen || title != self.title.is_some() {
+            return;
+        }
+        let atlas = &self.gui.atlas;
+        batch.fill(atlas, x, y, w, h, rgba(255, 255, 255, 200));
+        batch.fill(atlas, x + 1.0, y + 1.0, w - 2.0, h - 2.0, rgba(0, 0, 0, 220));
+        let label = horizon_client::text::Text::literal(horizon_client::lang::get("Paste"));
+        let tw = atlas.font.width_text(&label);
+        batch.text_styled(atlas, &label, (x + (w - tw) / 2.0).round(), (y + h / 2.0 - 4.0).round(), u32::MAX, true);
     }
 
     /// A finger landed on the close button (with a little room around it).
@@ -1079,6 +1163,7 @@ impl Game<'_> {
     pub(super) fn draw_touch(&self, batch: &mut HudBatch) {
         self.draw_touch_close(batch);
         self.draw_touch_chat_buttons(batch);
+        self.draw_touch_paste(batch);
         if !self.touch_shown() || self.pad_in_menu() || self.player.is_none() {
             return;
         }

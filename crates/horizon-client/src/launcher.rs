@@ -624,6 +624,10 @@ pub enum Action {
     InstallUpdate { ipa: String, page: String },
     /// Share this file (the iPhone's share sheet; elsewhere its folder opens).
     ShareFile(PathBuf),
+    /// Exit: close the app (iPhone: to the home screen first).
+    Quit,
+    /// Paste (a long press in a text box): the clipboard's text into `type_text`.
+    Paste,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -729,7 +733,12 @@ enum Hit {
     SkinCancel,
     /// About › App icon: an alternate's name, `None` the main icon.
     AppIcon(Option<&'static str>),
+    /// The sidebar's Exit.
+    Exit,
 }
+
+/// How long a finger rests in a text box before Paste shows (iOS's long press).
+const HOLD_TO_PASTE: f32 = 0.45;
 
 /// The home screen icons (`ios/tools/app_icons.py` makes the `AppIcon-<name>` sets): name, and
 /// background, upper bars, lower bars, horizon line (0xRRGGBB).
@@ -820,6 +829,10 @@ pub struct Launcher {
     setup_height: f32,
     /// The Skin card (`skin_change`): the account's skin and a picked one.
     skin: crate::skin_change::Shared,
+    /// When the pointer went down (a long press in a text box offers Paste).
+    down_at: Option<Instant>,
+    /// The Paste bubble a long press opened (dp rect).
+    paste_bubble: Option<[f32; 4]>,
     /// The selected instance's performance preset as last read from its `horizon-phone.txt`.
     preset_cache: Option<(String, crate::phone::PhonePreset)>,
     /// The app's update check (`app_update`), kept for the run; its settings.
@@ -964,6 +977,8 @@ impl Launcher {
             update_manual: false,
             setup_height: 400.0,
             skin: Default::default(),
+            down_at: None,
+            paste_bubble: None,
             preset_cache: None,
             download: Default::default(),
         };
@@ -1178,6 +1193,7 @@ impl Launcher {
         }
         self.pointer = at;
         self.down = Some(at);
+        self.down_at = Some(Instant::now());
         self.dragging = false;
         self.last_move = None;
         self.scroll.entry(self.tab).or_default().velocity = 0.0;
@@ -1190,6 +1206,25 @@ impl Launcher {
             return None;
         }
         let down = self.down.take();
+        let held = self.down_at.take().map_or(0.0, |t| t.elapsed().as_secs_f32());
+        // The Paste bubble: a tap on it pastes, any other tap closes it.
+        if let Some(r) = self.paste_bubble.take() {
+            if !self.dragging && inside(r, at) && down.is_some_and(|d| inside(r, d)) {
+                ui_sounds::play(Sfx::Tap);
+                return Some(Action::Paste);
+            }
+        }
+        // A long, still press while typing: Paste shows above the finger, as in iOS.
+        // Not on a button (holding OK stays OK).
+        let on_button = self
+            .hits
+            .iter()
+            .any(|(r, h)| inside(*r, at) && !matches!(h, Hit::Search | Hit::Nothing));
+        if !self.dragging && held >= HOLD_TO_PASTE && self.wants_keyboard() && !on_button {
+            ui_sounds::play(Sfx::Tap);
+            self.paste_bubble = Some([at.0 - 40.0, (at.1 - 58.0).max(4.0), 80.0, 38.0]);
+            return None;
+        }
         if self.dragging {
             self.dragging = false;
             // No fling when the finger rested before letting go.
@@ -1336,6 +1371,10 @@ impl Launcher {
                 s.slim = !s.slim;
             }
             Hit::SkinUpload => crate::skin_change::upload(&self.skin),
+            Hit::Exit => {
+                ui_sounds::play(Sfx::Close);
+                return Some(Action::Quit);
+            }
             Hit::SkinCancel => {
                 let mut s = self.skin.lock().unwrap();
                 s.picked = None;
@@ -1738,6 +1777,11 @@ impl Launcher {
         if self.modal.is_some() {
             self.draw_modal(ui, t);
         }
+        if let Some([x, y, w, h]) = self.paste_bubble {
+            ui.rounded(x, y, w, h, h / 2.0, color::PLATE());
+            ui.border(x, y, w, h, h / 2.0, color::BORDER());
+            ui.text_line(Face::Medium, 15.0, h, x + (w - ui.measure(Face::Medium, 15.0, "Paste")) / 2.0, y, color::TEXT(), "Paste");
+        }
         self.draw_launch(ui);
     }
 
@@ -1784,6 +1828,13 @@ impl Launcher {
         ui.rounded(lx, ly + 16.0, 5.0, 8.0, 1.0, color::with_alpha(color::TEXT(), 0.3));
         ui.rounded(lx + 12.0, ly + 16.0, 5.0, 8.0, 1.0, color::with_alpha(color::TEXT(), 0.3));
         ui.text(Face::SemiBold, 22.0, lx + 32.0, ly - 4.0, color::TEXT(), "Horizon");
+        // Exit: closes the app (no swiping it away).
+        let ew = ui.measure(Face::Medium, 13.0, "Exit") + 24.0;
+        let er = [width - PAD - ew, ly - 6.0, ew, 28.0];
+        if er[0] > lx + 32.0 + ui.measure(Face::SemiBold, 22.0, "Horizon") + 8.0 {
+            small_button(ui, er, "Exit", inside(er, self.pointer) && self.down.is_some());
+            self.hits.push((er, Hit::Exit));
+        }
         let mut y = ly + 44.0;
         ui.text(Face::Mono, 11.0, PAD, y, color::MUTED(), "INSTANCES");
         y += 26.0;
@@ -3478,6 +3529,32 @@ mod tests {
         home.set_native(&inst, "zoom", false);
         assert!(!home.native_on(&inst, "zoom"));
         assert!(home.native_on(&home.instances()[0], "zoom"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_long_press_while_typing_offers_paste_and_exit_quits() {
+        crate::ui_sounds::mute();
+        let root = temp("paste");
+        let mut launcher = Launcher::new(&root);
+        // Not typing: a long press is no Paste.
+        launcher.pointer_down((500.0, 500.0));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert_eq!(launcher.pointer_up((500.0, 500.0)), None);
+        assert!(launcher.paste_bubble.is_none());
+        launcher.modal = Some(Modal::Name { rename: None, text: String::new() });
+        launcher.pointer_down((500.0, 500.0));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert_eq!(launcher.pointer_up((500.0, 500.0)), None);
+        let r = launcher.paste_bubble.expect("Paste shows");
+        let at = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        launcher.pointer_down(at);
+        assert_eq!(launcher.pointer_up(at), Some(Action::Paste));
+        assert!(launcher.paste_bubble.is_none());
+        launcher.type_text("pasted");
+        assert!(matches!(&launcher.modal, Some(Modal::Name { text, .. }) if text == "pasted"));
+        launcher.modal = None;
+        assert_eq!(launcher.tap(Hit::Exit), Some(Action::Quit));
         let _ = fs::remove_dir_all(&root);
     }
 

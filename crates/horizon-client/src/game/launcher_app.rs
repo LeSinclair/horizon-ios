@@ -205,6 +205,21 @@ impl LauncherApp {
                     super::packs::open_uri(&dir.to_string_lossy());
                 }
             }
+            // Exit: everything the launcher keeps is saved as it changes.
+            Some(Action::Quit) => horizon_client::phone::ios::go_home(),
+            Some(Action::Paste) => {
+                #[cfg(target_os = "ios")]
+                let text = horizon_ios::paste_text().unwrap_or_default();
+                #[cfg(not(target_os = "ios"))]
+                let text = {
+                    use horizon_client::clipboard::Clipboard;
+                    horizon_client::clipboard::SystemClipboard::default().get()
+                };
+                let text: String = text.chars().filter(|c| !c.is_control()).collect();
+                if !text.is_empty() {
+                    self.launcher.type_text(&text);
+                }
+            }
             Some(Action::CopyText(text)) => {
                 #[cfg(target_os = "ios")]
                 horizon_ios::copy_text(&text);

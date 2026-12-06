@@ -10,6 +10,17 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// When the app went to the background (`Some` while there), and when it came back.
+/// Save and Exit to Home Screen was pressed: when the closing save is done the app goes to the
+/// home screen and ends, instead of the event loop just stopping.
+static HOME_AFTER_SAVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The pause screen's Exit to Home Screen button's label.
+const HOME_LABEL: &str = "Save & Exit to Home";
+
+/// Whether the closing save just done was Exit to Home Screen's (once).
+pub(super) fn take_home_after_save() -> bool {
+    HOME_AFTER_SAVE.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
 static BACKGROUND: Mutex<(Option<Instant>, Option<Instant>)> = Mutex::new((None, None));
 
 /// Whether the app came back from the background less than `within` ago.
@@ -338,6 +349,51 @@ impl Game<'_> {
             && self.title.is_none()
             && (self.friends_view().shown || self.invite_address().is_some());
         shown.then(|| [w - 66.0, 6.0, 60.0, 20.0])
+    }
+
+    /// Save & Exit to Home (iPhone, pause screen): top right, left of Invite when that shows.
+    fn home_rect(&self, w: f32) -> Option<[f32; 4]> {
+        if !ON || self.screen != super::Screen::Paused || self.title.is_some() {
+            return None;
+        }
+        let label = horizon_client::text::Text::literal(horizon_client::lang::get(HOME_LABEL));
+        let bw = (self.gui.atlas.font.width_text(&label) + 16.0).ceil();
+        let right = self.invite_rect(w).map_or(w - 6.0, |r| r[0] - 4.0);
+        Some([right - bw, 6.0, bw, 20.0])
+    }
+
+    pub(super) fn draw_home_button(&self, batch: &mut HudBatch) {
+        let Some([x, y, w, h]) = self.home_rect(batch.width) else {
+            return;
+        };
+        let hover = horizon_client::ui::hovered(self.cursor, x, y, w, h);
+        horizon_client::widgets::record(HOME_LABEL, [x, y, w, h], true);
+        horizon_client::ui::button(
+            batch,
+            &self.gui.atlas,
+            x,
+            y,
+            w,
+            h,
+            &horizon_client::text::Text::literal(horizon_client::lang::get(HOME_LABEL)),
+            true,
+            hover,
+        );
+    }
+
+    /// A click on the pause screen: true when it was Save & Exit to Home's. The world saves
+    /// (or the server is left) as when the app is closed, then the home screen shows.
+    pub(super) fn home_click(&mut self, w: f32) -> horizon_client::Result<bool> {
+        let Some([x, y, bw, bh]) = self.home_rect(w) else {
+            return Ok(false);
+        };
+        if !horizon_client::ui::hovered(self.cursor, x, y, bw, bh) {
+            return Ok(false);
+        }
+        self.audio.play_button_click();
+        HOME_AFTER_SAVE.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.begin_closing_save(true)?;
+        Ok(true)
     }
 
     pub(super) fn draw_invite_button(&self, batch: &mut HudBatch) {

@@ -408,7 +408,7 @@ impl Game<'_> {
             (b.width, b.height)
         };
         // iPhone: the Invite button in the corner.
-        if self.invite_click(w) {
+        if self.invite_click(w) || self.home_click(w)? {
             return Ok(());
         }
         let links = !self.server_links().is_empty();

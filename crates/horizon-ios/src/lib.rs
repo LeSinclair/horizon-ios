@@ -535,8 +535,18 @@ pub fn app_group_dir() -> Option<std::path::PathBuf> {
     imp::app_group_dir()
 }
 
+/// Close the app the way the home gesture does: back to the home screen, then the process ends
+/// (about half a second later). Elsewhere the process ends at once. Call it with everything
+/// saved; on the main thread.
+pub fn go_home() -> ! {
+    imp::go_home()
+}
+
 #[cfg(not(target_os = "ios"))]
 mod imp {
+    pub fn go_home() -> ! {
+        std::process::exit(0)
+    }
     pub fn haptic(_kind: super::Haptic) {}
     pub fn share_invite(_message: &str, _link: &str) -> bool {
         false
@@ -700,7 +710,7 @@ mod imp {
     mod nearby;
     pub use nearby::{nearby_browse, nearby_host, nearby_hosts, nearby_join, nearby_stop_hosting};
     mod extras;
-    pub use extras::{app_group_dir, app_icon, pick_image, set_app_icon, take_picked_image};
+    pub use extras::{app_group_dir, app_icon, go_home, pick_image, set_app_icon, take_picked_image};
 
     /// The display link `request_high_frame_rate` made (null before), whose frame rate range
     /// `set_frame_rate` changes. Only touched on the main thread.

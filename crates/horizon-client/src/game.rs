@@ -7922,6 +7922,7 @@ impl Game<'_> {
         self.draw_phone_indicator(&mut batch);
         self.draw_pause_info(&mut batch);
         self.draw_invite_button(&mut batch);
+        self.draw_home_button(&mut batch);
         self.draw_log_viewer(&mut batch);
         self.draw_margin_preview(&mut batch);
         self.draw_idle_dim(&mut batch);
@@ -17432,6 +17433,8 @@ impl Game<'_> {
         }
         if self.pending_save.is_some() {
             match self.poll_closing_save() {
+                // Save & Exit to Home: the home screen, then the process ends.
+                Ok(true) if phone::take_home_after_save() => horizon_client::phone::ios::go_home(),
                 Ok(true) => event_loop.exit(),
                 Ok(false) => {
                     if let Some(window) = &self.window {

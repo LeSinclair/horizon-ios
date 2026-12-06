@@ -282,3 +282,23 @@ pub fn app_group_dir() -> Option<PathBuf> {
         None
     }
 }
+
+/// Back to the home screen (`-[UIApplication suspend]`, what the home gesture runs; not public
+/// API, fine for a sideloaded app), then the process ends once the animation has had its time.
+pub fn go_home() -> ! {
+    // Safety: UIApplication on the main thread; `suspend` only when it answers to it.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
+        let suspend = sel!(suspend);
+        if !app.is_null() {
+            let answers: Bool = msg_send![app, respondsToSelector: suspend];
+            if answers.as_bool() {
+                let _: () = msg_send![app, suspend];
+                // The animation is SpringBoard's: the app only waits for it to get going, then
+                // ends while iOS still lets a backgrounded app run.
+                std::thread::sleep(std::time::Duration::from_millis(600));
+            }
+        }
+    }
+    std::process::exit(0)
+}
