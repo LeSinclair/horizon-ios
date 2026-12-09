@@ -1425,6 +1425,9 @@ pub enum Page {
     SplitProfiles,
     /// Splitscreen: enable joining on this computer.
     SplitSetup,
+    /// **Horizon addition:** resource or shader packs from Modrinth (`modrinth_screen`), from
+    /// the pack screen's Get Packs... or the Shader Packs page's Get Shaders....
+    Modrinth(crate::modrinth::PackKind),
 }
 #[derive(Clone, Debug, PartialEq)]
 enum Act {
@@ -1652,6 +1655,8 @@ pub struct OptionsUi {
     pub pack_selection: Vec<String>,
     /// The open pack screen, made at its first frame.
     pub pack_screen: Option<crate::pack_screen::PackScreen>,
+    /// The open Modrinth finder (`Page::Modrinth`).
+    modrinth_screen: Option<crate::modrinth_screen::ModrinthScreen>,
     /// The Packs page is Create World's Data Packs screen on this folder.
     data_pack_dir: Option<std::path::PathBuf>,
     /// The game's resources, for the built-in data pack's icon.
@@ -1719,6 +1724,7 @@ impl Default for OptionsUi {
             pack_infos: Vec::new(),
             pack_selection: Vec::new(),
             pack_screen: None,
+            modrinth_screen: None,
             data_pack_dir: None,
             data_pack_resources: Default::default(),
             data_pack_stamp: (Vec::new(), Instant::now()),
@@ -2180,7 +2186,31 @@ impl OptionsUi {
     /// Whether the resource pack screen is open (not Create World's data packs on the same
     /// page).
     pub fn resource_packs_open(&self) -> bool {
-        self.page() == Page::Packs && self.data_pack_dir.is_none()
+        match self.page() {
+            Page::Packs => self.data_pack_dir.is_none(),
+            // Packs got there show when Done goes back (the folder watcher keeps looking).
+            Page::Modrinth(crate::modrinth::PackKind::Resource) => true,
+            _ => false,
+        }
+    }
+    /// Opens the Modrinth finder for `kind` over the current page.
+    fn open_modrinth(&mut self, kind: crate::modrinth::PackKind) {
+        let dir = std::env::current_dir().unwrap_or_default().join(kind.folder());
+        let (w, h) = (self.size.0 as i32, self.size.1 as i32);
+        self.modrinth_screen = Some(crate::modrinth_screen::ModrinthScreen::new(kind, dir, w, h, self.in_world));
+        self.push(Page::Modrinth(kind));
+    }
+    /// The Modrinth finder at this GUI size.
+    fn modrinth(&mut self, size: (f32, f32)) -> Option<&mut crate::modrinth_screen::ModrinthScreen> {
+        let Page::Modrinth(_) = self.page() else {
+            return None;
+        };
+        let p = self.modrinth_screen.as_mut()?;
+        let (w, h) = (size.0 as i32, size.1 as i32);
+        if p.width != w || p.height != h {
+            p.resize(w, h);
+        }
+        Some(p)
     }
     /// The packs in `resourcepacks/` changed while the pack screen is open
     /// (`PackSelectionScreen`'s directory watcher): the screen is made again over
@@ -2206,6 +2236,10 @@ impl OptionsUi {
                 Page::Language => true,
                 Page::Packs => self
                     .pack_screen
+                    .as_ref()
+                    .is_some_and(|p| p.search_focused()),
+                Page::Modrinth(_) => self
+                    .modrinth_screen
                     .as_ref()
                     .is_some_and(|p| p.search_focused()),
                 _ => self.settings_search_active(),
@@ -2387,6 +2421,7 @@ impl OptionsUi {
                     }
                 }
                 Action::OpenShaderFolder => events.push(Event::OpenShaderPackFolder),
+                Action::GetShaders => self.open_modrinth(crate::modrinth::PackKind::Shader),
                 Action::OpenClassic => self.push(Page::Video),
                 // The Iris-style Shader Packs page's Apply and Done.
                 Action::SetShaderPack(pick) => {
@@ -2441,6 +2476,7 @@ impl OptionsUi {
             Page::Language => "options.language.title",
             Page::Font => "options.font.title",
             Page::Packs => "resourcePack.title",
+            Page::Modrinth(_) => "Modrinth",
             Page::Mods => "horizon.pages.mods",
             Page::NativeMod(_) => "Mod Settings",
             Page::ShaderPacks => "horizon.pages.shader_packs",
@@ -3726,6 +3762,17 @@ impl OptionsUi {
                 .draw(batch, atlas, cursor, self.in_world, self.pad_style);
             return;
         }
+        if matches!(self.page(), Page::Modrinth(_)) {
+            ui::menu_background(batch, atlas, 0.0, 0.0, w, h, self.in_world);
+            let m = crate::screen_draw::Measure(&atlas.font);
+            let mouse = (cursor.0.floor() as i32, cursor.1.floor() as i32);
+            if let Some(p) = self.modrinth((w, h)) {
+                p.tick();
+                let draws = p.draw(&m, mouse);
+                crate::screen_draw::paint(batch, atlas, &draws);
+            }
+            return;
+        }
         if self.page() == Page::Packs {
             self.watch_data_packs(atlas, (w, h));
             ui::menu_background(batch, atlas, 0.0, 0.0, w, h, self.in_world);
@@ -4085,7 +4132,33 @@ impl OptionsUi {
                     None => Event::OpenPackFolder,
                 }),
                 crate::pack_screen::Action::Done => events.extend(self.back(s)),
+                crate::pack_screen::Action::GetMore => {
+                    self.open_modrinth(crate::modrinth::PackKind::Resource);
+                }
                 crate::pack_screen::Action::None => {}
+            }
+            return events;
+        }
+        if matches!(self.page(), Page::Modrinth(_)) {
+            let mut events = Vec::new();
+            let m = crate::screen_draw::Measure(&atlas.font);
+            let Some(p) = self.modrinth(size) else {
+                return events;
+            };
+            if drag {
+                p.drag(y as f64);
+                return events;
+            }
+            if right {
+                return events;
+            }
+            match p.click(&m, x as f64, y as f64) {
+                crate::modrinth_screen::Action::Click => events.push(Event::ButtonClick),
+                crate::modrinth_screen::Action::Done => {
+                    events.push(Event::ButtonClick);
+                    events.extend(self.back(s));
+                }
+                crate::modrinth_screen::Action::None => {}
             }
             return events;
         }
@@ -4393,6 +4466,9 @@ impl OptionsUi {
         if let Some(p) = &mut self.pack_screen {
             p.release();
         }
+        if let Some(p) = &mut self.modrinth_screen {
+            p.release();
+        }
         // AbstractSliderButton suppresses the press sound and plays once on
         // release, even if the pointer has left the widget or its value stayed.
         let slider = self.dragging.take().is_some() | self.shader_dragging.take().is_some();
@@ -4470,7 +4546,8 @@ impl OptionsUi {
             return self.graphics_events(s, actions);
         }
         let plain = self.resource_error.is_none()
-            && !(self.pack_screen.is_some() && self.stack.last() == Some(&Page::Packs));
+            && !(self.pack_screen.is_some() && self.stack.last() == Some(&Page::Packs))
+            && !matches!(self.page(), Page::Modrinth(_));
         // A finger dragging the list only scrolls it (never cycles what is under it).
         if !plain || ui::touch_scroll() {
             self.scroll_at(s, size, cursor, amount);
@@ -4548,6 +4625,10 @@ impl OptionsUi {
             self.graphics.scroll(level, s, size.1, amount);
             return;
         }
+        if let Some(p) = self.modrinth(size) {
+            p.scroll(amount as f64);
+            return;
+        }
         match &mut self.pack_screen {
             Some(p) if self.stack.last() == Some(&Page::Packs) => {
                 p.scroll(cursor.0 as f64, cursor.1 as f64, amount as f64)
@@ -4609,6 +4690,7 @@ impl OptionsUi {
                     &self.pack_selection,
                 );
                 screen.changed = std::mem::take(&mut self.pack_reselected);
+                screen.get_more = self.data_pack_dir.is_none() && !self.split_guest;
                 self.pack_screen = Some(screen);
             }
         }
@@ -4683,6 +4765,15 @@ impl OptionsUi {
                     events.push(Event::Language(code));
                 }
             }
+            Page::Modrinth(kind) => {
+                // Shader packs got there: list them again (resource packs: the folder watcher).
+                if let Some(p) = self.modrinth_screen.take()
+                    && p.installs() > 0
+                    && kind == crate::modrinth::PackKind::Shader
+                {
+                    events.push(Event::ListShaderPacks);
+                }
+            }
             Page::Packs => {
                 // PackSelectionScreen.onClose: PackSelectionModel.commit.
                 let data = self.data_pack_dir.take();
@@ -4721,6 +4812,12 @@ impl OptionsUi {
             p.type_text(&crate::screen_draw::Measure(&atlas.font), text);
             return;
         }
+        if matches!(self.page(), Page::Modrinth(_))
+            && let Some(p) = &mut self.modrinth_screen
+        {
+            p.type_text(&crate::screen_draw::Measure(&atlas.font), text);
+            return;
+        }
         if self.page() == Page::Language {
             self.language_search.insert_text(text);
             self.scroll = 0.0;
@@ -4744,6 +4841,12 @@ impl OptionsUi {
         }
         if self.page() == Page::Packs
             && let Some(p) = &mut self.pack_screen
+        {
+            let m = crate::screen_draw::Measure(&atlas.font);
+            return p.shortcut(&m, shortcut, clipboard);
+        }
+        if matches!(self.page(), Page::Modrinth(_))
+            && let Some(p) = &mut self.modrinth_screen
         {
             let m = crate::screen_draw::Measure(&atlas.font);
             return p.shortcut(&m, shortcut, clipboard);
@@ -4827,6 +4930,19 @@ impl OptionsUi {
                 self.resource_error = None;
             }
             return Vec::new();
+        }
+        if matches!(self.page(), Page::Modrinth(_))
+            && key != K::Escape
+            && let Some(p) = &mut self.modrinth_screen
+        {
+            let m = crate::screen_draw::Measure(&atlas.font);
+            if key == K::Backspace && p.search_focused() {
+                p.erase(&m, 1);
+                return Vec::new();
+            }
+            if p.key(&m, key, shift, false) {
+                return Vec::new();
+            }
         }
         if self.page() == Page::Packs
             && let Some(p) = &mut self.pack_screen

@@ -1089,6 +1089,8 @@ pub enum Action {
     /// Open the picked shader pack's own settings.
     ShaderPackSettings,
     OpenShaderFolder,
+    /// **Horizon addition:** Get Shaders... on the Shader Packs page (the Modrinth finder).
+    GetShaders,
     /// Vanilla's Video Settings screen, every option of it.
     OpenClassic,
     /// The Shader Packs page (laid out as Iris's): the Shaders: Enabled row, a pack picked in

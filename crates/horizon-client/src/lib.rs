@@ -67,7 +67,7 @@ pub mod app_update;
 pub mod safe_start;
 pub mod mod_config;
 pub mod log_bundle;
-pub mod modrinth;
+pub use horizon_client_render::modrinth;
 pub mod game_files;
 pub mod game_mode_switcher;
 pub mod game_rules_screen;

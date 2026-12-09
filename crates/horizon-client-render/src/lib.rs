@@ -51,6 +51,8 @@ pub mod mesher;
 pub mod minimap;
 pub mod mipmap;
 pub mod mod_list;
+pub mod modrinth;
+pub mod modrinth_screen;
 pub mod model_library;
 pub mod models;
 pub mod msa;

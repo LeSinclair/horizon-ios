@@ -904,16 +904,18 @@ pub(super) fn iris_bounds(h: f32) -> (f32, f32) {
 pub(super) fn iris_content(s: &Settings) -> f32 {
     (s.shader_packs.len() as f32 + 2.0) * IRIS_ROW + 8.0
 }
-/// The two button rows under the list: Open Shader Pack Folder… and Shader Pack Settings…, then
-/// Cancel, Apply and Done (Iris's 152 and 100 wide buttons, narrower on a small screen).
-fn iris_buttons(w: f32, h: f32) -> [([f32; 3], Action); 5] {
-    let half = (152.0f32).min((w - 16.0) / 2.0 - 2.0);
+/// The two button rows under the list: Open Shader Pack Folder…, Get Shaders… (Horizon's
+/// Modrinth finder) and Shader Pack Settings…, then Cancel, Apply and Done (Iris's 152 and 100
+/// wide buttons, narrower on a small screen).
+fn iris_buttons(w: f32, h: f32) -> [([f32; 3], Action); 6] {
+    let wide = (152.0f32).min((w - 16.0) / 3.0 - 3.0);
     let third = (100.0f32).min((w - 16.0) / 3.0 - 3.0);
     let cx = (w / 2.0).floor();
     let (upper, lower) = (h - 51.0, h - 27.0);
     [
-        ([cx - 2.0 - half, upper, half], Action::OpenShaderFolder),
-        ([cx + 2.0, upper, half], Action::ShaderPackSettings),
+        ([cx - wide / 2.0 - 4.0 - wide, upper, wide], Action::OpenShaderFolder),
+        ([cx - wide / 2.0, upper, wide], Action::GetShaders),
+        ([cx + wide / 2.0 + 4.0, upper, wide], Action::ShaderPackSettings),
         ([cx - third / 2.0 - 4.0 - third, lower, third], Action::IrisCancel),
         ([cx - third / 2.0, lower, third], Action::IrisApply),
         ([cx + third / 2.0 + 4.0, lower, third], Action::IrisDone),
@@ -1115,7 +1117,11 @@ impl GraphicsUi {
                 continue;
             };
             let (label, active) = match action {
+                // Three buttons share the row: shorter labels when it is narrow (a phone).
+                Action::OpenShaderFolder if wd.w < 148.0 => ("Open Folder...", true),
                 Action::OpenShaderFolder => ("Open Shader Pack Folder...", true),
+                Action::GetShaders => ("Get Shaders...", true),
+                Action::ShaderPackSettings if wd.w < 148.0 => ("Pack Settings...", iris_settings_active(s)),
                 Action::ShaderPackSettings => ("Shader Pack Settings...", iris_settings_active(s)),
                 Action::IrisCancel => ("gui.cancel", true),
                 Action::IrisApply => ("Apply", true),

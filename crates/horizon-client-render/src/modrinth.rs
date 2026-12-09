@@ -83,7 +83,8 @@ pub struct State {
 
 pub type Shared = Arc<Mutex<State>>;
 
-pub(crate) fn encode(s: &str) -> String {
+/// Percent-encodes `s` for a URL query value.
+pub fn encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         match b {
@@ -153,7 +154,7 @@ pub fn pick_file(json: &str) -> Result<(String, String), String> {
 }
 
 fn agent() -> ureq::Agent {
-    let version = crate::app_update::current_version().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
+    let version = horizon_ios::app_version().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
     ureq::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_secs(10))
         .timeout_read(std::time::Duration::from_secs(30))

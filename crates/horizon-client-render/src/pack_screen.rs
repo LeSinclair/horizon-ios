@@ -293,7 +293,7 @@ enum Focus {
     None,
     Search,
     List(usize),
-    /// Open Pack Folder (0) or Done (1).
+    /// Open Pack Folder (0), Done (1) or Get Packs (2).
     Button(usize),
 }
 
@@ -313,6 +313,8 @@ pub enum Action {
     OpenFolder,
     /// The Done button (`onClose`: commit).
     Done,
+    /// **Horizon addition:** Get Packs... (Modrinth).
+    GetMore,
 }
 
 /// The pack screen and its state.
@@ -334,6 +336,9 @@ pub struct PackScreen {
     pub changed: bool,
     /// The packs' icons by their [`icon_texture`].
     icons: HashMap<String, Arc<[u8]>>,
+    /// **Horizon addition:** a third footer button, Get Packs..., which opens the Modrinth
+    /// finder (resource packs only, not Create World's data packs).
+    pub get_more: bool,
 }
 
 fn tr(key: &str) -> Text {
@@ -375,6 +380,7 @@ impl PackScreen {
             lists: [List::new(false, height - 66), List::new(true, height - 66)],
             confirm: None,
             changed: false,
+            get_more: false,
         };
         s.reposition(m);
         s.populate(None);
@@ -394,12 +400,19 @@ impl PackScreen {
         let cell = |w: i32| lx + (0.5 * (col - w) as f32) as i32;
         [(cell(tw), 4), (cell(dw), 17), (cell(200), 30)]
     }
-    /// The footer's two buttons.
-    fn footer(&self) -> [(i32, i32); 2] {
+    /// The footer's buttons (x, y, width): Open Pack Folder, Done, then Get Packs when shown
+    /// (between them, three narrower ones on a small screen).
+    fn footer(&self) -> Vec<(i32, i32, i32)> {
+        let y = self.height - 33 + (0.5f32 * 13.0).round() as i32;
+        if self.get_more {
+            let bw = 150.min((self.width - 20) / 3 - 6).max(60);
+            let total = bw * 3 + 16;
+            let x = (self.width - total).max(0) / 2;
+            return vec![(x, y, bw), (x + 2 * (bw + 8), y, bw), (x + bw + 8, y, bw)];
+        }
         let frame = self.width.max(308);
         let x = (0.5 * (frame - 308) as f32) as i32;
-        let y = self.height - 33 + (0.5f32 * 13.0).round() as i32;
-        [(x, y), (x + 158, y)]
+        vec![(x, y, 150), (x + 158, y, 150)]
     }
     /// `repositionElements`.
     fn reposition(&mut self, m: &Measure) {
@@ -514,13 +527,13 @@ impl PackScreen {
     /// Whether a left click activates a footer or confirmation button.
     /// Pack entries and the search field do not play widget click sounds.
     pub fn button_at(&self, m: &Measure, x: f64, y: f64) -> bool {
-        let buttons = if let Some(c) = &self.confirm {
-            self.confirm_layout(m, c).2
+        let buttons: Vec<(i32, i32, i32)> = if let Some(c) = &self.confirm {
+            self.confirm_layout(m, c).2.into_iter().map(|(bx, by)| (bx, by, 150)).collect()
         } else {
             self.footer()
         };
-        buttons.into_iter().any(|(bx, by)| {
-            x >= bx as f64 && y >= by as f64 && x < (bx + 150) as f64 && y < (by + 20) as f64
+        buttons.into_iter().any(|(bx, by, bw)| {
+            x >= bx as f64 && y >= by as f64 && x < (bx + bw) as f64 && y < (by + 20) as f64
         })
     }
     /// A left click (`Screen.mouseClicked`).
@@ -581,13 +594,13 @@ impl PackScreen {
             }
             return Action::None;
         }
-        for (i, (bx, by)) in self.footer().into_iter().enumerate() {
-            if x >= bx as f64 && y >= by as f64 && x < (bx + 150) as f64 && y < (by + 20) as f64 {
+        for (i, (bx, by, bw)) in self.footer().into_iter().enumerate() {
+            if x >= bx as f64 && y >= by as f64 && x < (bx + bw) as f64 && y < (by + 20) as f64 {
                 self.set_focus(Focus::Button(i));
-                return if i == 0 {
-                    Action::OpenFolder
-                } else {
-                    Action::Done
+                return match i {
+                    0 => Action::OpenFolder,
+                    1 => Action::Done,
+                    _ => Action::GetMore,
                 };
             }
         }
@@ -863,13 +876,14 @@ impl PackScreen {
         for side in 0..2 {
             self.draw_list(&mut out, m, side, mouse);
         }
-        for (i, (bx, by)) in self.footer().into_iter().enumerate() {
-            let hover = d::inside(mouse, bx, by, 150, 20);
-            let label = tr(if i == 0 {
-                "pack.openFolder"
-            } else {
-                "gui.done"
-            });
+        for (i, (bx, by, bw)) in self.footer().into_iter().enumerate() {
+            let hover = d::inside(mouse, bx, by, bw, 20);
+            let label = match i {
+                0 => tr("pack.openFolder"),
+                1 => tr("gui.done"),
+                _ => Text::literal("Get Packs..."),
+            };
+            let label = if m.width(&label) > bw - 6 { d::clip(m, &label, bw - 6) } else { label };
             // The cursor follows the mouse; the highlight also keyboard focus.
             crate::widgets::widget_cursor(hover, true);
             d::button(
@@ -878,7 +892,7 @@ impl PackScreen {
                 &label,
                 bx,
                 by,
-                150,
+                bw,
                 20,
                 true,
                 hover || self.focus == Focus::Button(i),
@@ -1205,17 +1219,15 @@ mod click_sound_tests {
             screen.search.x as f64 + 1.0,
             screen.search.y as f64 + 1.0
         ));
+        assert_eq!(screen.footer().len(), 2);
+        screen.get_more = true;
         let buttons = screen.footer();
-        for (i, (x, y)) in buttons.into_iter().enumerate() {
+        for (i, (x, y, w)) in buttons.into_iter().enumerate() {
             assert!(screen.button_at(&m, x as f64 + 1.0, y as f64 + 1.0));
-            assert!(!screen.button_at(&m, (x + 150) as f64, (y + 20) as f64));
+            assert!(!screen.button_at(&m, (x + w) as f64, (y + 20) as f64));
             assert_eq!(
                 screen.click(&m, x as f64 + 1.0, y as f64 + 1.0),
-                if i == 0 {
-                    Action::OpenFolder
-                } else {
-                    Action::Done
-                }
+                [Action::OpenFolder, Action::Done, Action::GetMore][i]
             );
         }
         screen.confirm = Some(Confirm {

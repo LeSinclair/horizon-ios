@@ -14,6 +14,11 @@ impl Game<'_> {
         if self.dialog_open() {
             return self.dialog_has_text_field();
         }
+        // The options' search boxes (packs, Modrinth, language, settings search), from the
+        // title or the pause menu: the phone keyboard needs this to show.
+        if self.screen == Screen::Options {
+            return self.ui.options.typing();
+        }
         if let Some(title) = self.title.as_mut() {
             return title.focused_field().is_some();
         }
