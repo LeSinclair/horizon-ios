@@ -3768,7 +3768,8 @@ impl OptionsUi {
             let mouse = (cursor.0.floor() as i32, cursor.1.floor() as i32);
             if let Some(p) = self.modrinth((w, h)) {
                 p.tick();
-                let draws = p.draw(&m, mouse);
+                let mut draws = p.draw(&m, mouse);
+                p.bind_icons(&mut draws, atlas, &mut batch.patches);
                 crate::screen_draw::paint(batch, atlas, &draws);
             }
             return;
@@ -4932,7 +4933,6 @@ impl OptionsUi {
             return Vec::new();
         }
         if matches!(self.page(), Page::Modrinth(_))
-            && key != K::Escape
             && let Some(p) = &mut self.modrinth_screen
         {
             let m = crate::screen_draw::Measure(&atlas.font);
@@ -4941,6 +4941,16 @@ impl OptionsUi {
                 return Vec::new();
             }
             if p.key(&m, key, shift, false) {
+                return Vec::new();
+            }
+            // A key's own text types into the search box (it reached no other field).
+            if p.search_focused() && key != K::Escape {
+                if let Some(t) = text {
+                    let typed: String = t.chars().filter(|c| !c.is_control()).collect();
+                    if !typed.is_empty() {
+                        p.type_text(&m, &typed);
+                    }
+                }
                 return Vec::new();
             }
         }

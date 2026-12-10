@@ -383,6 +383,16 @@ impl<'a> Ui<'a> {
         self.batch
             .fill_gradient(self.atlas, (x * k, y * k, w * k, h * k), top, bottom);
     }
+    /// An atlas sprite stretched over a rectangle in dp; false when the atlas hasn't it.
+    pub(crate) fn sprite(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32) -> bool {
+        if !self.atlas.sprites.contains_key(name) {
+            return false;
+        }
+        let k = self.density / self.scale;
+        self.batch
+            .sprite_scaled(self.atlas, name, x * k, y * k, w * k, h * k, u32::MAX);
+        true
+    }
     /// Move rasterized glyphs into the batch's atlas uploads (real frames only).
     pub fn finish(self) {
         let pending = with_cache(self.atlas, |c| std::mem::take(&mut c.pending));

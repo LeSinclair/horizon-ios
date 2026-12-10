@@ -17029,6 +17029,12 @@ impl Game<'_> {
                     }
                     if let PhysicalKey::Code(key) = event.physical_key {
                         self.options_key(key, event.text.as_deref())?;
+                    } else if let Some(text) = event.text.as_deref() {
+                        // The iPhone's on-screen keyboard: its letters come with no key
+                        // code, only their text (winit's `insertText:`).
+                        if self.ui.options.typing() {
+                            self.ui.options.type_text(&self.gui.atlas, text);
+                        }
                     }
                 }
                 WindowEvent::KeyboardInput { event, .. }

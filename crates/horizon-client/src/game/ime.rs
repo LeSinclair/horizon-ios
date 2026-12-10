@@ -113,7 +113,10 @@ impl Game<'_> {
         if self.dialog_type(&text) {
             return;
         }
-        if self.title.is_some() {
+        if self.screen == Screen::Options {
+            // The options' search boxes, from the title or the pause menu.
+            self.ui.options.type_text(&self.gui.atlas, &text);
+        } else if self.title.is_some() {
             self.title_edit(Some(&text), false);
         } else if self.book.is_some() {
             self.book_input(None, Some(&text));

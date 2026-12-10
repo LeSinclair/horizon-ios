@@ -726,6 +726,15 @@ enum Hit {
     ModrinthKind(crate::modrinth::PackKind),
     ModrinthGet(String),
     ModrinthRetry,
+    /// Modrinth's order, a group (tag) on or off, all groups off, "26.3 only", the groups
+    /// shown or hidden, the next (true) or previous page, the page size.
+    ModrinthSort(crate::modrinth::Sort),
+    ModrinthGroup(String),
+    ModrinthAnyGroup,
+    ModrinthThisVersion,
+    ModrinthGroups,
+    ModrinthPage(bool),
+    ModrinthPerPage,
     /// Skin card: pick from Photos (true) or Files, switch arms, use the picked skin, drop it.
     SkinPick(bool),
     SkinArms,
@@ -822,7 +831,10 @@ pub struct Launcher {
     /// Actions for the app besides the one a tap returns (the code copied before the page opens).
     pending_actions: Vec<Action>,
     modrinth: crate::modrinth::Shared,
-    modrinth_kind: crate::modrinth::PackKind,
+    /// The Modrinth search shown (its words follow the search field once typed).
+    modrinth_query: crate::modrinth::Query,
+    /// The Modrinth groups' chips are shown.
+    modrinth_groups: bool,
     /// The packs installed from Modrinth, for the kind and the count of finished installs.
     modrinth_installed: Option<(crate::modrinth::PackKind, usize, HashMap<String, String>)>,
     /// Setup's height as last drawn (its list scrolls).
@@ -968,7 +980,8 @@ impl Launcher {
             copied_code: None,
             pending_actions: Vec::new(),
             modrinth: Arc::default(),
-            modrinth_kind: crate::modrinth::PackKind::Resource,
+            modrinth_query: crate::modrinth::Query::new(crate::modrinth::PackKind::Resource),
+            modrinth_groups: false,
             modrinth_installed: None,
             update: update_state(crate::app_update::Prefs::load(&home_root).channel),
             update_prefs: crate::app_update::Prefs::load(&home_root),
@@ -1488,16 +1501,70 @@ impl Launcher {
                 }
             }
             Hit::ModrinthKind(kind) => {
-                self.modrinth_kind = kind;
+                if self.modrinth_query.kind != kind {
+                    // Groups belong to one kind.
+                    self.modrinth_query.kind = kind;
+                    self.modrinth_query.groups.clear();
+                    self.modrinth_query.page = 0;
+                }
                 self.scroll.entry(Tab::Browse).or_default().offset = 0.0;
             }
             Hit::ModrinthRetry => {
-                crate::modrinth::search(&self.modrinth, self.modrinth_kind, &self.search.clone());
+                crate::modrinth::search(&self.modrinth, &self.modrinth_query);
             }
             Hit::ModrinthGet(id) => {
                 ui_sounds::play(Sfx::Tap);
-                let dir = self.home.root.join(self.modrinth_kind.folder());
+                let dir = self.home.root.join(self.modrinth_query.kind.folder());
                 crate::modrinth::install(&self.modrinth, &id, dir);
+            }
+            hit @ (Hit::ModrinthSort(_)
+            | Hit::ModrinthGroup(_)
+            | Hit::ModrinthAnyGroup
+            | Hit::ModrinthThisVersion
+            | Hit::ModrinthGroups
+            | Hit::ModrinthPage(_)
+            | Hit::ModrinthPerPage) => {
+                ui_sounds::play(Sfx::Tap);
+                let q = &mut self.modrinth_query;
+                let first = q.page * q.per_page;
+                let page_turn = matches!(hit, Hit::ModrinthPage(_));
+                let resize = hit == Hit::ModrinthPerPage;
+                match hit {
+                    Hit::ModrinthSort(sort) => q.sort = sort,
+                    Hit::ModrinthGroup(tag) => {
+                        if let Some(i) = q.groups.iter().position(|g| *g == tag) {
+                            q.groups.remove(i);
+                        } else {
+                            q.groups.push(tag);
+                        }
+                    }
+                    Hit::ModrinthAnyGroup => {
+                        q.groups.clear();
+                        q.this_version = false;
+                    }
+                    Hit::ModrinthThisVersion => q.this_version = !q.this_version,
+                    Hit::ModrinthGroups => {
+                        self.modrinth_groups = !self.modrinth_groups;
+                        return None;
+                    }
+                    Hit::ModrinthPage(next) => {
+                        q.page = if next { q.page + 1 } else { q.page.saturating_sub(1) };
+                    }
+                    Hit::ModrinthPerPage => {
+                        let sizes = crate::modrinth::PAGE_SIZES;
+                        let i = sizes.iter().position(|s| *s == q.per_page).unwrap_or(0);
+                        q.per_page = sizes[(i + 1) % sizes.len()];
+                    }
+                    _ => {}
+                }
+                // A new page starts at its top; the other changes start from page one
+                // (the page size keeps the first result shown).
+                if resize {
+                    q.page = first / q.per_page.max(1);
+                } else if !page_turn {
+                    q.page = 0;
+                }
+                self.scroll.entry(Tab::Browse).or_default().offset = 0.0;
             }
         }
         None
@@ -2258,16 +2325,17 @@ impl Launcher {
         });
     }
 
-    /// Browse › Modrinth: resource packs or shaders from modrinth.com, a search field, Get.
+    /// Browse › Modrinth: resource packs or shaders from modrinth.com: a search field, the
+    /// order, groups (Modrinth's tags) and "26.3 only", pages, and each pack's icon and stats.
     fn draw_modrinth(&mut self, ui: &mut Ui, area: [f32; 4], t: f32) {
-        use crate::modrinth::{Job as MJob, PackKind, Search};
+        use crate::modrinth::{self as mr, Job as MJob, PackKind, Search, Sort};
         let pressed = |me: &Self, r: [f32; 4]| inside(r, me.pointer) && me.down.is_some();
         // Resource packs | Shaders, then the search field.
         let mut x = area[0];
         for (label, kind) in [("Resource packs", PackKind::Resource), ("Shaders", PackKind::Shader)] {
             let w = ui.measure(Face::Medium, 13.0, label) + 32.0;
             let r = [x, area[1], w, 36.0];
-            button(ui, r, label, self.modrinth_kind == kind, pressed(self, r));
+            button(ui, r, label, self.modrinth_query.kind == kind, pressed(self, r));
             self.hits.push((r, Hit::ModrinthKind(kind)));
             x += w + GAP;
         }
@@ -2287,19 +2355,57 @@ impl Launcher {
             ui.rounded(cx, field[1] + 9.0, 1.5, 18.0, 0.0, color::ACCENT());
         }
         self.hits.push((field, Hit::Search));
-        let area = [area[0], area[1] + 48.0, area[2], area[3] - 48.0];
-        // A new search once the words are typed (Return or a tap elsewhere).
-        let kind = self.modrinth_kind;
-        let query = self.search.trim().to_owned();
+
+        // Chips that wrap onto more lines: the order, then the groups.
+        let q = self.modrinth_query.clone();
+        let mut chips: Vec<(String, bool, Hit)> = Sort::ALL
+            .iter()
+            .map(|s| (s.label().to_owned(), q.sort == *s, Hit::ModrinthSort(*s)))
+            .collect();
+        chips.push((format!("{} only", mr::GAME_VERSION), q.this_version, Hit::ModrinthThisVersion));
+        let groups_label = match q.groups.len() {
+            0 => "Groups".to_owned(),
+            n => format!("Groups · {n}"),
+        };
+        chips.push((
+            format!("{groups_label} {}", if self.modrinth_groups { "▴" } else { "▾" }),
+            !q.groups.is_empty(),
+            Hit::ModrinthGroups,
+        ));
+        let mut y = area[1] + 46.0;
+        y = self.chip_flow(ui, area, y, &chips);
+        if self.modrinth_groups {
+            let all = vec![("All groups".to_owned(), q.groups.is_empty() && !q.this_version, Hit::ModrinthAnyGroup)];
+            y = self.chip_flow(ui, area, y, &all);
+            for (heading, tags) in q.kind.groups() {
+                ui.text(Face::Medium, 11.0, area[0] + 2.0, y, color::MUTED(), &heading.to_uppercase());
+                y += 18.0;
+                let chips: Vec<(String, bool, Hit)> = tags
+                    .iter()
+                    .map(|t| (mr::group_label(t), q.groups.iter().any(|g| g == t), Hit::ModrinthGroup((*t).to_owned())))
+                    .collect();
+                y = self.chip_flow(ui, area, y, &chips);
+            }
+        }
+        let area = [area[0], y + 4.0, area[2], area[1] + area[3] - y - 4.0];
+
+        // A new search as the words change (stale answers are dropped) or a chip changed it.
+        let text = self.search.trim().to_owned();
+        if text != self.modrinth_query.text {
+            self.modrinth_query.text = text;
+            self.modrinth_query.page = 0;
+        }
+        let q = self.modrinth_query.clone();
+        let kind = q.kind;
         let (search, jobs) = {
             let s = self.modrinth.lock().unwrap_or_else(|e| e.into_inner());
             (s.search.clone(), s.jobs.clone())
         };
-        if !self.search_focused && search.of() != Some((kind, query.as_str())) {
-            crate::modrinth::search(&self.modrinth, kind, &query);
+        if search.of() != Some(&q) {
+            mr::search(&self.modrinth, &q);
         }
-        let projects = match search {
-            Search::Done { kind: k, projects, .. } if k == kind => projects,
+        let (projects, total) = match search {
+            Search::Done { query, projects, total } if query == q => (projects, total),
             Search::Failed { error, .. } => {
                 empty(ui, area, "Modrinth didn't answer", &error);
                 let r = [area[0] + area[2] / 2.0 - 60.0, area[1] + 150.0, 120.0, 36.0];
@@ -2314,33 +2420,84 @@ impl Launcher {
             }
         };
         if projects.is_empty() {
-            empty(ui, area, "Nothing found", "Try other words.");
+            let hint = if q.groups.is_empty() && !q.this_version { "Try other words." } else { "Try fewer groups." };
+            empty(ui, area, "Nothing found", hint);
             return;
         }
         let done = jobs.values().filter(|j| matches!(j, MJob::Done(_))).count();
         if self.modrinth_installed.as_ref().is_none_or(|(k, n, _)| *k != kind || *n != done) {
             let dir = self.home.root.join(kind.folder());
-            self.modrinth_installed = Some((kind, done, crate::modrinth::installed(&dir)));
+            self.modrinth_installed = Some((kind, done, mr::installed(&dir)));
         }
         let installed = self.modrinth_installed.as_ref().map(|(_, _, i)| i.clone()).unwrap_or_default();
-        let row = ROW + 8.0;
-        let content = projects.len() as f32 * (row + GAP) + 28.0;
+        let row = ROW + 22.0;
+        let pages = q.pages(total);
+        let content = projects.len() as f32 * (row + GAP) + 100.0;
+        let state = self.modrinth.clone();
         self.list(ui, area, content, |me, ui, y0| {
             let mut y = y0;
+            let mut slot = 0;
             for p in &projects {
                 let r = [area[0], y, area[2], row];
+                let visible = y + row > area[1] && y < area[1] + area[3];
+                if !visible {
+                    y += row + GAP;
+                    continue;
+                }
                 ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED(), 0.7));
-                let downloads = match p.downloads {
-                    n if n >= 1_000_000 => format!("{:.1}M", n as f64 / 1e6),
-                    n if n >= 1_000 => format!("{:.0}k", n as f64 / 1e3),
-                    n => n.to_string(),
-                };
-                let title = ellipsize(ui, Face::Medium, 15.0, &p.title, area[2] - 260.0);
+                // The icon, in one of the atlas's pack icon slots.
+                let icon = [r[0] + 12.0, y + (row - 56.0) / 2.0, 56.0, 56.0];
+                ui.rounded(icon[0], icon[1], icon[2], icon[3], 10.0, color::HOVER());
+                if let Some(rgba) = p.icon_url.as_deref().and_then(|u| mr::icon(&state, u))
+                    && slot < horizon_client_render::hud::PACK_ICON_SLOTS
+                {
+                    let name = format!("horizon/pack-icon{slot}");
+                    if let Some(rect) = ui.atlas.sprites.get(&name).copied() {
+                        ui.batch.patches.push(horizon_client_render::font::Patch {
+                            x: (rect.u0 * ui.atlas.width as f32).round() as u32,
+                            y: (rect.v0 * ui.atlas.height as f32).round() as u32,
+                            width: mr::ICON_SIZE,
+                            height: mr::ICON_SIZE,
+                            rgba: rgba.to_vec(),
+                        });
+                        ui.sprite(&name, icon[0], icon[1], icon[2], icon[3]);
+                        slot += 1;
+                    }
+                }
+                let tx = icon[0] + icon[2] + 14.0;
+                let text_w = r[0] + r[2] - tx - 140.0;
+                let title = ellipsize(ui, Face::Medium, 15.0, &p.title, text_w);
                 let tw = ui.measure(Face::Medium, 15.0, &title);
-                ui.text(Face::Medium, 15.0, r[0] + 16.0, y + 10.0, color::TEXT(), &title);
-                ui.text(Face::Mono, 11.0, r[0] + 26.0 + tw, y + 13.0, color::MUTED(), &format!("↓ {downloads}"));
-                let summary = ellipsize(ui, Face::Regular, 12.0, &p.description, area[2] - 190.0);
-                ui.text(Face::Regular, 12.0, r[0] + 16.0, y + 40.0, color::MUTED(), &summary);
+                ui.text(Face::Medium, 15.0, tx, y + 10.0, color::TEXT(), &title);
+                if !p.author.is_empty() && tw + 40.0 < text_w {
+                    let by = ellipsize(ui, Face::Regular, 12.0, &format!("by {}", p.author), text_w - tw - 10.0);
+                    ui.text(Face::Regular, 12.0, tx + tw + 8.0, y + 13.0, color::MUTED(), &by);
+                }
+                let mut stats = format!(
+                    "↓ {}   {} follows",
+                    mr::short_count(p.downloads),
+                    mr::short_count(p.follows)
+                );
+                let ago = mr::ago(&p.updated);
+                if !ago.is_empty() {
+                    stats.push_str(&format!("   updated {ago}"));
+                }
+                let stats = ellipsize(ui, Face::Mono, 11.0, &stats, text_w);
+                let sw = ui.measure(Face::Mono, 11.0, &stats);
+                ui.text(Face::Mono, 11.0, tx, y + 34.0, color::MUTED(), &stats);
+                if p.for_this_version() && sw + 60.0 < text_w {
+                    let badge = mr::GAME_VERSION;
+                    let bw = ui.measure(Face::Mono, 10.0, badge) + 12.0;
+                    ui.rounded(tx + sw + 10.0, y + 33.0, bw, 16.0, 5.0, color::hex(0x45c27a, 50));
+                    ui.text_line(Face::Mono, 10.0, 16.0, tx + sw + 16.0, y + 33.0, color::hex(0x45c27a, 255), badge);
+                }
+                let mut summary = p.description.clone();
+                if !p.groups.is_empty() {
+                    let groups: Vec<String> = p.groups.iter().take(4).map(|g| mr::group_label(g)).collect();
+                    summary = format!("{} · {summary}", groups.join(", "));
+                }
+                let summary = ellipsize(ui, Face::Regular, 12.0, &summary, r[0] + r[2] - tx - 130.0);
+                ui.text(Face::Regular, 12.0, tx, y + 56.0, color::MUTED(), &summary);
                 let (label, active) = match jobs.get(&p.id) {
                     Some(MJob::Working) => ("Getting…", false),
                     Some(MJob::Done(_)) => ("Installed", false),
@@ -2361,9 +2518,54 @@ impl Launcher {
                 }
                 y += row + GAP;
             }
+            // Pages: ‹ Previous · page n of m · Next ›, and the page size.
+            let cx = area[0] + area[2] / 2.0;
+            let note = format!("{} packs · page {} of {}", group_digits(total), q.page + 1, group_digits(pages));
+            ui.text_centered(Face::Regular, 12.0, cx, y + 6.0, color::MUTED(), &note);
+            let by = y + 30.0;
+            let prev = [cx - 200.0, by, 120.0, 36.0];
+            let size = [cx - 60.0, by, 120.0, 36.0];
+            let next = [cx + 80.0, by, 120.0, 36.0];
+            if q.page > 0 {
+                small_button(ui, prev, "‹ Previous", pressed(me, prev));
+                me.hits.push((prev, Hit::ModrinthPage(false)));
+            }
+            small_button(ui, size, &format!("{} per page", q.per_page), pressed(me, size));
+            me.hits.push((size, Hit::ModrinthPerPage));
+            if q.page + 1 < pages {
+                button(ui, next, "Next ›", true, pressed(me, next));
+                me.hits.push((next, Hit::ModrinthPage(true)));
+            }
             let note = "From modrinth.com. Turn packs on in Options › Resource Packs or Shader Packs.";
-            ui.text(Face::Regular, 11.0, area[0] + 4.0, y + 6.0, color::MUTED(), note);
+            ui.text(Face::Regular, 11.0, area[0] + 4.0, by + 48.0, color::MUTED(), note);
         });
+    }
+
+    /// Chips (label, on, tap) left to right from `y`, wrapping in `area`'s width; the y
+    /// under the last line.
+    fn chip_flow(&mut self, ui: &mut Ui, area: [f32; 4], y: f32, chips: &[(String, bool, Hit)]) -> f32 {
+        let (mut x, mut y) = (area[0], y);
+        for (label, on, hit) in chips {
+            let lw = ui.measure(Face::Medium, 12.0, label) + 24.0;
+            if x > area[0] && x + lw > area[0] + area[2] {
+                x = area[0];
+                y += 28.0 + 6.0;
+            }
+            let r = [x, y, lw, 28.0];
+            let fill = if *on {
+                color::ACCENT()
+            } else if inside(r, self.pointer) && self.down.is_some() {
+                color::HOVER()
+            } else {
+                color::RAISED()
+            };
+            ui.rounded(r[0], r[1], r[2], r[3], 14.0, fill);
+            let ink = if *on { color::ON_ACCENT() } else { color::TEXT() };
+            ui.text_line(Face::Medium, 12.0, 28.0, x + 12.0, y, ink, label);
+            self.hits.push((r, hit.clone()));
+            x += lw + 6.0;
+        }
+        y + 28.0 + 8.0
     }
 
     fn draw_native(&mut self, ui: &mut Ui, area: [f32; 4]) {
@@ -3335,6 +3537,19 @@ fn button(ui: &mut Ui, r: [f32; 4], label: &str, accent: bool, pressed: bool) {
     let lw = ui.measure(Face::Medium, 14.0, label);
     let ink = if accent { color::ON_ACCENT() } else { color::TEXT() };
     ui.text_line(Face::Medium, 14.0, r[3], r[0] + (r[2] - lw) / 2.0, r[1], ink, label);
+}
+
+/// 12345 → "12,345".
+fn group_digits(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// A filled circle (GUI px).
