@@ -22,19 +22,12 @@
 //! clicks come from `inv_sort::plan`.
 use super::{Creative, Game, Screen};
 use horizon_client::{
-    containers::BlockEntity,
-    hud::{HudBatch, rgba},
-    inv_sort,
-    items::ItemStack,
-    keybinds,
-    menu::Input,
-    stations::hover_name,
+    containers::BlockEntity, hud::{HudBatch, rgba},
+    inv_sort, items::ItemStack, keybinds, menu::Input, stations::hover_name,
 };
 use winit::{event::MouseButton, keyboard::KeyCode};
-
 /// A sort button's side in GUI pixels.
 const SORT_BUTTON: f32 = 9.0;
-
 #[derive(Default)]
 pub(super) struct Tweaks {
     drag: Option<Drag>,
@@ -45,17 +38,11 @@ pub(super) struct Tweaks {
 /// and the menu engine knows which slot takes what. Not the menus whose slots
 /// cost or trigger something (anvils, enchanting, merchants, beacons, crafters).
 pub(super) fn tweak_menu(name: &str) -> bool {
-    name == "inventory"
-        || name.starts_with("minecraft:generic_9x")
+    name == "inventory" || name.starts_with("minecraft:generic_9x")
         || matches!(
-            name,
-            "minecraft:shulker_box"
-                | "minecraft:hopper"
-                | "minecraft:generic_3x3"
-                | "minecraft:furnace"
-                | "minecraft:blast_furnace"
-                | "minecraft:smoker"
-                | "minecraft:crafting"
+            name, "minecraft:shulker_box" | "minecraft:hopper" | "minecraft:generic_3x3"
+            | "minecraft:furnace" | "minecraft:blast_furnace" | "minecraft:smoker" |
+            "minecraft:crafting"
         )
 }
 /// A drag the tweaks follow.
@@ -69,14 +56,11 @@ struct Drag {
     active: bool,
     visited: Vec<usize>,
 }
-
 impl Game<'_> {
     /// The open screen is one the tweaks run in, with the extra on.
     pub(super) fn tweaks_on(&self) -> bool {
-        if !self.settings.extras.mouse_tweaks
-            || self.screen != Screen::Inventory
-            || self.station.is_some()
-            || self.mount_active()
+        if !self.settings.extras.mouse_tweaks || self.screen != Screen::Inventory
+            || self.station.is_some() || self.mount_active()
         {
             return false;
         }
@@ -87,7 +71,12 @@ impl Game<'_> {
         }
     }
     /// One ordinary click on a game slot. False when nothing took it.
-    pub(super) fn tweak_click(&mut self, slot: usize, button: i32, input: Input) -> bool {
+    pub(super) fn tweak_click(
+        &mut self,
+        slot: usize,
+        button: i32,
+        input: Input,
+    ) -> bool {
         if self.remote.is_some() {
             return self.remote_menu_ops(&[(Some(slot), button, input)]);
         }
@@ -123,7 +112,12 @@ impl Game<'_> {
     }
     /// A press on `slot`: true when the tweaks took it (a right-drag
     /// placing), else vanilla's press runs and the tweaks watch the drag.
-    pub(super) fn tweak_press(&mut self, slot: Option<usize>, right: bool, shift: bool) -> bool {
+    pub(super) fn tweak_press(
+        &mut self,
+        slot: Option<usize>,
+        right: bool,
+        shift: bool,
+    ) -> bool {
         self.tweaks.drag = None;
         let Some(slot) = slot.filter(|&s| s != 200 && s < Creative::DISPLAY) else {
             return false;
@@ -133,11 +127,9 @@ impl Game<'_> {
         }
         let held = self.carried.clone();
         if right {
-            // A result slot takes nothing: its press stays vanilla's.
             if shift || held.is_none() || self.tweak_result(slot) {
                 return false;
             }
-            // RMB: the press places at once, then the drag goes on.
             let mut drag = Drag {
                 right,
                 held,
@@ -166,10 +158,11 @@ impl Game<'_> {
             return;
         };
         if self.tweak_takes_one(slot, &held) && self.tweak_put(slot, true) {
-            drag.held = (held.count > 1).then(|| ItemStack {
-                count: held.count - 1,
-                ..held
-            });
+            drag.held = (held.count > 1)
+                .then(|| ItemStack {
+                    count: held.count - 1,
+                    ..held
+                });
         }
     }
     /// The cursor moved while a button is held: true when the tweaks own
@@ -179,8 +172,10 @@ impl Game<'_> {
             return false;
         };
         let active = drag.active;
-        let entered =
-            slot.filter(|s| *s != 200 && *s < Creative::DISPLAY && !drag.visited.contains(s));
+        let entered = slot
+            .filter(|s| {
+                *s != 200 && *s < Creative::DISPLAY && !drag.visited.contains(s)
+            });
         if let Some(slot) = entered {
             drag.visited.push(slot);
             let stack = self.slot_view(slot);
@@ -188,8 +183,6 @@ impl Game<'_> {
             if drag.right {
                 self.tweak_place(&mut drag, slot);
             } else if let Some(held) = drag.held.clone() {
-                // Holding a stack: only slots of the same item, and only
-                // while vanilla's drag hasn't spread.
                 let spread = self.inv_drag.as_ref().is_some_and(|(_, s)| s.len() > 1);
                 if let Some(s) = stack.filter(|s| s.same_item_same_components(&held))
                     && (drag.active || !spread)
@@ -205,7 +198,6 @@ impl Game<'_> {
                         && self.tweak_click(slot, 0, Input::Pickup)
                         && self.tweak_click(slot, 0, Input::Pickup)
                     {
-                        // Put the hand's stack in the slot, then take it all.
                         drag.held = Some(ItemStack {
                             count: held.count + s.count,
                             ..held
@@ -227,7 +219,28 @@ impl Game<'_> {
     }
     /// The wheel over an inventory screen: true when the tweaks used it.
     pub(super) fn tweak_scroll(&mut self, delta: f32, slot: Option<usize>) -> bool {
-        if !self.settings.extras.mouse_tweaks_wheel || !self.tweaks_on() || self.carried.is_some() {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn mousetricks_on_wheel(
+                game: &mut crate::game::Game<'_>,
+                delta: f32,
+                slot: Option<usize>,
+            ) -> core::ops::ControlFlow<bool> {
+                if !::horizon_client_render::mod_list::native_gate("mousetricks") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                if game.mousetricks_scroll(delta, slot) {
+                    core::ops::ControlFlow::Break(true)
+                } else {
+                    core::ops::ControlFlow::Continue(())
+                }
+            }
+            mousetricks_on_wheel(&mut *self, delta, slot)
+        } {
+            return __horizon_mixins_return;
+        }
+        if !self.settings.extras.mouse_tweaks_wheel || !self.tweaks_on()
+            || self.carried.is_some()
+        {
             return false;
         }
         let Some(slot) = slot else {
@@ -336,8 +349,7 @@ impl Game<'_> {
         }
         let mut source = None;
         for s in self.other_side(slot) {
-            if let Some(v) = self.slot_view(s)
-                && v.same_item_same_components(&stack)
+            if let Some(v) = self.slot_view(s) && v.same_item_same_components(&stack)
                 && !self.tweak_result(s)
             {
                 source = Some((s, v.count));
@@ -355,17 +367,14 @@ impl Game<'_> {
         }
     }
 }
-
 impl Game<'_> {
     /// The sort buttons of the open screen, with the extra on: their
     /// corner (from the screen's) and the slots each sorts. The container's
     /// (chest-like ones only) sits by its title, the main inventory's by
     /// the "Inventory" label's line.
     fn sort_buttons(&self) -> Vec<((f32, f32), Vec<usize>)> {
-        // Touch: the buttons show without the extra (a finger has no sort key).
         if !(self.settings.extras.sort || self.touch_shown())
-            || self.screen != Screen::Inventory
-            || self.station.is_some()
+            || self.screen != Screen::Inventory || self.station.is_some()
             || self.mount_active()
         {
             return Vec::new();
@@ -403,21 +412,23 @@ impl Game<'_> {
         for ((x, y), _) in self.sort_buttons() {
             let (x, y) = (ox + x, oy + y);
             let (cx, cy) = self.cursor;
-            let hovered = cx >= x && cx < x + SORT_BUTTON && cy >= y && cy < y + SORT_BUTTON;
+            let hovered = cx >= x && cx < x + SORT_BUTTON && cy >= y
+                && cy < y + SORT_BUTTON;
             let face = if hovered {
                 rgba(220, 220, 220, 255)
             } else {
                 rgba(160, 160, 160, 255)
             };
             batch.fill(atlas, x, y, SORT_BUTTON, SORT_BUTTON, rgba(55, 55, 55, 255));
-            batch.fill(
-                atlas,
-                x + 1.0,
-                y + 1.0,
-                SORT_BUTTON - 2.0,
-                SORT_BUTTON - 2.0,
-                face,
-            );
+            batch
+                .fill(
+                    atlas,
+                    x + 1.0,
+                    y + 1.0,
+                    SORT_BUTTON - 2.0,
+                    SORT_BUTTON - 2.0,
+                    face,
+                );
             for (i, w) in [5.0, 4.0, 3.0].into_iter().enumerate() {
                 let by = y + 2.0 + 2.0 * i as f32;
                 batch.fill(atlas, x + 2.0, by, w, 1.0, rgba(55, 55, 55, 255));
@@ -432,12 +443,15 @@ impl Game<'_> {
         let batch = HudBatch::new([r.config.width, r.config.height]);
         let (ox, oy) = self.inventory_origin(&batch);
         let (cx, cy) = self.cursor;
-        // A finger gets a few pixels more on every side.
         let m = if self.touch_shown() { 4.0 } else { 0.0 };
-        let hit = self.sort_buttons().into_iter().find(|((x, y), _)| {
-            let (x, y) = (ox + x, oy + y);
-            cx >= x - m && cx < x + SORT_BUTTON + m && cy >= y - m && cy < y + SORT_BUTTON + m
-        });
+        let hit = self
+            .sort_buttons()
+            .into_iter()
+            .find(|((x, y), _)| {
+                let (x, y) = (ox + x, oy + y);
+                cx >= x - m && cx < x + SORT_BUTTON + m && cy >= y - m
+                    && cy < y + SORT_BUTTON + m
+            });
         let Some((_, slots)) = hit else {
             return false;
         };
@@ -450,6 +464,24 @@ impl Game<'_> {
         keybinds::key_name(key).is_some_and(|name| self.sort_input(name))
     }
     pub(super) fn sort_mouse_press(&mut self, button: MouseButton) -> bool {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn mousetricks_on_press(
+                game: &mut crate::game::Game<'_>,
+                button: winit::event::MouseButton,
+            ) -> core::ops::ControlFlow<bool> {
+                if !::horizon_client_render::mod_list::native_gate("mousetricks") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                if game.mousetricks_press(button) {
+                    core::ops::ControlFlow::Break(true)
+                } else {
+                    core::ops::ControlFlow::Continue(())
+                }
+            }
+            mousetricks_on_press(&mut *self, button)
+        } {
+            return __horizon_mixins_return;
+        }
         self.sort_input(&keybinds::mouse_name(button))
     }
     /// The HDR settings key (`Graphics::hdr_key`): opens Graphics: HDR from the game, where
@@ -461,8 +493,7 @@ impl Game<'_> {
         self.hdr_input(&keybinds::mouse_name(button))
     }
     fn hdr_input(&mut self, name: &str) -> bool {
-        if self.screen != Screen::Playing
-            || self.settings.horizon.hdr_key != name
+        if self.screen != Screen::Playing || self.settings.horizon.hdr_key != name
             || !horizon_client::graphics::hdr_offered()
         {
             return false;
@@ -497,10 +528,29 @@ impl Game<'_> {
     }
     /// Sorts `slots` with ordinary left clicks (needs an empty hand).
     fn sort_slots(&mut self, slots: &[usize]) {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn inventory_profiles_sort_slots(
+                game: &mut crate::game::Game<'_>,
+                slots: &[usize],
+            ) -> core::ops::ControlFlow<()> {
+                if !::horizon_client_render::mod_list::native_gate(
+                    "inventory_profiles",
+                ) {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                crate::game::mod_inventory_profiles_glue::on_sort_slots(game, slots)
+            }
+            inventory_profiles_sort_slots(&mut *self, slots)
+        } {
+            return __horizon_mixins_return;
+        }
         if self.carried.is_some() {
             return;
         }
-        let views: Vec<Option<ItemStack>> = slots.iter().map(|&s| self.slot_view(s)).collect();
+        let views: Vec<Option<ItemStack>> = slots
+            .iter()
+            .map(|&s| self.slot_view(s))
+            .collect();
         let clicks = {
             let names = |id: &str| self.pack.names.display_item(id);
             let rank = |s: &ItemStack| {
@@ -515,11 +565,9 @@ impl Game<'_> {
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::tweak_menu;
-
     #[test]
     fn the_tweaks_run_in_the_menus_with_plain_click_rules() {
         for menu in [
@@ -547,7 +595,7 @@ mod tests {
             "minecraft:brewing_stand",
             "minecraft:crafter_3x3",
         ] {
-            assert!(!tweak_menu(menu), "{menu}");
+            assert!(! tweak_menu(menu), "{menu}");
         }
     }
 }

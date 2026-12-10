@@ -3,18 +3,12 @@
 use super::Game;
 use horizon_assets::item_model::DisplayContext;
 use horizon_client::{
-    block_entity_render::vertex_light,
-    effects::EffectInstance,
-    items::ItemStack,
-    mesher::Vertex,
-    particles::{ParticleOptions, ParticleType},
+    block_entity_render::vertex_light, effects::EffectInstance, items::ItemStack,
+    mesher::Vertex, particles::{ParticleOptions, ParticleType},
 };
-
 const TOTEM: &str = "minecraft:totem_of_undying";
-
 /// `EntityEvent.TOTEM_OF_UNDYING`.
 pub(super) const TOTEM_EVENT: i8 = 35;
-
 impl Game<'_> {
     /// Whether either hand holds a totem, for the next hurt: the window's
     /// player once a tick, a server's player for each of its turns.
@@ -60,10 +54,8 @@ impl Game<'_> {
             "minecraft:used_totem",
             &horizon_client::items::ItemStack::new(TOTEM, 1),
         );
-        // ItemStack.causeUseVibration: the totem's use effects make one.
         let ctx = self.player_context(None);
         self.post_game_event("minecraft:item_interact_finish", body.at, ctx);
-        // DeathProtection.TOTEM_EFFECTS: clear, then regeneration II, absorption II, fire resistance.
         self.potions.effects.clear();
         for (id, ticks, amp) in [
             ("regeneration", 900, 1),
@@ -83,8 +75,7 @@ impl Game<'_> {
             return;
         };
         if let Some(host) = &self.lan {
-            host.hub
-                .entity_event(host.host_entity, TOTEM_EVENT, body.at);
+            host.hub.entity_event(host.host_entity, TOTEM_EVENT, body.at);
         }
         self.totem_event(body, true);
     }
@@ -93,17 +84,22 @@ impl Game<'_> {
     pub(super) fn remote_totem(&mut self, id: i32) {
         let own = self.remote.as_ref().is_some_and(|r| r.entity_id == id);
         let body = if own {
-            self.player.as_ref().map(|p| Body {
-                at: [p.position.x, p.position.y, p.position.z],
-                width: f64::from(p.dimensions.width),
-                height: f64::from(p.dimensions.height),
-            })
+            self.player
+                .as_ref()
+                .map(|p| Body {
+                    at: [p.position.x, p.position.y, p.position.z],
+                    width: f64::from(p.dimensions.width),
+                    height: f64::from(p.dimensions.height),
+                })
         } else {
-            self.mobs.iter().find(|m| m.id == id as u32).map(|m| Body {
-                at: [m.position.x, m.position.y, m.position.z],
-                width: f64::from(m.width()),
-                height: f64::from(m.height()),
-            })
+            self.mobs
+                .iter()
+                .find(|m| m.id == id as u32)
+                .map(|m| Body {
+                    at: [m.position.x, m.position.y, m.position.z],
+                    width: f64::from(m.width()),
+                    height: f64::from(m.height()),
+                })
         };
         if let Some(body) = body {
             self.totem_event(body, own);
@@ -113,23 +109,43 @@ impl Game<'_> {
     /// 30-tick emitter) and its sound, heard here only (`playLocalSound`),
     /// and the player's own rumble.
     pub(super) fn totem_event(&mut self, body: Body, own: bool) {
-        self.particles.tracking_emitter_for(
-            ParticleOptions::simple(ParticleType::TotemOfUndying),
-            body.at,
-            body.width,
-            body.height,
-            30,
-        );
-        self.audio
-            .play_unshared("minecraft:item.totem.use", Some(body.at), 1.0, 1.0);
+        {
+            fn basic_hud_totem(
+                game: &mut crate::game::Game<'_>,
+                body: &Body,
+                own: bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("basic_hud") {
+                    return;
+                }
+                use crate::game::{basic_hud as m, basic_hud_players as players};
+                if !game.native_on(m::ID) || !game.native_window() {
+                    return;
+                }
+                let name = if own {
+                    Some(game.own_profile_name())
+                } else {
+                    players::at(game, body.at)
+                };
+                if let Some(name) = name {
+                    m::pops(|p| p.add(&name));
+                }
+            }
+            basic_hud_totem(&mut *self, &body, own)
+        };
+        self.particles
+            .tracking_emitter_for(
+                ParticleOptions::simple(ParticleType::TotemOfUndying),
+                body.at,
+                body.width,
+                body.height,
+                30,
+            );
+        self.audio.play_unshared("minecraft:item.totem.use", Some(body.at), 1.0, 1.0);
         if own {
             self.pad_rumble(horizon_client::gamepad::Rumble::Totem);
-            // findTotem, then LocalPlayer.displayItemActivation. The offsets
-            // come from the player's own random in vanilla, not the level's:
-            // the client-only particle random stands in for it.
             let totem = self.find_totem();
-            self.item_activation
-                .activate(totem, self.particles.random());
+            self.item_activation.activate(totem, self.particles.random());
         }
     }
     /// `ClientPacketListener.findTotem`: the first hand's item with
@@ -186,7 +202,6 @@ impl Game<'_> {
         self.submit_item_lit(&state, to_world * pose, vertex_light(0xFF), lights, out);
     }
 }
-
 /// Where an entity event's entity stands and its size.
 #[derive(Clone, Copy)]
 pub(super) struct Body {
