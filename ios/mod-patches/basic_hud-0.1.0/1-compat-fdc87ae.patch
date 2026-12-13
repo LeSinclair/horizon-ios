@@ -1,0 +1,26 @@
+diff --git a/players.rs b/players.rs
+index 8b5b6ed..3627dad 100644
+--- a/players.rs
++++ b/players.rs
+@@ -11,14 +11,13 @@ pub(super) struct Player {
+ pub(super) fn others(game: &Game<'_>) -> Vec<Player> {
+     let mut out = Vec::new();
+     if let Some(host) = &game.lan {
+-        for (conn, m) in &host.models {
+-            if let Some(g) = host.hub.guest(*conn) {
+-                out.push(Player {
+-                    name: g.name.clone(),
+-                    at: [m.position.x, m.position.y, m.position.z],
+-                    alive: m.alive(),
+-                });
+-            }
++        // Horizon fdc87ae keeps no guest models: the guests' own positions.
++        for g in &host.hub.guests {
++            out.push(Player {
++                name: g.name.clone(),
++                at: g.position,
++                alive: !host.waypoint_dead.contains(&g.uuid),
++            });
+         }
+     }
+     for (id, name) in game.remote_player_names() {

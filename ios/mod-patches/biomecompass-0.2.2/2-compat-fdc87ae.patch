@@ -1,0 +1,40 @@
+diff --git a/horizon-mixin.toml b/horizon-mixin.toml
+index 43ef036..041584f 100644
+--- a/horizon-mixin.toml
++++ b/horizon-mixin.toml
+@@ -18,7 +18,7 @@ horizon_revision = "fdc87aecdbd116bf1e08adcd062fcbaea8c2e2ca"
+ # guest's crafting table, the command tree) reach them as the game's do.
+ [[module]]
+ id = "runtime"
+-file = "crates/horizon-client/src/lib.rs"
++file = "crates/horizon-client/src/client_lib.rs"
+ name = "biomecompass"
+ source = "runtime.rs"
+ visibility = "pub"
+@@ -27,7 +27,7 @@ visibility = "pub"
+ # crafting grids, the commands in its command tree.
+ [[module]]
+ id = "item"
+-file = "crates/horizon-client/src/lib.rs"
++file = "crates/horizon-client/src/client_lib.rs"
+ name = "biomecompass_item"
+ source = "item.rs"
+ visibility = "pub"
+@@ -155,7 +155,7 @@ bindings = [
+ id = "menu-craft"
+ kind = "HEAD"
+ cancellable = true
+-target = "horizon_client::menu::Menu::recompute"
++target = "horizon_client_lib::menu::Menu::recompute"
+ helper = "menu-craft.rs"
+ bindings = [
+   { name = "menu", ty = "&mut Menu", value = "&mut *self" },
+@@ -170,7 +170,7 @@ bindings = [
+ id = "commands"
+ kind = "HEAD"
+ cancellable = true
+-target = "horizon_client::lan::hub::Hub::set_mod_commands"
++target = "horizon_client_lib::lan::hub::Hub::set_mod_commands"
+ helper = "commands.rs"
+ bindings = [
+   { name = "hub", ty = "&mut Hub", value = "&mut *self" },

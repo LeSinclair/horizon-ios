@@ -1,0 +1,13 @@
+diff --git a/native.rs b/native.rs
+index 9e2319a..ce8d475 100644
+--- a/native.rs
++++ b/native.rs
+@@ -693,7 +693,7 @@ impl Game<'_> {
+     /// Picks up the mob aimed at, with all its data: true when it did. A
+     /// player who may not build (`pick`) only hears so.
+     fn ca_pick_mob(&mut self, config: &Config, pick: PickUp) -> bool {
+-        let Some((index, distance)) = self.mob_hit() else {
++        let Some((index, distance, _)) = self.mob_hit() else {
+             return false;
+         };
+         // In-frame, a block in front of the mob takes the click.

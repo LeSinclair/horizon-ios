@@ -1,0 +1,128 @@
+# Entity Features: Entity Texture Features + Entity Model Features for Horizon's own OptiFine/ETF/EMF
+# support. Written from the ETF/EMF docs and skin guide only (no mod source read).
+#
+# EMF: OptiFine/EMF part names Horizon didn't know (guardian body, salmon fins, wolf mane, pufferfish,
+# tropical fish patterns, horse armour/saddles), models it put on the wrong layer (armour, babies'
+# armour, horse saddles, baby happy ghast harness/ropes) and the `is_gliding` variable.
+# ETF: player skin features (the 4x4 marker in the skin): emissive pixels and blinking.
+
+[mod]
+id = "entity_features"
+version = "1.0.0"
+
+[compatibility]
+# Nightly 2026-11-05 (fdc87ae).
+horizon_revision = "fdc87aecdbd116bf1e08adcd062fcbaea8c2e2ca"
+
+# ---------------------------------------------------------------- EMF
+
+# The vanilla part an OptiFine/EMF part name means: the names Horizon's table misses.
+[[injection]]
+id = "part_names"
+target = "horizon_client_lib::mobs::cem::vanilla_part"
+kind = "HEAD"
+cancellable = true
+helper = "part_names.rs"
+bindings = [
+  { name = "model", ty = "&str", value = "model" },
+  { name = "part", ty = "&str", value = "part" },
+]
+
+# The model layer a .jem name reshapes: armour, horse saddles, baby happy ghast gear.
+[[injection]]
+id = "layers"
+target = "horizon_client_lib::mobs::cem::layer_key"
+kind = "HEAD"
+cancellable = true
+helper = "layers.rs"
+bindings = [{ name = "name", ty = "&str", value = "name" }]
+
+# `is_gliding`: read as a shared variable the draw sets for each mob (below).
+[[injection]]
+id = "gliding_name"
+target = "horizon_client_lib::mobs::cem_anim::Layout<'_,'_>::slot"
+kind = "HEAD"
+cancellable = true
+helper = "gliding_name.rs"
+bindings = [
+  { name = "layout", ty = "&mut Layout<'_, '_>", value = "&mut *self" },
+  { name = "name", ty = "&str", value = "name" },
+]
+
+[[injection]]
+id = "gliding_value"
+target = "horizon_client_lib::mobs::cem_anim::Animation::run_in"
+kind = "HEAD"
+helper = "gliding_value.rs"
+bindings = [
+  { name = "animation", ty = "&Animation", value = "self" },
+  { name = "m", ty = "&Mob", value = "m" },
+]
+
+# ---------------------------------------------------------------- ETF player skins
+
+# The skins' generated sprites (emissive overlay, blink frames), looked up by the mob renderer
+# through the same tables as a pack's `_e` and `_blink` textures.
+[[module]]
+id = "skins"
+file = "crates/horizon-optifine/src/emissive.rs"
+name = "etf_skins"
+source = "etf_skins.rs"
+visibility = "pub"
+
+# `Emissive::overlay` and `Blinks::get` hand out borrows of their own tables: a HEAD hook notes
+# the skin's sprite (a `&'static`), the RETURN hook gives it where the table has none.
+[[injection]]
+id = "overlay_note"
+target = "horizon_optifine::emissive::Emissive::overlay"
+kind = "HEAD"
+helper = "overlay_note.rs"
+bindings = [{ name = "texture", ty = "&str", value = "texture" }]
+
+[[injection]]
+id = "overlay"
+target = "horizon_optifine::emissive::Emissive::overlay"
+kind = "RETURN"
+helper = "overlay.rs"
+bindings = [{ name = "value", ty = "Option<&str>", value = "$value" }]
+
+[[injection]]
+id = "overlay_any"
+target = "horizon_optifine::emissive::Emissive::is_empty"
+kind = "HEAD"
+cancellable = true
+helper = "any.rs"
+
+[[injection]]
+id = "blink_note"
+target = "horizon_optifine::blink::Blinks::get"
+kind = "HEAD"
+helper = "blink_note.rs"
+bindings = [{ name = "texture", ty = "&str", value = "texture" }]
+
+[[injection]]
+id = "blink"
+target = "horizon_optifine::blink::Blinks::get"
+kind = "RETURN"
+helper = "blink.rs"
+bindings = [{ name = "value", ty = "Option<&Blink>", value = "$value" }]
+
+[[injection]]
+id = "blink_any"
+target = "horizon_optifine::blink::Blinks::is_empty"
+kind = "HEAD"
+cancellable = true
+helper = "any.rs"
+
+# A downloaded skin with ETF's marker: its emissive overlay and blink frames go in skin slots of
+# their own (`<skin>#etf_e`, `#etf_blink`, `#etf_blink2`) before the skin itself.
+[[injection]]
+id = "store"
+target = "horizon_client::game::remote::Game<'_>::store_skin"
+kind = "HEAD"
+helper = "store.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "location", ty = "&String", value = "&location" },
+  { name = "rgba", ty = "&Vec<u8>", value = "&rgba" },
+]

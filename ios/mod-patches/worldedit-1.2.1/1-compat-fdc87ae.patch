@@ -1,0 +1,75 @@
+diff --git a/chat-suggestions.rs b/chat-suggestions.rs
+index a4cd326..a874eb3 100644
+--- a/chat-suggestions.rs
++++ b/chat-suggestions.rs
+@@ -380,7 +380,7 @@ pub(super) fn suggest(screen: &mut ChatScreen, m: &Measure, c: &Commands<'_>) ->
+     );
+     screen.suggestions = None;
+     if screen.allow_suggestions && screen.auto_suggestions {
+-        screen.show_suggestions(m);
++        screen.show_suggestions(m, false);
+     }
+     true
+ }
+diff --git a/horizon-mixin.toml b/horizon-mixin.toml
+index 9d99a8f..85ec940 100644
+--- a/horizon-mixin.toml
++++ b/horizon-mixin.toml
+@@ -39,7 +39,7 @@ source = "schem-menu.rs"
+ # goes in the library and is `pub`, so the game binary can reach it too.
+ [[module]]
+ id = "paths"
+-file = "crates/horizon-client/src/chat.rs"
++file = "crates/horizon-client-render/src/chat.rs"
+ name = "worldedit_paths"
+ source = "schem-paths.rs"
+ visibility = "pub"
+@@ -79,7 +79,7 @@ bindings = [
+ id = "chat-suggestions"
+ kind = "HEAD"
+ cancellable = true
+-target = "horizon_client::chat::ChatScreen::update_command_info"
++target = "horizon_client_render::chat::ChatScreen::update_command_info"
+ helper = "chat-hook.rs"
+ bindings = [
+   { name = "screen", ty = "&mut crate::chat::ChatScreen", value = "self" },
+@@ -90,7 +90,7 @@ bindings = [
+ # The completions' table, staged into chat.rs as `mod worldedit_chat`.
+ [[module]]
+ id = "chat"
+-file = "crates/horizon-client/src/chat.rs"
++file = "crates/horizon-client-render/src/chat.rs"
+ name = "worldedit_chat"
+ source = "chat-suggestions.rs"
+ 
+@@ -160,7 +160,7 @@ bindings = [
+ id = "wand"
+ kind = "HEAD"
+ cancellable = true
+-target = "horizon_client::game::Game<'_>::play_mouse"
++target = "horizon_client::game::play_input::Game<'_>::play_mouse"
+ helper = "wand.rs"
+ bindings = [
+   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+diff --git a/runtime.rs b/runtime.rs
+index d8a339d..804ce41 100644
+--- a/runtime.rs
++++ b/runtime.rs
+@@ -468,13 +468,15 @@ fn describe(game: &mut Game<'_>, lo: Pos, hi: Pos, volume: i64) {
+ /// The wooden axe `//wand` gives: named, and that name is what marks it.
+ fn wand_stack() -> horizon_client::items::ItemStack {
+     let mut stack = horizon_client::items::ItemStack::new(WAND_ITEM, 1);
+-    stack.data_mut().custom_name = Some(WAND_NAME.to_owned());
++    stack.data_mut().custom_name = Some(horizon_world::nbt::Tag::String(WAND_NAME.into()));
+     stack
+ }
+ /// Whether `stack` is the wand `//wand` handed out.
+ fn is_wand(stack: &horizon_client::items::ItemStack) -> bool {
+     &*stack.item == WAND_ITEM
+-        && stack.data().and_then(|data| data.custom_name.as_deref()) == Some(WAND_NAME)
++        && stack.data().is_some_and(|data| {
++            matches!(&data.custom_name, Some(horizon_world::nbt::Tag::String(name)) if name.to_string().is_ok_and(|n| n == WAND_NAME))
++        })
+ }
+ /// `//wand`: the wooden axe, into the inventory.
+ fn give_wand(game: &mut Game<'_>) -> bool {

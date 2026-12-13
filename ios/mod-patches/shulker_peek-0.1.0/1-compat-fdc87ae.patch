@@ -1,0 +1,35 @@
+diff --git a/horizon-mixin.toml b/horizon-mixin.toml
+index 6bbd60b..02b1036 100644
+--- a/horizon-mixin.toml
++++ b/horizon-mixin.toml
+@@ -24,7 +24,7 @@ id = "tooltip"
+ kind = "HEAD"
+ cancellable = true
+ priority = -1000
+-target = "horizon_client::game::stations::Game<'_>::draw_stack_tooltip"
++target = "horizon_client::game::stations::Game<'_>::draw_stack_tooltip_with"
+ helper = "tooltip.rs"
+ bindings = [
+   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+@@ -52,7 +52,7 @@ id = "send"
+ kind = "HEAD"
+ cancellable = true
+ priority = -1000
+-target = "horizon_client::lan::hub::Hub::stack"
++target = "horizon_client_lib::lan::hub::Hub::stack"
+ helper = "send.rs"
+ bindings = [
+   { name = "hub", ty = "&mut crate::lan::hub::Hub", value = "&mut *self" },
+diff --git a/tooltip.rs b/tooltip.rs
+index df7c7d4..a7219a6 100644
+--- a/tooltip.rs
++++ b/tooltip.rs
+@@ -58,7 +58,7 @@ fn shulker_peek_tooltip(
+         .map(|(t, _)| atlas.font.width_text(t))
+         .fold(0.0, f32::max);
+     let at = m::layout(text_w, lines.len(), (x, y), (batch.width, batch.height));
+-    crate::game::Game::tooltip_box(batch, atlas, at.x, at.y, at.w, at.h);
++    game.tooltip_box(batch, Some(stack), at.x, at.y, at.w, at.h);
+     crate::game::Game::tooltip_text(batch, atlas, &lines, at.x, at.y);
+     let [gx, gy] = at.grid;
+     let tint = m::tint(&stack.item).filter(|_| settings.dyed);

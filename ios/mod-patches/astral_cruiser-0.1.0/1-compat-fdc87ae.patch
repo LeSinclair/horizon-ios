@@ -1,0 +1,116 @@
+diff --git a/far_lead.rs b/far_lead.rs
+index bcc76cc..4e7c3c4 100644
+--- a/far_lead.rs
++++ b/far_lead.rs
+@@ -6,6 +6,7 @@ fn astral_far_lead(
+     detail: i32,
+     distance: u32,
+     covered: &Option<crate::fast_hash::FxHashSet<(i32, i32)>>,
++    aim: Option<crate::lod::ZoomAim>,
+ ) -> std::ops::ControlFlow<Vec<(TileKey, SectionMesh)>> {
+     thread_local! {
+         static ENTERED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+@@ -22,6 +23,7 @@ fn astral_far_lead(
+         detail,
+         distance,
+         covered.clone(),
++        aim,
+     );
+     ENTERED.set(false);
+     std::ops::ControlFlow::Break(result)
+diff --git a/horizon-mixin.toml b/horizon-mixin.toml
+index 5062950..6409549 100644
+--- a/horizon-mixin.toml
++++ b/horizon-mixin.toml
+@@ -202,6 +202,7 @@ bindings = [
+   { name = "detail", ty = "i32", value = "detail" },
+   { name = "distance", ty = "u32", value = "distance" },
+   { name = "covered", ty = "&Option<crate::fast_hash::FxHashSet<(i32, i32)>>", value = "&covered" },
++  { name = "aim", ty = "Option<crate::lod::ZoomAim>", value = "aim" },
+ ]
+ 
+ [[injection]]
+diff --git a/runtime.rs b/runtime.rs
+index af36b04..a872206 100644
+--- a/runtime.rs
++++ b/runtime.rs
+@@ -677,6 +677,8 @@ impl Server {
+                         dim,
+                         at: at.to_array(),
+                         rotation: None,
++                        vehicle: None,
++                        cause: None,
+                     });
+                     if to == passage.gate.to {
+                         *lock(&KEPT_LEVEL) = Some(dim_of(passage.gate.from));
+@@ -928,6 +930,8 @@ impl Server {
+                     dim: far,
+                     at: there.local_to_world(feet).to_array(),
+                     rotation: None,
++                    vehicle: None,
++                    cause: None,
+                 });
+             }
+         }
+@@ -1154,6 +1158,7 @@ impl Server {
+                     kind: DamageKind::Generic,
+                     attacker: None,
+                     from: Some(from.to_array()),
++                    attacker_species: None,
+                 };
+                 mob.damage(damage, source);
+                 // A beam hits every tick: no hit may shield a mob from the next.
+@@ -2566,7 +2571,7 @@ pub(super) fn camera(game: &mut Game<'_>, partial: f32) {
+         let pose = ShipPose::interpolate(&previous.pose, &current.pose, alpha);
+         ROOF.set(Some(pose));
+         let yaw = pilot::yaw_of(pose.rotation);
+-        let eye = DVec3::Y * f64::from(game.camera_eye_height().unwrap_or(STANDING_EYE));
++        let eye = DVec3::Y * f64::from(game.cmds.camera.map(|t| game.target_eye_height(t) as f32).unwrap_or(STANDING_EYE));
+         let feet = match client.mode {
+             Mode::Outside => None,
+             Mode::Piloting => {
+diff --git a/scene.rs b/scene.rs
+index 22018f6..14ecaaa 100644
+--- a/scene.rs
++++ b/scene.rs
+@@ -149,7 +149,7 @@ struct Scene {
+     dim: Dim,
+     world: World,
+     streaming: Streaming,
+-    mobs: Vec<Mob>,
++    mobs: crate::join_seq::JoinList<Mob>,
+     /// What has arrived and waits for its frame.
+     waiting: Vec<Arc<Chunk>>,
+ }
+@@ -228,7 +228,7 @@ pub(super) fn open(game: &mut Game<'_>, dim: Dim, area: ((i32, i32), i32)) {
+             dim,
+             world: World::new(game.res.facts().air, 0),
+             streaming,
+-            mobs: Vec::new(),
++            mobs: Default::default(),
+             waiting: Vec::new(),
+         });
+     });
+@@ -263,6 +263,13 @@ pub(super) fn update(game: &mut Game<'_>, pose: impl FnOnce(&Game<'_>, Dim) -> p
+                 Some(main),
+                 None,
+                 game.settings.horizon.api,
++                game.settings.horizon.translucent_batching,
++                false,
++                super::shader_packs::PickedPack { draws_flat: false, linear: false, hdr_float: false },
++                (
++                    game.settings.file.int("textureFiltering"),
++                    game.settings.file.int("maxAnisotropyBit"),
++                ),
+             );
+             match second {
+                 Ok(second) => portal::install(main, second),
+@@ -295,7 +302,7 @@ pub(super) fn update(game: &mut Game<'_>, pose: impl FnOnce(&Game<'_>, Dim) -> p
+         vertices.clear();
+         std::mem::swap(&mut game.world, &mut scene.world);
+         std::mem::swap(&mut game.mobs, &mut scene.mobs);
+-        let vertices = game.entity_geometry(portal::view_camera(), 1.0, vertices);
++        let (vertices, ..) = game.entity_geometry(portal::view_camera(), 1.0, 70.0, None, vertices);
+         std::mem::swap(&mut game.world, &mut scene.world);
+         std::mem::swap(&mut game.mobs, &mut scene.mobs);
+         portal::set_entities(vertices);

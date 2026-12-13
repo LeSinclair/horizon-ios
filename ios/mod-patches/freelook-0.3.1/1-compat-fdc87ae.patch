@@ -1,0 +1,13 @@
+diff --git a/horizon-mixin.toml b/horizon-mixin.toml
+index d50d99e..084eeda 100644
+--- a/horizon-mixin.toml
++++ b/horizon-mixin.toml
+@@ -48,7 +48,7 @@ bindings = [
+ id = "mouse"
+ kind = "HEAD"
+ cancellable = true
+-target = "horizon_client::game::Game<'_>::apply_mouse_look"
++target = "horizon_client::game::pointer_capture::Game<'_>::apply_mouse_look"
+ helper = "mouse.rs"
+ bindings = [
+   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },

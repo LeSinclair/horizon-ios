@@ -102,7 +102,7 @@ fn native_category(id: &str) -> &'static str {
     match id {
         "appleskin" | "appleskin_horizon" | "armor_status" | "basic_hud" | "blockscope" | "coords_hud"
         | "crosshair_indicator" | "fps_overlay" | "keystrokes" | "lookat" | "minimap" | "smartf3"
-        | "status_effect_hud" | "toggle_sprint" | "fullbright" | "fullbright_horizon" => "HUD & visuals",
+        | "status_effect_hud" | "toggle_sprint" | "fullbright" | "fullbright_horizon" | "entity_features" => "HUD & visuals",
         "freecam" | "freecam_plus" | "fair_freecam" | "freelook" | "zoom" | "classic_zoom" => "Camera",
         "inventory_profiles" | "itemnew" | "jei" | "recipes" | "mousetricks" | "shulker_peek"
         | "enchantmenthints" | "eatinganimation" => "Inventory & items",

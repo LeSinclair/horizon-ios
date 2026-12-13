@@ -1,0 +1,24 @@
+diff --git a/native.rs b/native.rs
+index b6273e5..e49ad4d 100644
+--- a/native.rs
++++ b/native.rs
+@@ -516,7 +516,7 @@ impl Game<'_> {
+                 best = Some((distance, kind));
+             }
+         };
+-        if let Some((i, d)) = self.mob_hit() {
++        if let Some((i, d, _)) = self.mob_hit() {
+             offer(d, self.mobs[i].kind.id.clone());
+         }
+         if let Some((_, d, _)) = self.armor_stand_hit() {
+@@ -537,9 +537,7 @@ impl Game<'_> {
+         if let Some((_, d)) = self.dragon_hit() {
+             offer(d, "minecraft:ender_dragon".to_owned());
+         }
+-        if let Some((_, d)) = self.guest_hit() {
+-            offer(d, "minecraft:player".to_owned());
+-        }
++        // (A LAN guest on the crosshair: Horizon fdc87ae dropped `guest_hit`.)
+         let (distance, kind) = best?;
+         self.before_block(distance).then_some(kind)
+     }

@@ -12567,10 +12567,10 @@ impl Game<'_> {
             return Ok(());
         }
         world_loading::world_data_used();
-        // iPhone: Siri suggestions and Spotlight offer this world next time.
-        #[cfg(target_os = "ios")]
+        // iPhone: Siri suggestions and Spotlight offer this world next time (the cfg is in the
+        // helper, so native mods can still hook open_world).
         if create.is_none() {
-            horizon_ios::donate_activity("continue-world", &format!("Continue {}", name.unwrap_or(folder)));
+            donate_continue_world(&format!("Continue {}", name.unwrap_or(folder)));
         }
         if self.defer_world_entry(PendingWorldEntry::Local {
             folder: folder.to_owned(),
@@ -22911,3 +22911,11 @@ pub(super) fn horizon_loading_overlay(
 }
 #[cfg(test)]
 mod vibration_tests;
+
+/// Siri suggestions and Spotlight (iPhone only): the world just opened.
+fn donate_continue_world(title: &str) {
+    #[cfg(target_os = "ios")]
+    horizon_ios::donate_activity("continue-world", title);
+    #[cfg(not(target_os = "ios"))]
+    let _ = title;
+}

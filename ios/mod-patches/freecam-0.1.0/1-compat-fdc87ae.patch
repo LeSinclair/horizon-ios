@@ -1,0 +1,29 @@
+diff --git a/horizon-mixin.toml b/horizon-mixin.toml
+index a33df7f..c2ca24c 100644
+--- a/horizon-mixin.toml
++++ b/horizon-mixin.toml
+@@ -42,7 +42,7 @@ bindings = [
+ id = "mapped"
+ kind = "HEAD"
+ cancellable = true
+-target = "horizon_client::game::Game<'_>::mapped_key"
++target = "horizon_client::game::play_input::Game<'_>::mapped_key"
+ helper = "mapped.rs"
+ bindings = [
+   { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+@@ -114,7 +114,7 @@ bindings = [
+ id = "mouse"
+ kind = "HEAD"
+ cancellable = true
+-target = "horizon_client::game::Game<'_>::play_mouse"
++target = "horizon_client::game::play_input::Game<'_>::play_mouse"
+ helper = "mouse.rs"
+ bindings = [
+   { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+@@ -194,5 +194,5 @@ bindings = [
+ id = "freeze"
+ kind = "HEAD"
+ cancellable = true
+-target = "horizon_client::motion::MotionWorld<'_,'_,'_>::controlled_simulation_tick_with_sprint_window"
++target = "horizon_client_lib::motion::MotionWorld<'_,'_,'_>::controlled_simulation_tick_with_sprint_window"
+ helper = "freeze.rs"

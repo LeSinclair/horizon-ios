@@ -1,0 +1,20 @@
+diff --git a/filter.rs b/filter.rs
+index dca240f..b5d7afc 100644
+--- a/filter.rs
++++ b/filter.rs
+@@ -26,8 +26,15 @@ fn xtoxray_mesh(mesher: &mut Mesher<'_>) {
+             info.push(air);
+         }
+     }
++    let solid = info.iter().map(|i| i.solid).collect();
++    let full_faces = info
++        .iter()
++        .map(|i| (0..6).fold(0, |bits, d| bits | u8::from(i.face[d] == 1) << d))
++        .collect();
+     let tables: &'static MeshTables = Box::leak(Box::new(MeshTables {
+         info,
++        solid,
++        full_faces,
+         visibility: from.visibility.clone(),
+         water_still: from.water_still,
+         water_flow: from.water_flow,

@@ -74,7 +74,11 @@ def hooks_api(source):
 
 
 def fetch(entry, cache):
-    """The .hnmod for a queued entry, checked against the size and hash the registry listed."""
+    """The .hnmod for a queued entry, checked against the size and hash the registry listed. An
+    entry with `path` is a mod kept in this repo (ios/local-mods/<id>/, its horizon-mixin.toml and
+    helpers): it is packed into a bundle here instead of downloaded."""
+    if "path" in entry:
+        return pack_local(entry)
     path = os.path.join(cache, f"{entry['id']}-{entry['sha256'][:16]}.hnmod")
     if not os.path.isfile(path):
         url = entry["url"]
@@ -92,6 +96,21 @@ def fetch(entry, cache):
         os.remove(path)
         raise ValueError("its size or SHA-256 isn't the one the registry listed")
     return data
+
+
+def pack_local(entry):
+    here = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), entry["path"])
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("horizon-native.json", json.dumps({"id": entry["id"]}))
+        for root, dirs, files in os.walk(here):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for f in sorted(files):
+                if f.endswith(".md"):
+                    continue
+                full = os.path.join(root, f)
+                z.write(full, f"mixins/{entry['id']}/{os.path.relpath(full, here)}")
+    return buf.getvalue()
 
 
 def patch(entry, out):
@@ -146,6 +165,9 @@ def unpack(entry, data, into, revision, api):
 UNGATED = ("::native_mods", "::native_settings", "::native_settings_click", "configure_allocator")
 
 
+GATE_CRATES = ("horizon_client", "horizon_client_lib", "horizon_client_render")
+
+
 def gate(out, mod_id):
     """Starts each of the mod's hook helpers with `native_gate("<id>")`: a built-in mod the player
     switched off does nothing, whatever the mod itself checks (the phone can't rebuild without it).
@@ -156,8 +178,14 @@ def gate(out, mod_id):
         target, helper = inj.get("target", ""), inj.get("helper")
         if not helper or target.endswith(UNGATED):
             continue
+        # Crates under horizon-client-render (horizon-optifine, …) can't reach the gate; a mod's
+        # hooks there only serve what its gated client hooks set up.
+        if target.split("::", 1)[0] not in GATE_CRATES:
+            continue
         path = os.path.join(out, helper)
         code = open(path).read()
+        if f'native_gate("{mod_id}")' in code:
+            continue  # one helper used by several injections
         m = re.search(r"(?m)^(?:pub(?:\([^)]*\))?\s+)?fn\s+\w+", code)
         if not m:
             raise ValueError(f"hook helper {helper} has no top-level fn")

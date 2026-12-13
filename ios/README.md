@@ -117,6 +117,14 @@ The app starts in its own launcher (`crates/horizon-client/src/launcher.rs`), af
   list, Apply, Cancel, Done; picks wait for Apply), and Open Shader Pack Folder opens Files there.
 - Quit in a game started from the launcher goes back to it; any instance can be played next
   (only a different set of content mods needs the app reopened).
+- **Local native mods**: a `ios/release-mods.json` entry with `"path"` (instead of `url`/`sha256`)
+  is a mod kept in this repo, `ios/local-mods/<id>/` (manifest + helpers, packed by
+  `native_mods.py`). Entity Features (ETF skin glow/blink + EMF part names, layers,
+  `is_gliding`; from `horizon-patched-mods`) is one. Hooks in crates below
+  horizon-client-render (horizon-optifine) aren't gated; the mod's client hooks are.
+- Since the merge of upstream fdc87ae (2026-12-13) the registry mods made for older Horizon need
+  `ios/mod-patches/<id>-<ver>/N-compat-fdc87ae.patch` (moved functions, `horizon_client_lib::`
+  paths, changed structs); smartf3 lost its LAN-guest crosshair line (no `guest_hit` upstream).
 - A switched-off native mod is still compiled in, so `native_mods.py` starts each of its hooks
   with `mod_list::native_gate("<id>")` (the instance's `mod.<id>:false`); only its Options › Mods
   row and settings page run. Its brightness hooks start from the player's own each frame.

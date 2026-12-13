@@ -1,0 +1,26 @@
+diff --git a/frames.rs b/frames.rs
+index 4ee9af0..ea226c8 100644
+--- a/frames.rs
++++ b/frames.rs
+@@ -77,5 +77,8 @@ fn official_eatinganimation_frame(
+         layers,
+         oversized_in_gui: resolved.oversized_in_gui,
+         animated,
++        cit_glint: None,
++        hdr_tier: 0,
++        hdr_light: 0,
+     })
+ }
+diff --git a/horizon-mixin.toml b/horizon-mixin.toml
+index a1b6c4e..3780a18 100644
+--- a/horizon-mixin.toml
++++ b/horizon-mixin.toml
+@@ -16,7 +16,7 @@ source = "runtime.rs"
+ id = "held-frame"
+ kind = "HEAD"
+ cancellable = true
+-target = "horizon_client::item_render::ItemRenderer::resolve"
++target = "horizon_client_lib::item_render::ItemRenderer::resolve_with_rule"
+ helper = "frames.rs"
+ bindings = [
+   { name = "renderer", ty = "&crate::item_render::ItemRenderer", value = "self" },

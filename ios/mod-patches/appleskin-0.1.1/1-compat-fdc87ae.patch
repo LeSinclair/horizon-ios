@@ -1,0 +1,13 @@
+diff --git a/horizon-mixin.toml b/horizon-mixin.toml
+index 70ccbe3..efc30fd 100644
+--- a/horizon-mixin.toml
++++ b/horizon-mixin.toml
+@@ -33,7 +33,7 @@ source = "bar.rs"
+ [[injection]]
+ id = "hud"
+ kind = "HEAD"
+-target = "horizon_client::game::titles::Game<'_>::draw_titles"
++target = "horizon_client::game::titles::Game<'_>::draw_overlay_message"
+ helper = "hud.rs"
+ bindings = [
+   { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
