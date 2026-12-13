@@ -400,6 +400,16 @@
   "summary": "Mine connected ores and matching trees using Horizon's native player-mining behavior.",
   "description": "An unofficial Rust port by levzzz5154. Mines connected veins, including diagonal neighbours,\nthrough Horizon's player-mining code, preserving loot, XP, tool wear and server block events.\nIncludes per-player toggles, configurable block/tool groups, a block limit and cooldown.\n\nNative source mod: install it on the launcher's Mods page, press Build there,\nand confirm the native-code warning. A supported launcher downloads its own Rust toolchain\nand builds a separate game using Horizon Mixins. Requires Git and Horizon's platform build\ndependencies, and runs with your account's permissions.\n\nEach version is pinned to one Horizon Nightly and Horizon Mixins revision, named in its\nchangelog; the launcher builds those exact revisions. Other Horizon revisions have not\nbeen validated. Ordinary Play does not compile mods; rebuild after changing the enabled\nnative-mod combination.\n\nUse `/veinminer toggle`, `/veinminer on`, `/veinminer off` or `/veinminer status`.\n`/veinminer reload` requires operator permission. Survival mining only; install on the\nworld host/server. Delayed mining, drop merging and Java client addons are not supported.\n\nOriginal project: [MiraculixxT's Veinminer](https://github.com/MiraculixxT/Veinminer).\nIndependently written Rust code; no upstream mod code or artwork is bundled. MIT licensed.\n"
  },
+ "worldedit": {
+  "name": "WorldEdit",
+  "authors": [
+   "_cykoo_"
+  ],
+  "license": "MIT",
+  "source": "https://github.com/XnotCykoX/WorldEdit-Horizon",
+  "summary": "working port of java world edit",
+  "description": "//we for commands\n\nworking schematics."
+ },
  "xtoxray": {
   "name": "X To Xray",
   "authors": [
