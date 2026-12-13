@@ -1,209 +1,228 @@
-//! The emote wheel (touch controls): a round button left of Chat opens a wheel of eight quick
-//! chat lines. A tap on a slice sends it (a `/` line runs as a command), a hold on a slice
-//! (over half a second) replaces it with the last line sent in chat, a tap in the middle or
-//! outside closes the wheel. The lines are kept per instance in horizon.txt (`touchEmotes`,
-//! separated by `;`).
-use super::{Game, Screen};
-use horizon_client::hud::{HudBatch, rgba};
-use horizon_client::text::Text;
-use horizon_client::touch::Control;
-use std::time::{Duration, Instant};
+//! Emotes ([docs/cosmetics.md](../../../../docs/cosmetics.md)): short animations of the player
+//! model, played from the emote wheel. Visual only: the game protocol carries nothing, a game
+//! server sees a player standing still. Moving, attacking, using an item, being hurt, riding,
+//! sleeping, gliding or sneaking cancels one; the camera pulls back to the front view while it
+//! plays (from first person only) and comes back when it ends.
 
-const PREFERENCE: &str = "touchEmotes";
-const SLICES: usize = 8;
-const DEFAULTS: [&str; SLICES] = [
-    "Hi!", "gg", "brb", "lol", "Follow me!", "Help!", "Thanks!", "o/",
-];
-/// A hold this long on a slice sets it instead of sending it.
-const HOLD: Duration = Duration::from_millis(600);
+use super::Game;
+use super::perspective::CameraType;
+use horizon_cosmetics::account::OwnedEmote;
+use horizon_cosmetics::{Item, Playing, Slot};
+use std::sync::Arc;
+
+/// How far the player may drift (blocks) before the emote stops: a nudge, not a step.
+const DRIFT: f64 = 0.01;
 
 #[derive(Default)]
-pub(super) struct EmoteTouch {
-    pub(super) open: bool,
-    lines: Option<Vec<String>>,
-    /// The finger on a slice, which slice, and since when.
-    pressing: Option<(u64, usize, Instant)>,
+pub(super) struct Emotes {
+    /// The emotes the wheel offers, in order.
+    pub(super) owned: Vec<Arc<Item>>,
+    /// Their names by locale, by id (the service's), when known.
+    pub(super) names: std::collections::HashMap<String, std::collections::BTreeMap<String, String>>,
+    /// The account's emotes on their way from the service, and when they last came.
+    pub(super) loading: Option<std::sync::mpsc::Receiver<Result<Vec<OwnedEmote>, String>>>,
+    pub(super) loaded: Option<std::time::Instant>,
+    /// `owned` was read from `HORIZON_COSMETICS_LOCAL`'s folder.
+    local_read: bool,
+    playing: Option<Playing>,
+    /// The camera the emote pulled back from, put back when it ends (unless the player chose
+    /// another meanwhile).
+    camera_from: Option<CameraType>,
+    /// Where the player stood when it started.
+    from: Option<horizon_core::geometry::Vec3>,
+}
+
+impl Emotes {
+    /// The emote to tell the service about, while it plays: its id and whether it loops.
+    pub(super) fn sending(&self) -> Option<(String, bool)> {
+        let p = self.playing.as_ref().filter(|p| p.stop.is_none())?;
+        let looping = p.item.emote.as_ref().is_some_and(|e| e.looping);
+        Some((p.item.id.clone(), looping))
+    }
+}
+
+/// The emotes among a folder's item files, by id.
+fn read_folder(dir: &std::path::Path) -> Vec<Arc<Item>> {
+    let mut emotes: Vec<Arc<Item>> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| Item::parse(&std::fs::read(e.path()).ok()?).ok())
+        .filter(|i| i.slot == Slot::Emote)
+        .map(Arc::new)
+        .collect();
+    emotes.sort_by(|a, b| a.id.cmp(&b.id));
+    emotes
 }
 
 impl Game<'_> {
-    fn emote_lines(&mut self) -> Vec<String> {
-        if self.touch.emotes.lines.is_none() {
-            let dir = Self::options_path().parent().map(|p| p.to_path_buf()).unwrap_or_default();
-            let mut lines: Vec<String> = horizon_client::ui_theme::preference(&dir, PREFERENCE)
-                .map(|v| v.split(';').map(str::to_owned).collect())
-                .unwrap_or_default();
-            lines.resize(SLICES, String::new());
-            for (line, default) in lines.iter_mut().zip(DEFAULTS) {
-                if line.trim().is_empty() {
-                    *line = default.to_owned();
-                }
+    /// The emotes the wheel offers: a local folder's (`HORIZON_COSMETICS_LOCAL`), else those the
+    /// account owns.
+    pub(super) fn owned_emotes(&mut self) -> &[Arc<Item>] {
+        if !self.emotes.local_read {
+            self.emotes.local_read = true;
+            if let Some(dir) = std::env::var_os("HORIZON_COSMETICS_LOCAL") {
+                self.emotes.owned = read_folder(std::path::Path::new(&dir));
             }
-            self.touch.emotes.lines = Some(lines);
         }
-        self.touch.emotes.lines.clone().unwrap_or_default()
+        &self.emotes.owned
     }
 
-    fn set_emote(&mut self, slice: usize, text: &str) {
-        let mut lines = self.emote_lines();
-        // `;` separates the lines in horizon.txt.
-        lines[slice] = text.replace(';', ",");
-        let dir = Self::options_path().parent().map(|p| p.to_path_buf()).unwrap_or_default();
-        horizon_client::ui_theme::set_preference(&dir, PREFERENCE, Some(&lines.join(";")));
-        self.touch.emotes.lines = Some(lines);
-    }
-
-    fn emotes_shown(&self) -> bool {
-        self.title.is_none() && self.player.is_some() && self.screen == Screen::Playing
-    }
-
-    /// The Emote button: left of Chat in the top row, its size.
-    fn emote_button(&self, batch: &HudBatch) -> Option<[f32; 4]> {
-        let layout = self.touch_layout(batch);
-        let chat = layout
-            .controls(false)
-            .into_iter()
-            .find(|(c, _)| *c == Control::Chat)
-            .map(|(_, a)| a)?;
-        let s = chat.h;
-        Some([chat.x - 4.0 - s, chat.y, s, s])
-    }
-
-    /// The wheel's centre and radius.
-    fn emote_wheel(batch: &HudBatch) -> ((f32, f32), f32) {
-        let r = (batch.width.min(batch.height) * 0.36).min(110.0);
-        ((batch.width / 2.0, batch.height / 2.0), r)
-    }
-
-    /// The slice under `at`, or `None` in the middle or outside.
-    fn emote_slice(batch: &HudBatch, at: (f32, f32)) -> Option<usize> {
-        let (c, r) = Self::emote_wheel(batch);
-        let (dx, dy) = (at.0 - c.0, at.1 - c.1);
-        let d = dx.hypot(dy);
-        if d < r * 0.3 || d > r * 1.15 {
-            return None;
+    /// An emote's name: the catalogue's, else its id in words (`wave_hello`: "Wave hello").
+    pub(super) fn emote_name(&self, id: &str) -> String {
+        let names = self.emotes.names.get(id);
+        let lang = horizon_client::lang::code();
+        if let Some(name) = names.and_then(|n| n.get(&lang).or_else(|| n.get("en_us"))) {
+            return name.clone();
         }
-        // Slice 0 at the top, clockwise.
-        let a = dx.atan2(-dy).rem_euclid(std::f32::consts::TAU);
-        let step = std::f32::consts::TAU / SLICES as f32;
-        Some(((a + step / 2.0) / step) as usize % SLICES)
+        let words = id.replace('_', " ");
+        let mut chars = words.chars();
+        chars
+            .next()
+            .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
     }
 
-    /// A finger lands while playing: the Emote button or the open wheel take it.
-    pub(super) fn emote_touch_down(&mut self, batch: &HudBatch, finger: u64, at: (f32, f32)) -> bool {
-        if !self.emotes_shown() {
-            self.touch.emotes.open = false;
-            return false;
-        }
-        if self.touch.emotes.open {
-            match Self::emote_slice(batch, at) {
-                Some(slice) => self.touch.emotes.pressing = Some((finger, slice, Instant::now())),
-                None => self.touch.emotes.open = false,
-            }
-            return true;
-        }
-        let Some([x, y, w, h]) = self.emote_button(batch) else {
+    /// Whether the player could start an emote now: in a world, standing, alive, not a spectator.
+    fn may_emote(&self) -> bool {
+        let Some(p) = self.player.as_ref() else {
             return false;
         };
-        if at.0 >= x - 2.0 && at.0 < x + w + 2.0 && at.1 >= y - 2.0 && at.1 < y + h + 2.0 {
-            self.touch.emotes.open = true;
-            self.touch.emotes.pressing = None;
-            return true;
-        }
-        false
+        horizon_cosmetics::enabled()
+            && self.player_model.is_some()
+            && !p.health.dead_or_dying()
+            && !p.fall_flying
+            && p.pose == horizon_client::pose::Pose::Standing
+            && self.riding.is_none()
+            && self.sleeping.is_none()
+            && !self.spectator()
     }
 
-    /// A finger lifts: a slice's tap sends it, a hold sets it to the last line sent.
-    pub(super) fn emote_touch_up(&mut self, finger: u64, cancelled: bool) -> bool {
-        let Some((f, slice, since)) = self.touch.emotes.pressing else {
+    /// Plays the owned emote `id` (again from its start if it plays already). False if it isn't
+    /// owned or the player can't emote now.
+    pub(super) fn play_emote(&mut self, id: &str) -> bool {
+        let Some(item) = self.owned_emotes().iter().find(|i| i.id == id).cloned() else {
             return false;
         };
-        if f != finger {
+        if !self.may_emote() {
             return false;
         }
-        self.touch.emotes.pressing = None;
-        if cancelled {
-            return true;
+        let (Some(m), Some(p)) = (self.player_model.as_ref(), self.player.as_ref()) else {
+            return false;
+        };
+        let start = m.age as f32;
+        self.emotes.from = Some(p.position);
+        self.emotes.playing = Some(Playing {
+            item,
+            start,
+            stop: None,
+        });
+        if self.camera_type.first_person() {
+            self.emotes.camera_from = Some(self.camera_type);
+            self.camera_type = CameraType::ThirdPersonFront;
+            self.check_entity_post_effect(false);
         }
-        if since.elapsed() >= HOLD {
-            let Some(last) = self.ui.chat.recent.last().cloned() else {
-                self.phone_notice("Emote wheel", "Send a chat line first, then hold a slice");
-                return true;
-            };
-            self.set_emote(slice, &last);
-            self.phone_notice("Emote set", &last);
-            return true;
-        }
-        let line = self.emote_lines()[slice].clone();
-        self.touch.emotes.open = false;
-        self.handle_chat_input(&line);
         true
     }
 
-    /// The Emote button and, when open, the wheel with its lines.
-    pub(super) fn draw_emotes(&mut self, batch: &mut HudBatch) {
-        if !self.emotes_shown() || self.pad_in_menu() {
-            return;
+    /// Stops the emote playing, fading it out.
+    pub(super) fn stop_emote(&mut self) {
+        let now = self.player_model.as_ref().map_or(0.0, |m| m.age as f32);
+        if let Some(p) = self.emotes.playing.as_mut()
+            && p.stop.is_none()
+        {
+            p.stop = Some(now);
         }
-        let lines = self.emote_lines();
-        let opacity = (self.settings.controller.touch_opacity * 2.0).clamp(0.05, 2.0);
-        let alpha = |a: u8| (f32::from(a) * opacity).min(255.0) as u8;
-        let atlas = &self.gui.atlas;
-        if let Some([x, y, w, h]) = self.emote_button(batch) {
-            let c = (x + w / 2.0, y + h / 2.0);
-            let r = w.min(h) / 2.0;
-            super::touch::disc_at(batch, atlas, c, r, rgba(0, 0, 0, alpha(90)));
-            super::touch::ring_at(batch, atlas, c, r, 1.0, rgba(255, 255, 255, alpha(110)));
-            // A smile: two eyes and a mouth.
-            let ink = rgba(255, 255, 255, 230);
-            let e = (r * 0.16).max(1.0);
-            batch.fill(atlas, c.0 - r * 0.38, c.1 - r * 0.3, e, e * 1.6, ink);
-            batch.fill(atlas, c.0 + r * 0.38 - e, c.1 - r * 0.3, e, e * 1.6, ink);
-            batch.fill(atlas, c.0 - r * 0.4, c.1 + r * 0.25, r * 0.8, e, ink);
-            batch.fill(atlas, c.0 - r * 0.5, c.1 + r * 0.1, e, e * 1.2, ink);
-            batch.fill(atlas, c.0 + r * 0.5 - e, c.1 + r * 0.1, e, e * 1.2, ink);
-        }
-        if !self.touch.emotes.open {
-            return;
-        }
-        let (c, r) = Self::emote_wheel(batch);
-        super::touch::disc_at(batch, atlas, c, r, rgba(0, 0, 0, 150));
-        super::touch::ring_at(batch, atlas, c, r, 1.5, rgba(255, 255, 255, 150));
-        super::touch::ring_at(batch, atlas, c, r * 0.3, 1.0, rgba(255, 255, 255, 120));
-        let step = std::f32::consts::TAU / SLICES as f32;
-        let pressed = self.touch.emotes.pressing.map(|(_, s, t)| (s, t.elapsed() >= HOLD));
-        for (i, line) in lines.iter().enumerate() {
-            // The dividers between slices.
-            let a = i as f32 * step + step / 2.0;
-            let (s, k) = (a.sin(), -a.cos());
-            let from = (c.0 + s * r * 0.3, c.1 + k * r * 0.3);
-            let to = (c.0 + s * r, c.1 + k * r);
-            batch.fill_quad(
-                atlas,
-                [[from.0, from.1], [to.0, to.1], [to.0 + 0.8, to.1 + 0.8], [from.0 + 0.8, from.1 + 0.8]],
-                rgba(255, 255, 255, 70),
-            );
-            let a = i as f32 * step;
-            let at = (c.0 + a.sin() * r * 0.66, c.1 - a.cos() * r * 0.66);
-            let colour = match pressed {
-                Some((s, true)) if s == i => rgba(255, 220, 120, 255),
-                Some((s, false)) if s == i => rgba(217, 119, 87, 255),
-                _ => u32::MAX,
-            };
-            let max = r * 0.62;
-            let width = |s: &str| atlas.font.width_text(&Text::literal(s));
-            let mut text = line.clone();
-            if width(&text) > max {
-                while text.chars().count() > 1 && width(&format!("{text}…")) > max {
-                    text.pop();
-                }
-                text.push('…');
+    }
+
+    /// The emote playing, if any (its id).
+    pub(super) fn emote_playing(&self) -> Option<&str> {
+        let p = self.emotes.playing.as_ref()?;
+        p.stop.is_none().then_some(p.item.id.as_str())
+    }
+
+    /// Once a tick after the player's model: cancels the emote on movement or action, ends it,
+    /// puts the camera back, and hands it to the model.
+    fn tick_emote(&mut self) {
+        if self.emotes.playing.is_none() {
+            if let Some(m) = self.player_model.as_mut() {
+                m.emote = None;
             }
-            let t = Text::literal(&text);
-            let tw = atlas.font.width_text(&t);
-            batch.text_styled(atlas, &t, (at.0 - tw / 2.0).round(), (at.1 - 4.0).round(), colour, true);
+            return;
         }
-        let hint = Text::literal("hold = last chat");
-        let tw = atlas.font.width_text(&hint);
-        batch.text_styled(atlas, &hint, (c.0 - tw / 2.0).round(), (c.1 + r + 6.0).round(), rgba(255, 255, 255, 170), true);
+        let moved = match (self.player.as_ref(), self.emotes.from) {
+            (Some(p), Some(from)) => {
+                let (dx, dy, dz) = (
+                    p.position.x - from.x,
+                    p.position.y - from.y,
+                    p.position.z - from.z,
+                );
+                dx * dx + dy * dy + dz * dz > DRIFT * DRIFT
+            }
+            _ => true,
+        };
+        let hurt = self
+            .player
+            .as_ref()
+            .is_some_and(|p| p.health.hurt_animation_time > 0);
+        if moved || hurt || self.swing.swinging() || self.using.is_some() || !self.may_emote() {
+            self.stop_emote();
+        }
+        let now = self.player_model.as_ref().map_or(0.0, |m| m.age as f32);
+        if self
+            .emotes
+            .playing
+            .as_ref()
+            .and_then(|p| p.at(now))
+            .is_none()
+        {
+            self.emotes.playing = None;
+            self.emotes.from = None;
+            // The pulled-back view goes back to first person, unless the player turned it.
+            if let Some(from) = self.emotes.camera_from.take()
+                && self.camera_type == CameraType::ThirdPersonFront
+            {
+                self.camera_type = from;
+                self.check_entity_post_effect(from.first_person());
+            }
+        }
+        if let Some(m) = self.player_model.as_mut() {
+            m.emote = self.emotes.playing.clone();
+        }
+    }
+
+    /// Once a tick: my emote, then the other players'.
+    pub(super) fn tick_emotes(&mut self) {
+        if let Some(done) = self
+            .emotes
+            .loading
+            .as_ref()
+            .and_then(|rx| rx.try_recv().ok())
+        {
+            self.emotes.loading = None;
+            if let Ok(owned) = done {
+                self.emotes.loaded = Some(std::time::Instant::now());
+                self.emotes.names.clear();
+                self.emotes.owned.clear();
+                for (item, names) in owned {
+                    self.emotes.names.insert(item.id.clone(), names);
+                    self.emotes.owned.push(Arc::new(item));
+                }
+            }
+        }
+        self.tick_emote();
+        self.tick_others_emotes();
+    }
+
+    /// How far the camera stands back while an emote pulls it (1: the usual distance): it eases
+    /// out over the emote's first quarter second.
+    pub(super) fn emote_camera_pull(&self, partial: f32) -> f32 {
+        let (Some(p), Some(m)) = (&self.emotes.playing, &self.player_model) else {
+            return 1.0;
+        };
+        if self.emotes.camera_from.is_none() {
+            return 1.0;
+        }
+        let t = ((m.age as f32 + partial - p.start) / 5.0).clamp(0.0, 1.0);
+        0.35 + 0.65 * t * t * (3.0 - 2.0 * t)
     }
 }

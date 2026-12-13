@@ -2270,7 +2270,8 @@ impl Launcher {
                     Kind::Mod => ("CONTENT", 0x45c27a),
                     Kind::NativeMod => ("NATIVE", 0xe0a84f),
                     Kind::ResourcePack => ("PACK", 0x6fb3ff),
-                    Kind::Shader => ("SHADER", 0xc58bff),
+                    Kind::Shader | Kind::ShaderPack => ("SHADER", 0xc58bff),
+                    Kind::DataPack => ("DATA", 0x6fd3c2),
                     Kind::Modpack => ("MODPACK", 0x8b8f9c),
                     Kind::Other(_) => ("?", 0x8b8f9c),
                 };

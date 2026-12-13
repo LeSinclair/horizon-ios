@@ -59,6 +59,55 @@ pub fn set_game_home(home: PathBuf) {
     let _ = HOME.set(home);
 }
 
+/// `--player-dir DIR` (#4952), set once at start: one player's own files, when several games
+/// play in one game folder at the same time (the launcher's `play --account`).
+static PLAYER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Makes [`player_dir`] return `dir` for the rest of the run (`--player-dir`), creating it.
+/// What is a player's own goes there: `options.txt` and the settings files beside it,
+/// `logs/`, `crash-reports/`, `horizon-player.txt`, `servers.dat`, `hotbar.nbt` and
+/// `screenshots/`. What the game folder's players share stays in it: saves, resource and
+/// shader packs, mods and their config, caches.
+pub fn set_player_dir(dir: PathBuf) {
+    let _ = fs::create_dir_all(&dir);
+    let _ = PLAYER.set(dir);
+}
+
+/// The folder of this player's own files: `--player-dir`, else the game folder (the working
+/// directory, where the launcher runs the game).
+pub fn player_dir() -> PathBuf {
+    PLAYER
+        .get()
+        .cloned()
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
+}
+
+/// `--player-dir`, if given.
+pub fn player_dir_override() -> Option<&'static Path> {
+    PLAYER.get().map(PathBuf::as_path)
+}
+
+/// Where the files all players share live, for settings kept beside `options.txt` in
+/// `options_dir` (the enabled mods): that folder, unless `--player-dir` moved `options.txt`
+/// out of the game folder.
+pub fn shared_dir(options_dir: &Path) -> PathBuf {
+    shared_dir_of(PLAYER.get().map(PathBuf::as_path), options_dir, || {
+        std::env::current_dir().unwrap_or_default()
+    })
+}
+
+/// [`shared_dir`] for a given `--player-dir` and game folder.
+fn shared_dir_of(
+    player: Option<&Path>,
+    options_dir: &Path,
+    game_dir: impl FnOnce() -> PathBuf,
+) -> PathBuf {
+    match player {
+        Some(player) if player == options_dir => game_dir(),
+        _ => options_dir.to_path_buf(),
+    }
+}
+
 /// Where the launcher runs the game and keeps its saves: `--home`, else `HORIZON_HOME`, else
 /// `horizon` in the platform data folder (launcher/src/backend.rs `game_home`).
 pub fn game_home() -> PathBuf {
@@ -225,6 +274,8 @@ enum Out {
         date: NaiveDate,
         lines: Vec<String>,
         stderr: Option<String>,
+        /// The message's level, thread and text, for the [`set_line_hook`] callback.
+        record: (log::Level, String, String),
     },
     /// Answer once everything before is written.
     Flush(mpsc::SyncSender<()>),
@@ -244,12 +295,14 @@ struct Writer {
 impl Writer {
     fn run(mut self, out: mpsc::Receiver<Out>) {
         let stderr = io::stderr();
+        let mut hook_alive = true;
         for msg in out {
             match msg {
                 Out::Write {
                     date,
                     lines,
                     stderr: message,
+                    record: (level, thread, text),
                 } => {
                     if let Some(message) = message {
                         let _ = writeln!(stderr.lock(), "{message}");
@@ -269,6 +322,12 @@ impl Writer {
                         let mut text = lines.join("\n");
                         text.push('\n');
                         let _ = latest.file.write_all(text.as_bytes());
+                    }
+                    // After the file has it. A callback that panics is not called again: the
+                    // panic's own log line would reach it next.
+                    if let Some(hook) = LINE_HOOK.get().filter(|_| hook_alive) {
+                        let call = || hook(level.as_str(), &thread, &text, &lines.join("\n"));
+                        hook_alive = std::panic::catch_unwind(call).is_ok();
                     }
                 }
                 Out::Flush(done) => {
@@ -345,6 +404,18 @@ impl Floods {
 }
 
 static LOGGER: std::sync::OnceLock<Logger> = std::sync::OnceLock::new();
+
+/// What [`set_line_hook`] installed: level (`INFO`, `WARN`, `ERROR`), thread, message, and the
+/// lines as `latest.log` got them.
+type LineHook = fn(&str, &str, &str, &str);
+static LINE_HOOK: std::sync::OnceLock<LineHook> = std::sync::OnceLock::new();
+
+/// Calls `hook` on the log's writer thread for each message written to the log, once the file
+/// has it, so the thread that logged never waits on it. Once per process; a second call keeps
+/// the first.
+pub fn set_line_hook(hook: LineHook) {
+    let _ = LINE_HOOK.set(hook);
+}
 
 fn ours(target: &str) -> bool {
     target.starts_with("horizon")
@@ -461,6 +532,7 @@ impl Logger {
             date: now.date_naive(),
             lines,
             stderr,
+            record: (level, thread.to_owned(), message.to_owned()),
         };
         if let Err(mpsc::SendError(Out::Write {
             stderr: Some(message),
@@ -473,12 +545,25 @@ impl Logger {
     }
 }
 
+/// The `latest.log` this run writes, once `init` opened it.
+static LATEST_PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// The `latest.log` this run writes, absolute; None before `init` and when it logs to the
+/// terminal only.
+pub fn latest_path() -> Option<PathBuf> {
+    LATEST_PATH.get().cloned()
+}
+
 /// Starts the log in `home/logs`. The main thread shows as `main_thread` in it. Messages are
 /// still printed when the file cannot be opened.
 pub fn init(home: &Path, main_thread: &'static str) {
     let dir = logs_dir(home);
     let file = match open_latest(&dir) {
-        Ok(Some(latest)) => Some(latest),
+        Ok(Some(latest)) => {
+            let path = dir.join("latest.log");
+            let _ = LATEST_PATH.set(std::path::absolute(&path).unwrap_or(path));
+            Some(latest)
+        }
         Ok(None) => {
             eprintln!(
                 "Horizon: another game is writing {}; this one logs to the terminal only",
@@ -586,6 +671,20 @@ pub fn newest_crash_report(home: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_player_dir_keeps_the_shared_files_in_the_game_folder() {
+        let (game, player) = (Path::new("/games/shared"), Path::new("/games/players/alex"));
+        // options.txt moved to the player's folder: the enabled mods stay the game folder's.
+        assert_eq!(shared_dir_of(Some(player), player, || game.into()), game);
+        // No --player-dir, or a splitscreen profile's own folder: beside options.txt as before.
+        assert_eq!(shared_dir_of(None, game, || unreachable!()), game);
+        let profile = Path::new("/games/shared/splitscreen/profiles/P2");
+        assert_eq!(
+            shared_dir_of(Some(player), profile, || unreachable!()),
+            profile
+        );
+    }
 
     #[test]
     fn a_warning_repeated_every_packet_is_counted_past_a_hundred_a_minute() {

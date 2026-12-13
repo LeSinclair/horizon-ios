@@ -49,7 +49,7 @@ pub(super) struct TouchState {
     /// Native mods' keys as buttons (`mod_touch`).
     pub(super) mods: super::mod_touch::ModTouch,
     /// The emote wheel (`emotes`).
-    pub(super) emotes: super::emotes::EmoteTouch,
+    pub(super) emotes: super::touch_emotes::EmoteTouch,
     /// A tap outside every text box put the on-screen keyboard away while its field kept the
     /// focus; a tap on a text box brings it back.
     pub(super) keyboard_hidden: bool,
@@ -300,7 +300,7 @@ impl Game<'_> {
                 {
                     let (_, _, since) = self.touch.chat_tap.take().unwrap_or((id, at, now));
                     if touch.phase == TouchPhase::Ended && now.duration_since(since) < CHAT_TAP {
-                        self.open_chat("");
+                        self.open_chat_method("");
                     }
                     Vec::new()
                 }
@@ -668,7 +668,7 @@ impl Game<'_> {
                 Some(key) => {
                     // Mods hear it held (a freecam sinks while Down is held).
                     self.native_key_event(key, down, false);
-                    self.mapped_key(key, down, false)
+                    self.mapped_key(key, down, false, key, horizon_client::held::Source::Keyboard)
                 }
                 None => Ok(()),
             }
@@ -743,7 +743,7 @@ impl Game<'_> {
                         },
                     ];
                     for event in events {
-                        self.handle_window_event(event_loop, id, event);
+                        self.handle_window_event(event_loop, id, event, super::input_trace::InputOrigin::User);
                     }
                     if !had {
                         self.modifiers.remove(shift);
@@ -776,13 +776,13 @@ impl Game<'_> {
                     // The list scrolls; whatever control is under the finger stays as it is.
                     horizon_client::ui::TOUCH_SCROLL
                         .store(true, std::sync::atomic::Ordering::Relaxed);
-                    self.handle_window_event(event_loop, id, event);
+                    self.handle_window_event(event_loop, id, event, super::input_trace::InputOrigin::User);
                     horizon_client::ui::TOUCH_SCROLL
                         .store(false, std::sync::atomic::Ordering::Relaxed);
                     continue;
                 }
             };
-            self.handle_window_event(event_loop, id, event);
+            self.handle_window_event(event_loop, id, event, super::input_trace::InputOrigin::User);
         }
         // The finger left the glass: no pointer stays behind it, so hover tooltips and
         // highlights go (a mouse would still hover there; a finger doesn't). A stack being
@@ -792,7 +792,7 @@ impl Game<'_> {
                 device_id: DeviceId::dummy(),
                 position: PhysicalPosition::new(-10_000.0, -10_000.0),
             };
-            self.handle_window_event(event_loop, id, event);
+            self.handle_window_event(event_loop, id, event, super::input_trace::InputOrigin::User);
         }
     }
 

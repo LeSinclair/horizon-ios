@@ -526,6 +526,7 @@ impl ModrinthScreen {
     }
 
     pub fn draw(&mut self, m: &Measure, mouse: (i32, i32)) -> Vec<Draw> {
+        let now = crate::hud_overlays::now_ms();
         let mut out = Vec::new();
         self.icons.clear();
         crate::widgets::begin_screen(|| crate::widgets::ScreenInfo::new("modrinth", self.title().plain()));
@@ -545,7 +546,7 @@ impl ModrinthScreen {
             if open {
                 text = text.with_color(YELLOW);
             }
-            d::button(&mut out, m, &text, r[0], r[1], r[2], r[3], true, hover || open);
+            d::button(&mut out, m, &text, r[0], r[1], r[2], r[3], true, hover || open, now);
         }
 
         let (lx, lw) = self.list_x();
@@ -603,7 +604,7 @@ impl ModrinthScreen {
                 if on {
                     text = text.with_color(YELLOW);
                 }
-                d::button(&mut out, m, &text, r[0], y, r[2], r[3], true, hover || on);
+                d::button(&mut out, m, &text, r[0], y, r[2], r[3], true, hover || on, now);
             }
             out.push(Draw::NoScissor);
         } else {
@@ -678,7 +679,7 @@ impl ModrinthScreen {
                         let hover = active && in_list && d::inside(mouse, b[0], b[1], b[2], b[3]);
                         crate::widgets::widget_cursor(hover, active);
                         let label = fit(m, label, b[2] - 4);
-                        d::button(&mut out, m, &label, b[0], b[1], b[2], b[3], active, hover);
+                        d::button(&mut out, m, &label, b[0], b[1], b[2], b[3], active, hover, now);
                         if let Some(Job::Failed(e)) = jobs.get(&p.id)
                             && hover
                         {
@@ -717,7 +718,7 @@ impl ModrinthScreen {
                     let r = self.retry_button();
                     let hover = d::inside(mouse, r[0], r[1], r[2], r[3]);
                     crate::widgets::widget_cursor(hover, true);
-                    d::button(&mut out, m, &Text::literal("Try Again"), r[0], r[1], r[2], r[3], true, hover);
+                    d::button(&mut out, m, &Text::literal("Try Again"), r[0], r[1], r[2], r[3], true, hover, now);
                 }
                 _ => centered(&mut out, "Searching Modrinth...", TOP + 20, gray),
             }
@@ -743,7 +744,7 @@ impl ModrinthScreen {
         for (r, label, active) in [(prev, "<", can_prev), (next, ">", can_next)] {
             let hover = active && d::inside(mouse, r[0], r[1], r[2], r[3]);
             crate::widgets::widget_cursor(hover, active);
-            d::button(&mut out, m, &Text::literal(label), r[0], r[1], r[2], r[3], active, hover);
+            d::button(&mut out, m, &Text::literal(label), r[0], r[1], r[2], r[3], active, hover, now);
         }
         let page = fit(m, &page_text, next[0] - prev[0] - 24);
         let mid = (prev[0] + 20 + next[0]) / 2;
@@ -751,7 +752,7 @@ impl ModrinthScreen {
         let size_label = fit(m, &format!("{} / page", self.query.per_page), size[2] - 4);
         let hover = d::inside(mouse, size[0], size[1], size[2], size[3]);
         crate::widgets::widget_cursor(hover, true);
-        d::button(&mut out, m, &size_label, size[0], size[1], size[2], size[3], true, hover);
+        d::button(&mut out, m, &size_label, size[0], size[1], size[2], size[3], true, hover, now);
         let hover = d::inside(mouse, done_b[0], done_b[1], done_b[2], done_b[3]);
         crate::widgets::widget_cursor(hover, true);
         let done_label = if self.panel.is_some() {
@@ -759,7 +760,7 @@ impl ModrinthScreen {
         } else {
             Text::translate("gui.done", &[])
         };
-        d::button(&mut out, m, &done_label, done_b[0], done_b[1], done_b[2], done_b[3], true, hover);
+        d::button(&mut out, m, &done_label, done_b[0], done_b[1], done_b[2], done_b[3], true, hover, now);
         out
     }
 }

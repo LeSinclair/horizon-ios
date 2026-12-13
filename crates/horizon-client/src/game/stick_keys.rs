@@ -70,7 +70,7 @@ impl Game<'_> {
     /// (and through it `key_pressed`) as a probe their own bodies don't act on.
     fn stick_key_swallowed(&mut self, key: KeyCode) -> bool {
         self.stick_keys.probe = Some(false);
-        let _ = self.mapped_key(key, true, false);
+        let _ = self.mapped_key(key, true, false, key, horizon_client::held::Source::Keyboard);
         let passed = self.stick_keys.probe.take() == Some(true);
         !passed
     }
