@@ -4,7 +4,8 @@
 # EMF: OptiFine/EMF part names Horizon didn't know (guardian body, salmon fins, wolf mane, pufferfish,
 # tropical fish patterns, horse armour/saddles), models it put on the wrong layer (armour, babies'
 # armour, horse saddles, baby happy ghast harness/ropes) and the `is_gliding` variable.
-# ETF: player skin features (the 4x4 marker in the skin): emissive pixels and blinking.
+# ETF: player skin features (the 4x4 marker in the skin): emissive pixels and blinking; skin
+# transparency in the unused corners (Fresh Moves' eyes).
 
 [mod]
 id = "entity_features"
@@ -125,4 +126,18 @@ bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
   { name = "location", ty = "&String", value = "&location" },
   { name = "rgba", ty = "&Vec<u8>", value = "&rgba" },
+]
+
+# "Allow skin transparency": 64x64 skins keep their see-through pixels outside the vanilla faces
+# (Horizon made the whole base layer opaque, so Fresh Moves' eye parts showed as black boxes).
+[[injection]]
+id = "skin_alpha"
+target = "horizon_client_render::skins::process_legacy_skin"
+kind = "HEAD"
+cancellable = true
+helper = "skin_alpha.rs"
+bindings = [
+  { name = "width", ty = "u32", value = "width" },
+  { name = "height", ty = "u32", value = "height" },
+  { name = "rgba", ty = "&[u8]", value = "rgba" },
 ]
