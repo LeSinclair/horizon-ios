@@ -57,7 +57,7 @@ targets:
           # The source with the queued native mods applied (build.sh), else this checkout.
           cd "${HORIZON_SOURCE:-$SRCROOT/..}"
           cargo build --release --target aarch64-apple-ios -p horizon-client \
-            --no-default-features --features audio --bin horizon-client
+            --no-default-features --features audio,friends --bin horizon-client
     postCompileScripts:
       - name: Put the Rust binary in the app
         basedOnDependencyAnalysis: false
