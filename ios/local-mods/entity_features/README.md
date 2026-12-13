@@ -13,6 +13,9 @@ packs like Fresh Animations and ETF skins still missed.
 Logic + 4 tests: `etf_skins.rs` (a pub module in horizon-optifine's emissive.rs). Checked against the guide's
 example skins (alex, robot, ghost, slime, chicken, coat, blink options): all detected as intended.
 
+- **Skin transparency** (`skin_alpha.rs`, ETF's "Allow skin transparency"): 64x64 skins keep see-through pixels
+  outside the vanilla faces (Horizon made the whole base layer opaque → Fresh Moves' eyes were black boxes).
+
 ## Models (EMF)
 - `part_names.rs`: OptiFine → vanilla part names the renderer lacked (guardian body, salmon fins, wolf mane,
   pufferfish, tropical fish fins, horse armour/saddle neck+mouth, happy ghast harness).
@@ -22,7 +25,7 @@ example skins (alex, robot, ghost, slime, chicken, coat, blink options): all det
 ## Not done (renderer has no such layer/model yet)
 Cape and elytra CEM, wolf collar, warm/cold pig + chicken variants, mob heads, spider `body2`, villager baby
 bodywear, piglin baby jacket, per-part `.jem` textures, `render.*` variables; ETF enchant glint, jacket,
-villager nose, transparency and skins other than 64×64.
+villager nose, transparency on drawn faces and skins other than 64×64.
 
 ## Test
 `./dev.py check entity_features` → `./dev.py test entity_features` (2026-12-10: all pass except horizon-client-render, which segfaults in parallel and fails 2 frame-gen interpolation float checks; code this mod doesn't touch)
