@@ -1,0 +1,27 @@
+# HD Fonts: OptiFine's `optifine/font/ascii.png` and `ascii_sga.png` (the enchanting table's) in
+# place of the pack's `textures/font/` sheets, and their `.properties`: `width.<0-255>` (a
+# character's width in the 8-pixel font's units, decimals allowed) and `offsetBold`. Written from
+# OptiFine's public documentation (hd_fonts.txt); no OptiFine code read.
+
+[mod]
+id = "hd_fonts"
+version = "1.0.0"
+
+[compatibility]
+# Nightly 2026-11-05 (fdc87ae).
+horizon_revision = "fdc87aecdbd116bf1e08adcd062fcbaea8c2e2ca"
+
+[[injection]]
+id = "sheet"
+target = "horizon_client_render::font::load_bitmap"
+kind = "HEAD"
+cancellable = true
+helper = "sheet.rs"
+bindings = [
+  { name = "root", ty = "&Path", value = "root" },
+  { name = "p", ty = "&serde_json::Value", value = "p" },
+  { name = "sheets", ty = "&HashMap<String, Rect>", value = "sheets" },
+  { name = "pixels", ty = "&[u8]", value = "pixels" },
+  { name = "atlas", ty = "(u32, u32)", value = "atlas" },
+  { name = "metrics_only", ty = "bool", value = "metrics_only" },
+]

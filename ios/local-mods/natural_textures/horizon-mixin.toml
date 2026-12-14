@@ -1,0 +1,72 @@
+# Natural Textures + Better Grass: OptiFine's `optifine/natural.properties` (block textures turned
+# and flipped at random by position) and `optifine/bettergrass.properties` (a grass-type block's
+# side shows its top where the slope continues down). Both on while the mod is on (OptiFine's
+# "Natural Textures" and "Better Grass: Fancy"); without a pack file the documented defaults count.
+# Written from OptiFine's public documentation (optifine.readthedocs.io); no OptiFine code read.
+
+[mod]
+id = "natural_textures"
+version = "1.0.0"
+
+[compatibility]
+# Nightly 2026-11-05 (fdc87ae).
+horizon_revision = "fdc87aecdbd116bf1e08adcd062fcbaea8c2e2ca"
+
+[[module]]
+id = "natural"
+file = "crates/horizon-client-render/src/mesher.rs"
+name = "hz_natural"
+source = "natural.rs"
+visibility = "pub"
+
+# The pack's files, read when the block sprites load.
+[[injection]]
+id = "settings"
+target = "horizon_client_render::assets::RenderAssets::load_with_parsed"
+kind = "HEAD"
+helper = "settings.rs"
+bindings = [
+  { name = "root", ty = "&Path", value = "root" },
+  { name = "draws", ty = "bool", value = "draws" },
+]
+
+# Each section: where it is (the random turn's seed) and the sprite tables.
+[[injection]]
+id = "section"
+target = "horizon_client_render::mesher::Mesher<'_>::mesh_reusing"
+kind = "HEAD"
+helper = "section.rs"
+bindings = [
+  { name = "mesher", ty = "&Mesher<'_>", value = "&*self" },
+  { name = "region", ty = "&[[Option<&Chunk>; 3]; 3]", value = "region" },
+  { name = "sy", ty = "i32", value = "sy" },
+]
+
+# Each face's light (with smooth lighting): whether its block continues down the slope it faces.
+[[injection]]
+id = "slope"
+target = "horizon_client_render::mesher::lighting::ambient_occlusion"
+kind = "HEAD"
+helper = "slope.rs"
+bindings = [
+  { name = "pad", ty = "&Padded", value = "pad" },
+  { name = "pos", ty = "[i32; 3]", value = "pos" },
+  { name = "face", ty = "D", value = "face" },
+]
+
+# Each quad of it: turned, or swapped for the top (Better Grass).
+[[injection]]
+id = "quad"
+target = "horizon_client_render::mesher::Mesher<'_>::quad_as"
+kind = "HEAD"
+cancellable = true
+helper = "quad.rs"
+bindings = [
+  { name = "mesher", ty = "&Mesher<'_>", value = "self" },
+  { name = "out", ty = "&mut SectionMesh", value = "out" },
+  { name = "solid_leaves", ty = "bool", value = "solid_leaves" },
+  { name = "tile", ty = "TileLayer", value = "tile" },
+  { name = "v", ty = "&mut [TerrainVertex; 4]", value = "&mut v" },
+  { name = "by_sprite", ty = "bool", value = "by_sprite" },
+  { name = "tint", ty = "Option<u32>", value = "tint" },
+]

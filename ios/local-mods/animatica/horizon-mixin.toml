@@ -1,0 +1,96 @@
+# Animatica: OptiFine's custom animations (`optifine/anim/**/*.properties`, also `mcpatcher/anim`):
+# a rectangle of any texture (mobs, GUIs, blocks, items) played from a strip of frames, with its
+# own frame order, durations and interpolation; several on one texture each keep their timing.
+# The animated texture becomes an ordinary animated sprite, so the block atlas and the mob/GUI
+# atlas both play it. Written from OptiFine's documentation (custom_animations.txt) and
+# Animatica's README (same format); no mod source read.
+
+[mod]
+id = "animatica"
+version = "1.0.0"
+
+[compatibility]
+# Nightly 2026-11-05 (fdc87ae).
+horizon_revision = "fdc87aecdbd116bf1e08adcd062fcbaea8c2e2ca"
+
+[[module]]
+id = "animatica"
+file = "crates/horizon-client-render/src/sprites.rs"
+name = "hz_animatica"
+source = "animatica.rs"
+visibility = "pub"
+
+# The textures the animations change, which decode as animated (an `.mcmeta` of one whole-image
+# frame stands in for the one they lack, so every loader treats them as animated).
+[[module]]
+id = "meta"
+file = "crates/horizon-core/src/prepared_files.rs"
+name = "hz_animatica_meta"
+source = "meta.rs"
+visibility = "pub"
+
+[[injection]]
+id = "mcmeta"
+target = "horizon_core::prepared_files::read_to_string"
+kind = "HEAD"
+cancellable = true
+helper = "mcmeta.rs"
+bindings = [{ name = "path", ty = "&Path", value = "path" }]
+
+# The pack's animations, read before the block sprites and the mob/GUI atlas load.
+[[injection]]
+id = "blocks"
+target = "horizon_client_render::assets::RenderAssets::load_with_parsed"
+kind = "HEAD"
+helper = "scan_blocks.rs"
+bindings = [{ name = "root", ty = "&Path", value = "root" }]
+
+[[injection]]
+id = "atlas"
+target = "horizon_client_render::hud::HudAtlas::pack"
+kind = "HEAD"
+helper = "scan_atlas.rs"
+bindings = [{ name = "root", ty = "&Path", value = "root" }]
+
+# A texture they change: its frames.
+[[injection]]
+id = "decode"
+target = "horizon_client_render::sprites::Sprites::decode_file"
+kind = "HEAD"
+cancellable = true
+helper = "decode.rs"
+bindings = [
+  { name = "path", ty = "&Path", value = "path" },
+  { name = "name", ty = "&str", value = "name" },
+]
+
+# Not from the decoded-sprite cache, which knows nothing of `optifine/anim`.
+[[injection]]
+id = "cache"
+target = "horizon_client_render::sprites::Sprites::load"
+kind = "HEAD"
+cancellable = true
+helper = "uncached.rs"
+bindings = [
+  { name = "sprites", ty = "&mut Sprites", value = "&mut *self" },
+  { name = "root", ty = "&Path", value = "root" },
+  { name = "name", ty = "&str", value = "name" },
+]
+
+# Horizon iOS keeps a switched-off mod compiled in and stops its client hooks, not those in
+# horizon-core/horizon-optifine (they can't ask): every load first forgets what the last one read
+# (this hook is not gated), then the gated scans read the pack again. Hooks of one target run by
+# id: `a_off_*` first.
+[[injection]]
+id = "a_off_blocks"
+target = "horizon_client_render::assets::RenderAssets::load_with_parsed"
+kind = "HEAD"
+helper = "forget.rs"
+bindings = []
+
+[[injection]]
+id = "a_off_atlas"
+target = "horizon_client_render::hud::HudAtlas::pack"
+kind = "HEAD"
+helper = "forget.rs"
+bindings = []

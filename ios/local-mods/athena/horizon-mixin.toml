@@ -1,0 +1,60 @@
+# Athena: the Athena mod's connected textures (blockstates with "athena:loader"), read into
+# Horizon's own OptiFine connected-texture rules. Written from Athena's public wiki
+# (wiki.terrarium.earth/athena) only; no mod source read.
+
+[mod]
+id = "athena"
+version = "1.0.0"
+
+[compatibility]
+# Nightly 2026-11-05 (fdc87ae).
+horizon_revision = "fdc87aecdbd116bf1e08adcd062fcbaea8c2e2ca"
+
+# An Athena blockstate draws its block itself (its variants are air): leave that layer out so the
+# block keeps the definition below it (vanilla's), and the rules below retexture it.
+[[injection]]
+id = "layers"
+target = "horizon_client_render::models::catalog::definition_layers"
+kind = "HEAD"
+cancellable = true
+helper = "layers.rs"
+bindings = [{ name = "text", ty = "&str", value = "text" }]
+
+# Each Athena blockstate as a connected-texture rule beside the pack's OptiFine ones: its file is
+# written as the properties file `athena.rs` makes of it (in the temp folder), listed among the
+# `ctm` properties files by its absolute path (`root.join` keeps it).
+[[module]]
+id = "athena"
+file = "crates/horizon-optifine/src/ctm.rs"
+name = "hz_athena"
+source = "athena.rs"
+visibility = "pub"
+
+[[injection]]
+id = "files"
+target = "horizon_optifine::paths::properties_files"
+kind = "RETURN"
+helper = "files.rs"
+bindings = [
+  { name = "value", ty = "Vec<String>", value = "$value" },
+  { name = "root", ty = "&Path", value = "root" },
+  { name = "feature", ty = "&str", value = "feature" },
+]
+
+
+# Horizon iOS keeps a switched-off mod compiled in and stops its client hooks, not the one above
+# (horizon-optifine can't ask): it reads Athena's rules only while the gated hook below said so
+# for this load. Hooks of one target run by id: `a_off` first.
+[[injection]]
+id = "a_off"
+target = "horizon_client_render::assets::RenderAssets::load_with_parsed"
+kind = "HEAD"
+helper = "athena_off.rs"
+bindings = []
+
+[[injection]]
+id = "b_on"
+target = "horizon_client_render::assets::RenderAssets::load_with_parsed"
+kind = "HEAD"
+helper = "athena_on.rs"
+bindings = []

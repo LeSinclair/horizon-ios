@@ -1,0 +1,122 @@
+# Animated Menus: motion for Horizon's screens, the vanilla look kept (logo, panorama, sprites).
+#
+# Menus: the title screen's and the pause menu's buttons in a centred column (the icon buttons
+# stacked beside it); every button, slider, tab and list row (worlds, servers, settings)
+# slides in, staggered, when its screen opens, and grows a little under the cursor.
+# HUD: lost hearts and food fade out instead of vanishing, gained ones pop in, the hotbar
+# selection glides between slots, the XP bar fills smoothly with a shine running along it.
+
+[mod]
+id = "animated_menus"
+version = "1.0.0"
+
+[compatibility]
+# Nightly 2026-11-05 (fdc87ae).
+horizon_revision = "fdc87aecdbd116bf1e08adcd062fcbaea8c2e2ca"
+
+[[module]]
+id = "motion"
+file = "crates/horizon-client-render/src/hud.rs"
+name = "hz_motion"
+source = "motion.rs"
+visibility = "pub"
+
+[[module]]
+id = "frame_widgets"
+file = "crates/horizon-client-render/src/widgets.rs"
+name = "hz_frame_widgets"
+source = "frame_widgets.rs"
+visibility = "pub"
+
+# ---------------------------------------------------------------- menus
+
+# The game's frame (title, pause, options, lists) and the startup menu's (the first title).
+[[injection]]
+id = "game"
+target = "horizon_client::game::Game<'_>::hud"
+kind = "RETURN"
+helper = "game_frame.rs"
+bindings = [
+  { name = "value", ty = "HudBatch", value = "$value" },
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+]
+
+[[injection]]
+id = "menu"
+target = "horizon_client::game::startup_menu::Loading::draw_menu"
+kind = "RETURN"
+helper = "menu_frame.rs"
+bindings = [
+  { name = "value", ty = "()", value = "$value" },
+  { name = "batch", ty = "&mut HudBatch", value = "&mut *batch" },
+  { name = "menu", ty = "&crate::game::Loading", value = "&*self" },
+]
+
+# The title screen's buttons: a column on the left.
+[[injection]]
+id = "title"
+target = "horizon_client_lib::title::Title::buttons"
+kind = "HEAD"
+cancellable = true
+helper = "title_layout.rs"
+bindings = [
+  { name = "title", ty = "&Title", value = "&*self" },
+  { name = "w", ty = "f32", value = "w" },
+  { name = "h", ty = "f32", value = "h" },
+]
+
+# The pause menu: its grid on the left, the icon buttons beside it.
+[[injection]]
+id = "pause"
+target = "horizon_client::game::screens::pause_buttons"
+kind = "RETURN"
+helper = "pause_layout.rs"
+bindings = [
+  { name = "value", ty = "Vec<(f32, f32, f32, &'static str, u8, bool)>", value = "$value" },
+  { name = "w", ty = "f32", value = "w" },
+  { name = "h", ty = "f32", value = "h" },
+]
+
+[[injection]]
+id = "pause_icons"
+target = "horizon_client::game::screens::pause_icons"
+kind = "RETURN"
+helper = "pause_icons.rs"
+bindings = [
+  { name = "value", ty = "[(f32, f32, &'static str); 4]", value = "$value" },
+  { name = "w", ty = "f32", value = "w" },
+  { name = "h", ty = "f32", value = "h" },
+  { name = "links", ty = "bool", value = "links" },
+  { name = "additions", ty = "bool", value = "additions" },
+  { name = "split", ty = "bool", value = "split" },
+]
+
+# ---------------------------------------------------------------- HUD
+
+[[injection]]
+id = "hotbar"
+target = "horizon_client_render::hud_layout::hotbar"
+kind = "RETURN"
+helper = "hotbar.rs"
+bindings = [
+  { name = "value", ty = "Vec<GuiDraw>", value = "$value" },
+]
+
+[[injection]]
+id = "experience"
+target = "horizon_client_render::hud_layout::experience"
+kind = "RETURN"
+helper = "experience.rs"
+bindings = [
+  { name = "value", ty = "Vec<GuiDraw>", value = "$value" },
+  { name = "progress", ty = "f32", value = "progress" },
+]
+
+[[injection]]
+id = "health"
+target = "horizon_client_render::hud_layout::HealthHud::layout"
+kind = "RETURN"
+helper = "health.rs"
+bindings = [
+  { name = "value", ty = "Vec<GuiDraw>", value = "$value" },
+]

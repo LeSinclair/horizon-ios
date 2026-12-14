@@ -104,10 +104,58 @@
   "size": 18659
  },
  {
+  "id": "animated_menus",
+  "name": "Animated Menus",
+  "version": "1.0.0",
+  "path": "ios/local-mods/animated_menus"
+ },
+ {
   "id": "entity_features",
   "name": "Entity Features",
   "version": "1.0.0",
   "path": "ios/local-mods/entity_features"
+ },
+ {
+  "id": "athena",
+  "name": "Athena",
+  "version": "1.0.0",
+  "path": "ios/local-mods/athena"
+ },
+ {
+  "id": "natural_textures",
+  "name": "Natural Textures",
+  "version": "1.0.0",
+  "path": "ios/local-mods/natural_textures"
+ },
+ {
+  "id": "custom_guis",
+  "name": "Custom GUIs",
+  "version": "1.0.0",
+  "path": "ios/local-mods/custom_guis"
+ },
+ {
+  "id": "hd_fonts",
+  "name": "HD Fonts",
+  "version": "1.0.0",
+  "path": "ios/local-mods/hd_fonts"
+ },
+ {
+  "id": "custom_lightmaps",
+  "name": "Custom Lightmaps",
+  "version": "1.0.0",
+  "path": "ios/local-mods/custom_lightmaps"
+ },
+ {
+  "id": "animatica",
+  "name": "Animatica",
+  "version": "1.0.0",
+  "path": "ios/local-mods/animatica"
+ },
+ {
+  "id": "more_mcmeta",
+  "name": "MoreMcmeta",
+  "version": "1.0.0",
+  "path": "ios/local-mods/more_mcmeta"
  },
  {
   "id": "fps_overlay",

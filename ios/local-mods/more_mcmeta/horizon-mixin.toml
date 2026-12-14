@@ -1,0 +1,121 @@
+# MoreMcmeta: a pack's `<texture>.png.moremcmeta` files. Their `animation` animates any texture
+# (mobs, GUIs, paintings, blocks, items), also over one Minecraft day (`daytimeSync`); their
+# `texture` section blurs or clamps it; their `overlay` with `emissive: true` glows over it at
+# full brightness. Written from the MoreMcmeta wiki (User Docs: Animation Format, Emissive
+# Format); no mod source read.
+
+[mod]
+id = "more_mcmeta"
+version = "1.0.0"
+
+[compatibility]
+# Nightly 2026-11-05 (fdc87ae).
+horizon_revision = "fdc87aecdbd116bf1e08adcd062fcbaea8c2e2ca"
+
+[[module]]
+id = "moremcmeta"
+file = "crates/horizon-client-render/src/sprites.rs"
+name = "hz_moremcmeta"
+source = "moremcmeta.rs"
+visibility = "pub"
+
+# The `.mcmeta` each `.moremcmeta` stands in for, while the texture has none of its own.
+[[module]]
+id = "meta"
+file = "crates/horizon-core/src/prepared_files.rs"
+name = "hz_moremcmeta_meta"
+source = "meta.rs"
+visibility = "pub"
+
+# The emissive overlays, by texture.
+[[module]]
+id = "overlays"
+file = "crates/horizon-optifine/src/emissive.rs"
+name = "hz_moremcmeta_overlays"
+source = "overlays.rs"
+visibility = "pub"
+
+[[injection]]
+id = "mcmeta"
+target = "horizon_core::prepared_files::read_to_string"
+kind = "HEAD"
+cancellable = true
+helper = "mcmeta.rs"
+bindings = [{ name = "path", ty = "&Path", value = "path" }]
+
+[[injection]]
+id = "blocks"
+target = "horizon_client_render::assets::RenderAssets::load_with_parsed"
+kind = "HEAD"
+helper = "scan_blocks.rs"
+bindings = [{ name = "root", ty = "&Path", value = "root" }]
+
+[[injection]]
+id = "atlas"
+target = "horizon_client_render::hud::HudAtlas::pack"
+kind = "HEAD"
+helper = "scan_atlas.rs"
+bindings = [{ name = "root", ty = "&Path", value = "root" }]
+
+# Mobs' and block entities' overlays (as OptiFine's `_e` textures glow): read with the pack's
+# OptiFine overlays, asked for after them.
+[[injection]]
+id = "entities"
+target = "horizon_optifine::emissive::suffix"
+kind = "HEAD"
+helper = "scan_overlays.rs"
+bindings = [{ name = "root", ty = "&Path", value = "root" }]
+
+# `overlay` names the texture first (its answer borrows only the overlays).
+[[injection]]
+id = "ask"
+target = "horizon_optifine::emissive::Emissive::overlay"
+kind = "HEAD"
+helper = "remember.rs"
+bindings = [{ name = "texture", ty = "&str", value = "texture" }]
+
+[[injection]]
+id = "lookup"
+target = "horizon_optifine::emissive::Emissive::overlay"
+kind = "HEAD"
+cancellable = true
+helper = "lookup.rs"
+bindings = [{ name = "emissive", ty = "&Emissive", value = "&*self" }]
+
+[[injection]]
+id = "any"
+target = "horizon_optifine::emissive::Emissive::is_empty"
+kind = "HEAD"
+cancellable = true
+helper = "any_overlay.rs"
+bindings = []
+
+# Blocks' overlays, in the terrain's emissive table.
+[[injection]]
+id = "terrain"
+target = "horizon_client_render::native_emissive::load_optifine"
+kind = "HEAD"
+cancellable = true
+helper = "block_overlays.rs"
+bindings = [
+  { name = "root", ty = "&Path", value = "root" },
+  { name = "sprites", ty = "&mut Sprites", value = "sprites" },
+]
+
+# Horizon iOS keeps a switched-off mod compiled in and stops its client hooks, not those in
+# horizon-core/horizon-optifine (they can't ask): every load first forgets what the last one read
+# (this hook is not gated), then the gated scans read the pack again. Hooks of one target run by
+# id: `a_off_*` first.
+[[injection]]
+id = "a_off_blocks"
+target = "horizon_client_render::assets::RenderAssets::load_with_parsed"
+kind = "HEAD"
+helper = "forget.rs"
+bindings = []
+
+[[injection]]
+id = "a_off_atlas"
+target = "horizon_client_render::hud::HudAtlas::pack"
+kind = "HEAD"
+helper = "forget.rs"
+bindings = []

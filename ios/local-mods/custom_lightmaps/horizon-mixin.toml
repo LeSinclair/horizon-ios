@@ -1,0 +1,73 @@
+# Custom Lightmaps: OptiFine's `optifine/lightmap/world<dim>.png` (+ `world0_rain`/`_thunder`)
+# and Polytone's texture lightmaps (`polytone/lightmaps/<dimension>.png` with its `.json`), the
+# palettes the 16x16 light texture is read from; and Polytone's dimension modifiers
+# (`polytone/dimension_modifiers/`), the constant-valued attribute changes of their `base`,
+# `post_process`, `rain` and `thunder` groups. Written from OptiFine's documentation
+# (custom_lightmaps.txt) and the Polytone wiki (Lightmaps, Dimension Effects Modifiers); no mod
+# source read.
+
+[mod]
+id = "custom_lightmaps"
+version = "1.0.0"
+
+[compatibility]
+# Nightly 2026-11-05 (fdc87ae).
+horizon_revision = "fdc87aecdbd116bf1e08adcd062fcbaea8c2e2ca"
+
+[[module]]
+id = "lightmap"
+file = "crates/horizon-client-render/src/gfx.rs"
+name = "hz_lightmap"
+source = "lightmap.rs"
+visibility = "pub"
+
+# The pack's palettes and modifiers, read with the dimensions' environments.
+[[injection]]
+id = "load"
+target = "horizon_client_render::environment::Environment::load_dimension"
+kind = "HEAD"
+helper = "load.rs"
+bindings = [
+  { name = "root", ty = "&Path", value = "root" },
+  { name = "dimension", ty = "&str", value = "dimension" },
+]
+
+# Each frame: which world it is, its weather and lightning.
+[[injection]]
+id = "frame"
+target = "horizon_client_render::gfx::Renderer::render"
+kind = "HEAD"
+helper = "world_frame.rs"
+bindings = [{ name = "frame", ty = "&Frame", value = "frame" }]
+
+# The light texture from the palette, when the world has one.
+[[injection]]
+id = "texture"
+target = "horizon_client_render::gfx::Renderer::update_lightmap"
+kind = "HEAD"
+cancellable = true
+helper = "texture.rs"
+bindings = [
+  { name = "renderer", ty = "&mut Renderer", value = "&mut *self" },
+  { name = "encoder", ty = "&mut wgpu::CommandEncoder", value = "encoder" },
+  { name = "sky", ty = "&Sky", value = "sky" },
+  { name = "darkness", ty = "f32", value = "darkness" },
+  { name = "gamma", ty = "f32", value = "gamma" },
+  { name = "night_vision", ty = "f32", value = "night_vision" },
+  { name = "flicker", ty = "f32", value = "flicker" },
+  { name = "boss_darken", ty = "f32", value = "boss_darken" },
+]
+
+# Polytone's dimension modifiers on the sky state the environment gives.
+[[injection]]
+id = "sky"
+target = "horizon_client_render::environment::Environment::sample"
+kind = "HEAD"
+cancellable = true
+helper = "sky_modifiers.rs"
+bindings = [
+  { name = "environment", ty = "&Environment", value = "&*self" },
+  { name = "ticks", ty = "i64", value = "ticks" },
+  { name = "biome_sky", ty = "Option<[f32; 3]>", value = "biome_sky" },
+  { name = "biome_fog", ty = "Option<[f32; 3]>", value = "biome_fog" },
+]

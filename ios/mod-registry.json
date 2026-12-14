@@ -429,5 +429,85 @@
   "source": "https://github.com/horizon-rust/horizon-mods/tree/main/native/zoom",
   "summary": "Hold a key to zoom in; the mouse wheel zooms further while you hold it.",
   "description": "Horizon's own zoom, formerly an extra in Options > Horizon Extras.\n\n- Hold the key (Z by default) to zoom in at the starting zoom; let go and the view comes back.\n- While you hold it, the mouse wheel zooms further in or out (up to 10x) and the hotbar stays put.\n- Smooth zoom eases in and out like the spyglass; slower turning keeps aiming steady.\n- Settings: Options > Mods > Zoom > Settings (the key; starting zoom; smooth zoom; slower turning).\n\nIt hears its own key and the mouse wheel while you hold it, and zooms the camera: nothing else.\n\nNow a native mod (2.0.0): built into the game by the launcher, on the Horizon you play, like any native mod\n(install it on the launcher's Mods page, then press Build there). Your settings carry over from 1.0.0. Turn it off in\nOptions > Mods: it rests at once, and the next build leaves it out. Its source is\n[horizon-mods/native/zoom](https://github.com/horizon-rust/horizon-mods/tree/main/native/zoom).\n"
+ },
+ "animated_menus": {
+  "name": "Animated Menus",
+  "authors": [
+   "LeSinclair"
+  ],
+  "license": "MIT",
+  "source": "",
+  "summary": "Motion for the menus and the HUD, the vanilla look kept: buttons slide in and grow under your finger, hearts and food fade, the hotbar selection glides, the XP bar shines.",
+  "description": "The title screen and the pause menu get their buttons in a centred column with the icon buttons beside it (logo and panorama unchanged). Every button, slider, tab and list row (worlds, servers, settings) slides in when its screen opens and grows a little when touched.\n\nHUD: lost hearts and food fade out instead of vanishing, new ones pop in, the hotbar selection glides between slots, and the XP bar fills smoothly with a shine running along it.\n\nOn by default; switch it off per instance in the launcher's Mods tab."
+ },
+ "athena": {
+  "name": "Athena",
+  "authors": [
+   "LeSinclair"
+  ],
+  "license": "MIT",
+  "source": "",
+  "summary": "Connected textures from packs made for the Athena mod.",
+  "description": "Packs made for Athena (blockstates with \"athena:loader\") get their connected textures: ctm, carpet, pane, pillar and giant textures.\n\nOnly does something with a pack that uses Athena. Written from Athena's wiki, not its source."
+ },
+ "natural_textures": {
+  "name": "Natural Textures",
+  "authors": [
+   "LeSinclair"
+  ],
+  "license": "MIT",
+  "source": "",
+  "summary": "OptiFine's Natural Textures and Better Grass: block textures turned and flipped at random, grass that runs down slopes.",
+  "description": "Natural Textures: grass, stone, logs and other blocks show their texture turned and/or flipped by position, so large areas don't look tiled (a pack's optifine/natural.properties, or OptiFine's default list).\n\nBetter Grass: the side of a grass, mycelium, podzol, path or nylium block shows the top texture where the slope continues down (optifine/bettergrass.properties).\n\nChanges the look of the vanilla game too while on. Written from OptiFine's docs."
+ },
+ "custom_guis": {
+  "name": "Custom GUIs",
+  "authors": [
+   "LeSinclair"
+  ],
+  "license": "MIT",
+  "source": "",
+  "summary": "OptiFine's Custom GUIs: packs give chests, furnaces, the inventory and other screens their own textures.",
+  "description": "Packs with optifine/gui/container change container screens by container, custom name, biome, height, large/trapped/ender/Christmas chests, beacon level, dispenser or dropper and shulker colour.\n\nNot yet: villager professions, horse variants and llama colours. Written from OptiFine's docs."
+ },
+ "hd_fonts": {
+  "name": "HD Fonts",
+  "authors": [
+   "LeSinclair"
+  ],
+  "license": "MIT",
+  "source": "",
+  "summary": "OptiFine's HD fonts: a pack's sharper font sheet and character widths.",
+  "description": "Uses a pack's optifine/font/ascii.png (and the enchanting table's ascii_sga.png) with its .properties: width per character and offsetBold. Written from OptiFine's docs."
+ },
+ "custom_lightmaps": {
+  "name": "Custom Lightmaps",
+  "authors": [
+   "LeSinclair"
+  ],
+  "license": "MIT",
+  "source": "",
+  "summary": "OptiFine and Polytone lightmaps: packs set the colours of day, night, torches, the Nether and the End; Polytone sky and fog colours.",
+  "description": "OptiFine: optifine/lightmap/world-1, world0 (with rain and thunder versions) and world1.\nPolytone: lightmaps with their .json and dimension modifiers (sky, fog, cloud and light colours, fog distances).\n\nNot yet: Polytone expressions and biome modifiers. Written from OptiFine's docs and the Polytone wiki."
+ },
+ "animatica": {
+  "name": "Animatica",
+  "authors": [
+   "LeSinclair"
+  ],
+  "license": "MIT",
+  "source": "",
+  "summary": "OptiFine custom animations (optifine/anim): packs animate parts of any texture, mobs and GUIs included.",
+  "description": "Each optifine/anim .properties plays a strip of frames over a rectangle of a texture: mobs, GUIs, blocks or items, with its own frame order, durations and blending. Several on one texture keep their own timing.\n\nWritten from OptiFine's docs, not Animatica's source."
+ },
+ "more_mcmeta": {
+  "name": "MoreMcmeta",
+  "authors": [
+   "LeSinclair"
+  ],
+  "license": "MIT",
+  "source": "",
+  "summary": "MoreMcmeta packs: animated GUI, mob and item textures, day-synced animations and glowing overlays.",
+  "description": "Reads a pack's .png.moremcmeta files: animation (also daytimeSync: one cycle per Minecraft day), texture blur/clamp, and emissive overlays on blocks and mobs.\n\nNot yet: overlays that don't glow. Written from the MoreMcmeta wiki, not its source."
  }
 }

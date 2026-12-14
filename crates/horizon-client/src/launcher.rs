@@ -66,7 +66,10 @@ pub fn game_files_present(root: &Path) -> bool {
     bundled || root.join("resources").join("horizon-resources.json").is_file() || !cfg!(target_os = "ios")
 }
 
-/// Every built-in native mod starts switched off on a phone; the player turns on the ones they
+/// Built-in native mods that start switched on (Horizon's own look, not an extra).
+const ON_BY_DEFAULT: [&str; 1] = ["animated_menus"];
+
+/// Every built-in native mod but [`ON_BY_DEFAULT`] starts switched off on a phone; the player turns on the ones they
 /// want, per instance (launcher Mods tab or Options › Mods). Switches off the built-in mods an
 /// instance hasn't decided about yet, once per mod: `mobileDefaults` in launcher.json remembers
 /// what was applied, so a player's switch stays and a mod added by a later build starts off too.
@@ -81,7 +84,7 @@ pub fn apply_mobile_defaults(home: &Home, instance: &Instance) {
     let mut changed = false;
     for id in &built {
         if !applied.iter().any(|a| a == id) {
-            if !list.enabled.contains(id) {
+            if !list.enabled.contains(id) && !ON_BY_DEFAULT.contains(&id.as_str()) {
                 list.disabled.insert(id.clone());
                 changed = true;
             }
@@ -95,20 +98,24 @@ pub fn apply_mobile_defaults(home: &Home, instance: &Instance) {
 }
 
 /// The built-in mods' sections, in the order the Native mods tab shows them.
-const CATEGORIES: [&str; 6] = ["HUD & visuals", "Camera", "Inventory & items", "World & gameplay", "Chat & multiplayer", "Other"];
+const CATEGORIES: [&str; 7] = [
+    "HUD & visuals", "Pack support", "Camera", "Inventory & items", "World & gameplay", "Chat & multiplayer", "Other",
+];
 
 /// Which section of [`CATEGORIES`] built-in mod `id` is listed under.
 fn native_category(id: &str) -> &'static str {
     match id {
         "appleskin" | "appleskin_horizon" | "armor_status" | "basic_hud" | "blockscope" | "coords_hud"
         | "crosshair_indicator" | "fps_overlay" | "keystrokes" | "lookat" | "minimap" | "smartf3"
-        | "status_effect_hud" | "toggle_sprint" | "fullbright" | "fullbright_horizon" | "entity_features" => "HUD & visuals",
+        | "status_effect_hud" | "toggle_sprint" | "fullbright" | "fullbright_horizon" | "entity_features" | "animated_menus" => "HUD & visuals",
         "freecam" | "freecam_plus" | "fair_freecam" | "freelook" | "zoom" | "classic_zoom" => "Camera",
         "inventory_profiles" | "itemnew" | "jei" | "recipes" | "mousetricks" | "shulker_peek"
         | "enchantmenthints" | "eatinganimation" => "Inventory & items",
         "astral_cruiser" | "biomecompass" | "carryblock" | "distant_horizons" | "light_overlay"
         | "rightharvest" | "treefall" | "veinminer" | "worldedit" | "xtoxray" => "World & gameplay",
         "chatheads" | "serverify" => "Chat & multiplayer",
+        "athena" | "natural_textures" | "custom_guis" | "hd_fonts" | "custom_lightmaps" | "animatica"
+        | "more_mcmeta" => "Pack support",
         _ => "Other",
     }
 }

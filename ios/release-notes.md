@@ -1,5 +1,21 @@
 Unofficial iPhone/iPad build of Horizon with built-in mods. Unsigned IPA for AltStore, SideStore, Sideloadly or LiveContainer. Contains no Minecraft files: see the README for the game files. horizon-ios-source.tar.gz is the complete source of this build. Full credits: credits.zip and the README. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
 
+Horizon for iPhone 0.5.0: resource pack mods, animated menus and the newest Horizon.
+
+Look and feel
+New: Animated Menus (on by default): buttons slide in and grow under your finger, the title screen and pause menu are centred columns, hearts and food fade, the hotbar selection glides and the XP bar shines. Switch it off in the launcher's Mods tab.
+New: iOS-style menu buttons, Thumb Menus (menus at the bottom), the chat shows only when tapped.
+
+Resource packs (Mods tab, new "Pack support" section, off until you switch them on)
+New: Entity Features: ETF skin glow and blinking (also Fresh Moves' eyes), EMF part names and layers for Fresh Animations.
+New: Animatica (OptiFine custom animations on mobs, GUIs, blocks and items), MoreMcmeta (animated GUI and mob textures, glowing overlays), Custom GUIs, HD Fonts, Custom Lightmaps (OptiFine and Polytone, plus Polytone sky and fog colours), Natural Textures + Better Grass, and Athena connected textures.
+New: Get Packs / Get Shaders: a Modrinth finder in game, with search, sort, pages and icons.
+
+Playing
+New: Bridging Assist, a Tab button in the chat for command completion, hold to Paste in text boxes, Save & Exit to Home.
+New: home screen widget, skin changer and app icon picker.
+Changed: built on Horizon Nightly 2026-11-05 (fdc87ae); WorldEdit is built in again.
+
 Horizon for iPhone 0.4.0: the biggest update so far.
 
 Playing on the phone

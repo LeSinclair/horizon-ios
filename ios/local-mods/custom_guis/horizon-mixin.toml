@@ -1,0 +1,47 @@
+# Custom GUIs: OptiFine's `optifine/gui/container/**/*.properties`, container screens drawn with a
+# pack's own textures by container, custom name, biome, height and the container's own
+# properties (large/trapped/ender/christmas chests, beacon levels, dispenser/dropper, shulker
+# colours). Written from OptiFine's public documentation (custom_guis.properties); no OptiFine
+# code read.
+
+[mod]
+id = "custom_guis"
+version = "1.0.0"
+
+[compatibility]
+# Nightly 2026-11-05 (fdc87ae).
+horizon_revision = "fdc87aecdbd116bf1e08adcd062fcbaea8c2e2ca"
+
+[[module]]
+id = "guis"
+file = "crates/horizon-client-render/src/hud.rs"
+name = "hz_guis"
+source = "guis.rs"
+visibility = "pub"
+
+# The pack's rules, read when the GUI atlas is packed.
+[[injection]]
+id = "rules"
+target = "horizon_client_render::hud::HudAtlas::pack"
+kind = "HEAD"
+helper = "rules.rs"
+bindings = [{ name = "root", ty = "&Path", value = "root" }]
+
+# Their textures packed into the atlas beside the GUI folder.
+[[injection]]
+id = "files"
+target = "horizon_client_render::hud::walk"
+kind = "HEAD"
+helper = "files.rs"
+bindings = [
+  { name = "dir", ty = "&Path", value = "dir" },
+  { name = "out", ty = "&mut Vec<PathBuf>", value = "out" },
+]
+
+# Each container frame: the matching rule's textures stand in for the vanilla ones.
+[[injection]]
+id = "screen"
+target = "horizon_client::game::Game<'_>::draw_inventory"
+kind = "HEAD"
+helper = "screen.rs"
+bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
