@@ -408,6 +408,12 @@ pub fn watch_opened_files(saves: &std::path::Path) {
     imp::watch_opened_files(saves)
 }
 
+/// Import World: the Files picker for world .zips, copied into the saves folder
+/// `watch_opened_files` named (`take_opened` turns true). On the main thread.
+pub fn pick_world_zips() -> bool {
+    imp::pick_world_zips()
+}
+
 /// Whether a file was opened with Horizon since the last call (the world list unpacks it).
 pub fn take_opened() -> bool {
     imp::take_opened()
@@ -551,6 +557,9 @@ mod imp {
     pub fn share_invite(_message: &str, _link: &str) -> bool {
         false
     }
+    pub fn pick_world_zips() -> bool {
+        false
+    }
     pub fn share_file(_path: &std::path::Path) -> bool {
         false
     }
@@ -692,7 +701,7 @@ mod imp {
     mod feel;
     pub use feel::{haptic, motion, set_gyro};
     mod files;
-    pub use files::{share_file, take_opened, watch_opened_files};
+    pub use files::{pick_world_zips, share_file, take_opened, watch_opened_files};
     mod system;
     pub use system::{
         early_setup, keys_down, poll_mouse, save_to_photos, set_pointer_locked,

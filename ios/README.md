@@ -55,6 +55,7 @@ for `aarch64-apple-ios` (checked on Linux with `cargo check`); it has not been r
 | **Bow Aim Assist** (Touch Controls, singleplayer only): while drawing a bow, crossbow or trident with touch, the aim drifts gently onto the hostile mob nearest the crosshair (7°, 48 blocks, in sight), leading for arrow drop | `game/feel.rs` `aim_assist`, `touchAimAssist` |
 | **Best Tool** (Touch Controls): holding attack on a block picks the hotbar's best tool for it; letting go switches back | `game/touch.rs` `touch_best_tool`, `touchBestTool` |
 | **Inventory on touch**: Sort buttons show with touch; double tap on an item moves every stack of it to the other side; tapping a stack outlines the slot and shows its details beside the inventory (as on Bedrock) | `game/tweaks.rs`, `game/touch.rs` `touch_same_item_slots`/`draw_touch_item_details` |
+| **Tap to move** (touch, as Bedrock): a tapped stack stays drawn in its slot (outlined) instead of floating at the finger until the next tap puts it somewhere; while a finger is down it follows as before | `game/touch.rs` `touch_resting_slot`, `game.rs` `draw_carried` |
 | **Favourite servers**: the star at a server row's bottom right pins it to the top (`horizon-favourite-servers.txt`); the list re-pings every 30 s while open | `multiplayer.rs` `toggle_favourite`, `REFRESH` |
 | **Low battery** (not charging): at 20 % and 10 % the world saves and a notice suggests the Battery preset | `game/phone.rs` `phone_battery_warning` |
 | **Mod settings on touch**: launcher › mod › Settings lists a built-in mod's settings (native settings files, `config/<id>*.json/toml/properties/cfg/txt`) as switches, − / + and text fields, written at once | `mod_config.rs`, launcher `Modal::ModSettings` |
@@ -204,7 +205,8 @@ calls `crates/horizon-ios/src/imp/perf.rs`):
   `HorizonAppDelegate` with `application:openURL:options:`, as winit sets no delegate) is copied
   into saves; the world list unpacks every .zip in saves and `Inbox` (`import_zips`: the
   level.dat nearest the top marks the world; non-worlds → `.zip.failed`). Files: drop a .zip
-  into Horizon › saves works too.
+  into Horizon › saves works too. **Import World...** (world list, top right): the Files picker for
+  world .zips (several at once), copied into saves the same way (`files.rs` `pick_world_zips`).
 - **UI Style** (Options › Horizon, top row, and the Touch page; `uiStyle` in
   horizon-graphics.txt, all platforms; `horizon_client::ui_style`): Minecraft (vanilla sprites),
   Horizon (flat dark plates, violet accent), iPhone (pill buttons on dark frosted glass, iOS slider

@@ -8410,6 +8410,11 @@ impl Game<'_> {
             }
             stack.count = left;
         }
+        // Touch (as Bedrock): a tapped stack stays in its slot until the next tap
+        // (`draw_touch_item_details` draws it there).
+        if self.touch_resting_slot(batch).is_some() {
+            return;
+        }
         // A finger dragging it would hide it: it rides above the fingertip.
         let lift = if self.touch.inventory.dragging() {
             14.0

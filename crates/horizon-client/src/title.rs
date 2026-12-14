@@ -1943,6 +1943,17 @@ impl Title {
                         button.y = if button.y == h - 52.0 { h - 28.0 } else { h - 52.0 };
                     }
                 }
+                // iPhone and iPad: Import World, top right (world .zips from Files).
+                if cfg!(target_os = "ios") {
+                    buttons.push(b(
+                        w - 86.0,
+                        4.0,
+                        80.0,
+                        &lang::get_or("horizon.world.import", "Import World..."),
+                        true,
+                        16,
+                    ));
+                }
                 buttons
             }
             Mode::Create {
@@ -3713,6 +3724,13 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 // generation data is read first, behind a loading screen;
                 // the game opens the create screen after (`preparing`).
                 self.preparing = true;
+                Action::None
+            }
+            (Mode::Select { .. }, Some(16)) => {
+                // The chosen .zips land in saves; the list unpacks them when they arrive.
+                if !crate::phone::ios::pick_world_zips() {
+                    log::warn!("Horizon: Import World: no Files picker");
+                }
                 Action::None
             }
             (Mode::Select { worlds, selected }, Some(id @ 13..=15)) => {

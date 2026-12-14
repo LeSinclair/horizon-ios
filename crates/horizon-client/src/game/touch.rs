@@ -567,6 +567,26 @@ impl Game<'_> {
         }
     }
 
+    /// Bedrock's tap to move: a stack a tap picked up out of a slot stays drawn in that
+    /// (now empty) slot instead of floating at the finger, until the next tap puts it
+    /// somewhere else. While a finger is down or dragging, it follows the finger as before.
+    pub(super) fn touch_resting_slot(&mut self, batch: &HudBatch) -> Option<usize> {
+        if !self.touch_shown()
+            || self.touch.hardware
+            || self.screen != Screen::Inventory
+            || self.title.is_some()
+            || self.carried.is_none()
+            || self.inv_drag.is_some()
+            || self.touch.inventory.active()
+            || self.touch.inventory.dragging()
+            || self.touch.controls.menu_fingers()
+        {
+            return None;
+        }
+        let slot = self.slot_at(batch, self.cursor.0, self.cursor.1)?;
+        self.slot_view(slot).is_none().then_some(slot)
+    }
+
     /// Item details (as Bedrock's touch inventory): a stack a tap picked up keeps its slot
     /// outlined and its tooltip beside the inventory until it is put down, so the finger
     /// never hides what was picked.
@@ -577,8 +597,12 @@ impl Game<'_> {
         let Some(stack) = self.carried.clone() else {
             return;
         };
+        let resting = self.touch_resting_slot(batch);
         if let Some(slot) = self.slot_at(batch, self.cursor.0, self.cursor.1) {
             let (sx, sy) = self.slot_position(slot);
+            if resting == Some(slot) {
+                self.draw_item(batch, &stack, ox + sx, oy + sy);
+            }
             let (x, y) = (ox + sx - 1.0, oy + sy - 1.0);
             let atlas = &self.gui.atlas;
             let c = horizon_client::hud::rgba(255, 255, 255, 230);

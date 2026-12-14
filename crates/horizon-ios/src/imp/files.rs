@@ -290,3 +290,82 @@ pub fn watch_opened_files(saves: &Path) {
 pub fn take_opened() -> bool {
     OPENED.swap(false, Ordering::AcqRel)
 }
+
+/// The world picker on screen's delegate (pickers keep their delegate weakly).
+static PICKER_DELEGATE: Mutex<Option<KeptDelegate>> = Mutex::new(None);
+
+// Only held, never read: it keeps the delegate alive.
+struct KeptDelegate(#[allow(dead_code)] Retained<AnyObject>);
+// Safety: only touched on the main thread (made with the picker, dropped with the next one).
+unsafe impl Send for KeptDelegate {}
+
+/// `documentPicker:didPickDocumentsAtURLs:` of Import World: each .zip goes into the saves
+/// folder, as one opened with Horizon does, and the world list unpacks it.
+extern "C-unwind" fn picked_worlds(_this: &AnyObject, _cmd: Sel, _picker: *mut AnyObject, urls: *mut AnyObject) {
+    if urls.is_null() {
+        return;
+    }
+    // Safety: UIKit passes an NSArray of NSURL.
+    unsafe {
+        let count: usize = msg_send![urls, count];
+        for i in 0..count {
+            let url: *mut AnyObject = msg_send![urls, objectAtIndex: i];
+            take_in(url);
+        }
+    }
+}
+
+extern "C-unwind" fn worlds_cancelled(_this: &AnyObject, _cmd: Sel, _picker: *mut AnyObject) {}
+
+/// Import World: the Files picker for world .zips (several at once), copied into the saves
+/// folder `watch_opened_files` named. On the main thread.
+pub fn pick_world_zips() -> bool {
+    if TARGET.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+        return false;
+    }
+    // Safety: UIKit's documented classes on the main thread; the delegate is kept in
+    // PICKER_DELEGATE while the picker is up. Each method's signature matches its selector's.
+    unsafe {
+        let Some(top) = top_controller() else {
+            return false;
+        };
+        let class = match AnyClass::get(c"HorizonWorldPickerDelegate") {
+            Some(class) => class,
+            None => {
+                let Some(mut b) = ClassBuilder::new(c"HorizonWorldPickerDelegate", NSObject::class()) else {
+                    return false;
+                };
+                b.add_method(
+                    sel!(documentPicker:didPickDocumentsAtURLs:),
+                    picked_worlds as extern "C-unwind" fn(_, _, _, _),
+                );
+                b.add_method(
+                    sel!(documentPickerWasCancelled:),
+                    worlds_cancelled as extern "C-unwind" fn(_, _, _),
+                );
+                if let Some(p) = AnyProtocol::get(c"UIDocumentPickerDelegate") {
+                    b.add_protocol(p);
+                }
+                b.register()
+            }
+        };
+        let Some(picker_class) = AnyClass::get(c"UIDocumentPickerViewController") else {
+            return false;
+        };
+        let delegate: Retained<AnyObject> = msg_send![class, new];
+        let zip = NSString::from_str("public.zip-archive");
+        let types = NSArray::from_slice(&[&*zip]);
+        let alloc: Allocated<AnyObject> = msg_send![picker_class, alloc];
+        // UIDocumentPickerModeImport (0): copies the app may read.
+        let picker: Option<Retained<AnyObject>> = msg_send![alloc, initWithDocumentTypes: &*types, inMode: 0usize];
+        let Some(picker) = picker else {
+            return false;
+        };
+        let _: () = msg_send![&*picker, setAllowsMultipleSelection: Bool::YES];
+        let _: () = msg_send![&*picker, setDelegate: &*delegate];
+        *PICKER_DELEGATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(KeptDelegate(delegate));
+        let none: *const AnyObject = std::ptr::null();
+        let _: () = msg_send![top, presentViewController: &*picker, animated: Bool::YES, completion: none];
+    }
+    true
+}
