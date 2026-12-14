@@ -1,0 +1,71 @@
+# The mod compiler's builds (ios/compiler/): the `source` branch with the built-in native mods
+# (ios/release-mods.json) plus the ones a phone queued, applied here with the vendored
+# horizon-mixins, built into an unsigned .ipa the compiler hands back to the phone.
+# Started only by the compiler (workflow_dispatch); nothing is released.
+name: iOS custom build
+run-name: Custom ${{ inputs.job }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: The compiler's job id
+        required: true
+      queue:
+        description: The phone's queued native mods (native-mods.json, JSON)
+        required: true
+        default: "[]"
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          brew install xcodegen
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+          cache-on-failure: true
+          shared-key: custom
+      - name: Apply the native mods
+        id: mods
+        env:
+          QUEUE: ${{ inputs.queue }}
+        run: |
+          printf '%s' "$QUEUE" > "$RUNNER_TEMP/extra.json"
+          python3 -c 'import json,sys; q=json.load(open(sys.argv[1])); assert isinstance(q, list)' "$RUNNER_TEMP/extra.json"
+          out=$(python3 ios/native_mods.py --source "$GITHUB_WORKSPACE" --work "$RUNNER_TEMP/native" \
+            --queue ios/release-mods.json --extra "$RUNNER_TEMP/extra.json" 2> "$RUNNER_TEMP/native_mods.log") \
+            || { tail -30 "$RUNNER_TEMP/native_mods.log"; exit 1; }
+          cat "$RUNNER_TEMP/native_mods.log"
+          stage=$(sed -n 's/^HORIZON_SOURCE=//p' <<<"$out")
+          sed -n 's/^HORIZON_NATIVE_CREDITS=//p' <<<"$out" > "$RUNNER_TEMP/mod-credits.json"
+          # The mod tool's copy drops executable bits: take them back from the source.
+          git ls-files -s | awk '$1=="100755"{print $4}' | while read -r f; do [ -f "$stage/$f" ] && chmod +x "$stage/$f"; done
+          echo "stage=$stage" >> "$GITHUB_OUTPUT"
+          grep -E "left out|don't apply" "$RUNNER_TEMP/native_mods.log" | sort -u > "$RUNNER_TEMP/left-out.txt" || true
+      - name: Version
+        id: v
+        run: |
+          base=$(git ls-remote --tags origin 'v*' | sed -n 's#.*refs/tags/v\([0-9.]*\)$#\1#p' | sort -V | tail -1)
+          echo "version=${base:-0.5.0}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+      - name: Build the .ipa
+        run: |
+          ios/make_ipa.sh --stage "${{ steps.mods.outputs.stage }}" --mods-credits "$RUNNER_TEMP/mod-credits.json" \
+            --version "${{ steps.v.outputs.version }}" --out "$RUNNER_TEMP/release"
+          cp "$RUNNER_TEMP/left-out.txt" "$RUNNER_TEMP/release/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: custom-${{ inputs.job }}
+          retention-days: 3
+          path: |
+            ${{ runner.temp }}/release/*.ipa
+            ${{ runner.temp }}/release/left-out.txt
