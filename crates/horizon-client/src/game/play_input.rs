@@ -1,7 +1,6 @@
 //! Key and mouse mappings in play: toggled sneak and sprint, keys after rebinding, keys held
 //! across screens, the hotbar's wheel and bumper steps, and mouse buttons while playing.
 use super::*;
-
 impl Game<'_> {
     /// Keep the held-key state of toggled sneak and sprint in step with their mapping.
     /// `KeyMapping.resetToggleKeys`: every toggle mapping up, and the latched sneak and sprint
@@ -50,7 +49,10 @@ impl Game<'_> {
     /// says nothing about which side is down, so one being up means both
     /// Shifts, or both Controls, are.
     pub(super) fn heal_hold_latches(&mut self) {
-        let (shift, control) = (self.modifiers.shift_key(), self.modifiers.control_key());
+        let (shift, control) = (
+            self.modifiers.shift_key(),
+            self.modifiers.control_key(),
+        );
         if !shift {
             for key in [KeyCode::ShiftLeft, KeyCode::ShiftRight] {
                 self.physical_keys.remove(&key);
@@ -65,15 +67,14 @@ impl Game<'_> {
             (0, "key.sneak", self.settings.toggle_crouch),
             (1, "key.sprint", self.settings.toggle_sprint),
         ] {
-            let held = match horizon_client::keybinds::key_code(self.settings.keys.get(mapping)) {
+            let held = match horizon_client::keybinds::key_code(
+                self.settings.keys.get(mapping),
+            ) {
                 Some(KeyCode::ShiftLeft | KeyCode::ShiftRight) => shift,
                 Some(KeyCode::ControlLeft | KeyCode::ControlRight) => control,
                 _ => continue,
             };
-            // A controller's stick click acts as the key without setting the modifier: it is held
-            // while the pad holds it (or its release waits for a tick), not when the keyboard says.
             let pad = self.pad.holds_action(&self.settings.controller, mapping);
-            // The touch controls' Sprint and Sneak buttons hold it too (`game/touch.rs`).
             if !held && !pad && !self.touch_holds(slot) {
                 self.toggles.0[slot].set_down(false, needs_toggle);
                 self.sync_toggle(slot);
@@ -81,21 +82,29 @@ impl Game<'_> {
         }
     }
     /// Whether the other device still holds the sneak or sprint mapping `source` released.
-    pub(super) fn toggle_held_elsewhere(&self, slot: usize, key: KeyCode, source: Source) -> bool {
+    pub(super) fn toggle_held_elsewhere(
+        &self,
+        slot: usize,
+        key: KeyCode,
+        source: Source,
+    ) -> bool {
         match source {
-            // A pad's toggle-sneak isn't holding it: it has no release that would end it.
             Source::Keyboard => {
                 !(slot == SNEAK && self.settings.controller.toggle_sneak)
                     && self
                         .pad
-                        .holds_action(&self.settings.controller, ["key.sneak", "key.sprint"][slot])
+                        .holds_action(
+                            &self.settings.controller,
+                            ["key.sneak", "key.sprint"][slot],
+                        )
             }
-            Source::Pad => self.physical_keys.iter().any(|physical| {
-                self.settings
-                    .keys
-                    .translate_all(*physical)
-                    .contains(&Ok(key))
-            }),
+            Source::Pad => {
+                self.physical_keys
+                    .iter()
+                    .any(|physical| {
+                        self.settings.keys.translate_all(*physical).contains(&Ok(key))
+                    })
+            }
             Source::Agent => false,
         }
     }
@@ -125,7 +134,11 @@ impl Game<'_> {
                         ),
                         action,
                     ) {
-                        if self.shared_default_acts(button, horizon_client::keybinds::key_name(key))
+                        if self
+                            .shared_default_acts(
+                                button,
+                                horizon_client::keybinds::key_name(key),
+                            )
                         {
                             self.mouse_mapping(button, pressed, Source::Keyboard)?;
                         }
@@ -152,13 +165,38 @@ impl Game<'_> {
         raw: KeyCode,
         source: Source,
     ) -> Result<()> {
-        // The stick's probe got past the mods' hooks here: on to `key_pressed`'s, then done.
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn freecam_mapped(
+                game: &crate::game::Game<'_>,
+                key: winit::keyboard::KeyCode,
+                pressed: bool,
+                repeat: bool,
+            ) -> core::ops::ControlFlow<Result<()>> {
+                if !::horizon_client_render::mod_list::native_gate("freecam") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                use crate::game::freecam as freecam;
+                if !pressed || repeat || !game.native_on(freecam::ID)
+                    || !game.native_playing()
+                {
+                    return core::ops::ControlFlow::Continue(());
+                }
+                let Some(name) = horizon_client::keybinds::key_name(key) else {
+                    return core::ops::ControlFlow::Continue(());
+                };
+                if freecam::swallows(name) {
+                    core::ops::ControlFlow::Break(Ok(()))
+                } else {
+                    core::ops::ControlFlow::Continue(())
+                }
+            }
+            freecam_mapped(&*self, key, pressed, repeat)
+        } {
+            return __horizon_mixins_return;
+        }
         if self.stick_probe_reached(false) {
             return self.key_pressed(key, raw);
         }
-        // Sneak and sprint are ToggleKeyMappings: a press (or a key
-        // repeat) flips them when toggling; only releases reach them
-        // behind a screen (KeyboardHandler.keyPress).
         let toggle = match key {
             KeyCode::ShiftLeft => Some((0, self.settings.toggle_crouch)),
             KeyCode::ControlLeft => Some((1, self.settings.toggle_sprint)),
@@ -170,7 +208,6 @@ impl Game<'_> {
                 (_, false) => KeyAction::Press,
                 (_, true) => KeyAction::Repeat,
             };
-            // One device letting go doesn't let go for the other still holding it.
             if !pressed && self.toggle_held_elsewhere(slot, key, source) {
                 return Ok(());
             }
@@ -193,9 +230,6 @@ impl Game<'_> {
         } else {
             self.keys.press(key, source);
         }
-        // KeyboardHandler.keyPress: a repeat (InputConstants.REPEAT) reaches
-        // Screen.keyPressed and KeyMapping.click like a press, so holding
-        // key.drop keeps throwing, in game and over a menu slot.
         if repeat && key != KeyCode::KeyQ {
             return Ok(());
         }
@@ -231,17 +265,18 @@ impl Game<'_> {
         self.left = self.toggles.is_down(2);
         self.right = self.toggles.is_down(3);
     }
-
     /// `MouseHandler.onScroll`: the hotbar (or the spectator menu) takes the wheel only when no
     /// screen is open; a book, lectern, sign or prompt drawn over gameplay is one.
     pub(super) fn hotbar_takes_wheel(&self) -> bool {
-        self.screen == Screen::Playing
-            && !self.screen_over_playing()
-            && self.sleeping.is_none()
-            && self.player.is_some()
+        self.screen == Screen::Playing && !self.screen_over_playing()
+            && self.sleeping.is_none() && self.player.is_some()
     }
     /// A mod's `MouseScrolling` cancels the step about to turn the hotbar.
-    pub(super) fn hotbar_scroll_canceled(&mut self, scroll: [f64; 2], steps: [i32; 2]) -> bool {
+    pub(super) fn hotbar_scroll_canceled(
+        &mut self,
+        scroll: [f64; 2],
+        steps: [i32; 2],
+    ) -> bool {
         let mut canceled = false;
         self.native_mouse_scrolling(
             scroll,
@@ -281,8 +316,7 @@ impl Game<'_> {
     /// through everything the wheel goes through.
     pub(super) fn hotbar_step(&mut self, next: bool) {
         let wheel = if next { -1 } else { 1 };
-        if self.hotbar_takes_wheel()
-            && !self.native_wheel_event(wheel as f32)
+        if self.hotbar_takes_wheel() && !self.native_wheel_event(wheel as f32)
             && !self.hotbar_scroll_canceled([0.0, f64::from(wheel)], [0, wheel])
         {
             self.hotbar_wheel_step(wheel, wheel);
@@ -306,7 +340,11 @@ impl Game<'_> {
     /// live state rather than keeping a count: a screen takes a mouse release without telling the
     /// mappings, and a count would then hold the attack for good. A script keeps no such state, so
     /// nothing waits for a script's mouse hold.
-    pub(super) fn mouse_mapping_held_elsewhere(&self, button: MouseButton, source: Source) -> bool {
+    pub(super) fn mouse_mapping_held_elsewhere(
+        &self,
+        button: MouseButton,
+        source: Source,
+    ) -> bool {
         let mapping = match button {
             MouseButton::Left => "key.attack",
             MouseButton::Right => "key.use",
@@ -318,7 +356,8 @@ impl Game<'_> {
             }
             Source::Pad => {
                 let keys = &self.settings.keys;
-                self.physical_buttons
+                self
+                    .physical_buttons
                     .iter()
                     .any(|held| keys.translate_mouse_all(*held).contains(&Err(button)))
                     || self
@@ -331,20 +370,70 @@ impl Game<'_> {
     /// Two mappings with one default button are separate mappings all the same
     /// (`Minecraft.handleKeybinds`): whether the middle-button action a physical `input` translated
     /// to is one of those it is bound to, for this player now.
-    pub(super) fn shared_default_acts(&self, button: MouseButton, input: Option<&str>) -> bool {
+    pub(super) fn shared_default_acts(
+        &self,
+        button: MouseButton,
+        input: Option<&str>,
+    ) -> bool {
         button != MouseButton::Middle
-            || input.is_none_or(|input| self.settings.keys.middle_acts(input, self.spectator()))
+            || input
+                .is_none_or(|input| {
+                    self.settings.keys.middle_acts(input, self.spectator())
+                })
     }
     /// A mouse button while playing (window or control socket).
-    pub(super) fn play_mouse(&mut self, button: MouseButton, pressed: bool) -> Result<()> {
+    pub(super) fn play_mouse(
+        &mut self,
+        button: MouseButton,
+        pressed: bool,
+    ) -> Result<()> {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn freecam_mouse(
+                game: &crate::game::Game<'_>,
+                button: winit::event::MouseButton,
+            ) -> core::ops::ControlFlow<Result<()>> {
+                if !::horizon_client_render::mod_list::native_gate("freecam") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                use crate::game::freecam as freecam;
+                if game.native_on(freecam::ID) && game.native_playing()
+                    && freecam::blocks_interaction()
+                {
+                    let _ = button;
+                    core::ops::ControlFlow::Break(Ok(()))
+                } else {
+                    core::ops::ControlFlow::Continue(())
+                }
+            }
+            freecam_mouse(&*self, button)
+        } {
+            return __horizon_mixins_return;
+        }
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn wand_head(
+                game: &mut crate::game::Game<'_>,
+                button: winit::event::MouseButton,
+                pressed: bool,
+            ) -> core::ops::ControlFlow<Result<()>> {
+                if !::horizon_client_render::mod_list::native_gate("worldedit") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                if game.worldedit_wand(button, pressed) {
+                    core::ops::ControlFlow::Break(Ok(()))
+                } else {
+                    core::ops::ControlFlow::Continue(())
+                }
+            }
+            wand_head(&mut *self, button, pressed)
+        } {
+            return __horizon_mixins_return;
+        }
         if pressed {
             self.pvp_click(button);
         }
         if self.sleeping.is_some() {
             return Ok(());
         }
-        // key.spectatorHotbar (the middle button) opens the spectator menu
-        // and uses its selected item.
         if button == MouseButton::Middle && self.spectator() {
             if pressed {
                 self.spectator_action_key();
@@ -356,34 +445,25 @@ impl Game<'_> {
         }
         match button {
             MouseButton::Left => {
-                // KeyMapping.click: Minecraft.tick starts the attack.
                 if pressed {
                     self.attack_clicks += 1;
                 }
-                self.toggles
-                    .button(2, pressed, false, self.settings.toggle_attack);
+                self.toggles.button(2, pressed, false, self.settings.toggle_attack);
                 self.left = self.toggles.is_down(2);
             }
             MouseButton::Right => {
-                self.toggles
-                    .button(3, pressed, false, self.settings.toggle_use);
+                self.toggles.button(3, pressed, false, self.settings.toggle_use);
                 self.right = self.toggles.is_down(3);
-                // handleKeybinds consumes use clicks without acting while an
-                // item is in use. Minecraft.tick runs them after the attack
-                // clicks, so a place and a break in one tick replace the block.
                 if pressed && self.using.is_none() {
                     self.use_clicks += 1;
                 }
             }
             MouseButton::Middle if pressed => {
-                // handleKeybinds: the number keys select before key.pickItem.
                 self.select_queued_hotbar();
-                // Minecraft.pickBlockOrEntity -> the server's handlePickItemFromBlock:
-                // the block's clone item, with its block entity's data on Ctrl in
-                // creative, picked from the inventory (`pick_item`).
                 if let Some(entity) = self.pick_entity_hit() {
-                    // handlePickItemFromEntity: the entity's pick result.
-                    if let Some(stack) = entity.and_then(|id| self.entity_pick_result(id)) {
+                    if let Some(stack) = entity
+                        .and_then(|id| self.entity_pick_result(id))
+                    {
                         let infinite = self.creative;
                         horizon_client::pick_item::pick(
                             &mut self.inventory[..36],

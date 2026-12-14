@@ -3,31 +3,40 @@
 use super::Game;
 pub(super) use horizon_client::hud_overlays::Titles;
 use horizon_client::{
-    hud::HudBatch,
-    hud_layout,
-    hud_overlays::HeldName,
-    item_tooltip,
-    text::{self, Text},
+    hud::HudBatch, hud_layout, hud_overlays::HeldName, item_tooltip, text::{self, Text},
 };
-
 impl Game<'_> {
     /// `ServerPlayer.sendOverlayMessage`: the steady player sees it on this
     /// game's HUD; a server client receives it as a packet.
     pub(super) fn send_overlay_message(&mut self, message: Text) {
         if self.lan_acting.is_some() {
             self.guest_packets
-                .push(horizon_protocol::packets::play::Clientbound::SystemChat(
-                    horizon_protocol::packets::play::SystemChat {
-                        content: horizon_client::lan::data::component_nbt(&message.component()),
+                .push(
+                    horizon_protocol::packets::play::Clientbound::SystemChat(horizon_protocol::packets::play::SystemChat {
+                        content: horizon_client::lan::data::component_nbt(
+                            &message.component(),
+                        ),
                         overlay: true,
-                    },
-                ));
+                    }),
+                );
         } else if self.options.dedicated.is_none() {
             self.titles.set_overlay(message, false);
         }
     }
     /// `Hud.extractOverlayMessage`: the action bar.
     pub(super) fn draw_overlay_message(&self, batch: &mut HudBatch) {
+        {
+            fn appleskin_hud(
+                game: &crate::game::Game<'_>,
+                batch: &mut horizon_client::hud::HudBatch,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("appleskin") {
+                    return;
+                }
+                game.appleskin_bar(batch);
+            }
+            appleskin_hud(self, &mut *batch)
+        };
         let (w, h) = (batch.width as i32, batch.height as i32);
         let partial = self.clock.fraction() as f32;
         let background = self.settings.text_background(0.0);
@@ -50,14 +59,16 @@ impl Game<'_> {
         if !self.settings.autosave_indicator {
             return;
         }
-        let draws = self.saving_indicator.draw(
-            batch.width as i32,
-            batch.height as i32,
-            self.clock.fraction() as f32,
-            &self.gui.atlas.font,
-            Text::literal(self.translate("menu.savingLevel", "Saving world")),
-            self.settings.text_background(0.0),
-        );
+        let draws = self
+            .saving_indicator
+            .draw(
+                batch.width as i32,
+                batch.height as i32,
+                self.clock.fraction() as f32,
+                &self.gui.atlas.font,
+                Text::literal(self.translate("menu.savingLevel", "Saving world")),
+                self.settings.text_background(0.0),
+            );
         hud_layout::paint(batch, &self.gui.atlas, &draws);
     }
     /// The selected stack as `Hud.tick` compares it for the name highlight.
@@ -68,9 +79,15 @@ impl Game<'_> {
         let rarity = item_tooltip::rarity(stack, &default_rarity);
         Some(HeldName {
             item: stack.item.to_string(),
-            hover_name: item_tooltip::styled_name(stack, || {
-                item_tooltip::name_line(stack, &|key| self.pack.names.display_get(key))
-            }),
+            hover_name: item_tooltip::styled_name(
+                stack,
+                || {
+                    item_tooltip::name_line(
+                        stack,
+                        &|key| self.pack.names.display_get(key),
+                    )
+                },
+            ),
             rarity_color: match rarity {
                 "uncommon" => text::YELLOW,
                 "rare" => text::AQUA,
@@ -84,7 +101,6 @@ impl Game<'_> {
     pub(super) fn tick_hud(&mut self) {
         self.titles.tick();
         self.tick_in_bed_chat();
-        // `MinecraftServer.isCurrentlySaving` of single player's server.
         let saving = self
             .integrated
             .as_ref()
@@ -96,13 +112,15 @@ impl Game<'_> {
     }
     /// `Hud.extractSelectedItemName`.
     pub(super) fn draw_selected_name(&self, batch: &mut HudBatch, can_hurt: bool) {
-        let draws = self.tool_highlight.draw(
-            batch.width as i32,
-            batch.height as i32,
-            can_hurt,
-            &self.gui.atlas.font,
-            self.settings.text_background(0.0),
-        );
+        let draws = self
+            .tool_highlight
+            .draw(
+                batch.width as i32,
+                batch.height as i32,
+                can_hurt,
+                &self.gui.atlas.font,
+                self.settings.text_background(0.0),
+            );
         hud_layout::paint(batch, &self.gui.atlas, &draws);
     }
 }

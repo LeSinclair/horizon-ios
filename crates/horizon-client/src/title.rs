@@ -1,12 +1,9 @@
 //! Title, world selection and world creation screens (TitleScreen,
 //! SelectWorldScreen, CreateWorldScreen layouts), drawn as HUD quads.
 use crate::{
-    dialog_screen::BOX,
-    game_rules_screen::{Exit, RulesScreen},
+    dialog_screen::BOX, game_rules_screen::{Exit, RulesScreen},
     hud::{HudAtlas, HudBatch, rgba},
-    lang,
-    save::Level,
-    text::{Text, format_translation},
+    lang, save::Level, text::{Text, format_translation},
 };
 use horizon_world::datafix::world_upgrader::{self, WorldUpgrader};
 use std::path::{Path, PathBuf};
@@ -14,7 +11,6 @@ use std::{
     cell::{Cell, RefCell},
     sync::mpsc,
 };
-
 mod buffet;
 mod confirm_experiments;
 mod create_world;
@@ -28,13 +24,11 @@ pub use buffet::State as BuffetEditor;
 pub use create_world::{DIFFICULTIES, WorldOptions};
 pub use flat::{FlatLayer, FlatSettings, State as FlatEditor};
 pub use onboarding::Onboarding;
-
 /// SelectWorldScreen's `HeaderAndFooterLayout(8 + 9 + 8 + 20 + 4, 60)`.
 const LIST_TOP: f32 = 49.0;
 const LIST_BOTTOM: f32 = 60.0;
 const ROW_HEIGHT: f32 = 36.0;
 const ROW_WIDTH: f32 = 270.0;
-
 fn edit_top(h: f32) -> f32 {
     ((h.ceil() - 234.0) / 2.0).floor()
 }
@@ -46,12 +40,17 @@ pub(crate) fn confirm_top(h: f32, lines: usize) -> f32 {
 /// and issues: where the restore row starts.
 fn recover_buttons_top(h: f32, lines: usize) -> f32 {
     let text = lines as f32 * 9.0;
-    let top = ((h.ceil() - (9.0 + 8.0 + text + 8.0 + 8.0 + 20.0 + 8.0 + 20.0)) / 2.0).trunc();
+    let top = ((h.ceil() - (9.0 + 8.0 + text + 8.0 + 8.0 + 20.0 + 8.0 + 20.0)) / 2.0)
+        .trunc();
     top + 9.0 + 8.0 + text + 8.0 + 8.0
 }
 /// `RecoverWorldDataScreen.buildInfo`: "State from <date>: " and the file's
 /// issue; nothing for a level.dat_old that is just missing.
-fn recover_info(dir: &Path, old: bool, issue: Option<&crate::save::DatIssue>) -> Option<Text> {
+fn recover_info(
+    dir: &Path,
+    old: bool,
+    issue: Option<&crate::save::DatIssue>,
+) -> Option<Text> {
     use crate::save::DatIssue;
     if old && issue == Some(&DatIssue::Missing) {
         return None;
@@ -69,11 +68,15 @@ fn recover_info(dir: &Path, old: bool, issue: Option<&crate::save::DatIssue>) ->
         &[Text::colored(date, GRAY)],
     );
     let issue = match issue {
-        None => Text::colored(lang::get_or("recover_world.issue.none", "No issues"), GREEN),
-        Some(DatIssue::Missing) => Text::colored(
-            lang::get_or("recover_world.issue.missing_file", "Missing file"),
-            RED,
-        ),
+        None => {
+            Text::colored(lang::get_or("recover_world.issue.none", "No issues"), GREEN)
+        }
+        Some(DatIssue::Missing) => {
+            Text::colored(
+                lang::get_or("recover_world.issue.missing_file", "Missing file"),
+                RED,
+            )
+        }
         Some(DatIssue::Unreadable(why)) => Text::colored(why.clone(), RED),
     };
     Some(Text::empty().append(state).append(issue))
@@ -84,10 +87,7 @@ const GREEN: u32 = 0x55FF55;
 const RED: u32 = 0xFF5555;
 /// `RecoverWorldDataScreen.collectIssue` for level.dat and level.dat_old.
 fn recover_issues(dir: &Path) -> [Option<crate::save::DatIssue>; 2] {
-    [
-        crate::save::level_dat_issue(dir, false),
-        crate::save::level_dat_issue(dir, true),
-    ]
+    [crate::save::level_dat_issue(dir, false), crate::save::level_dat_issue(dir, true)]
 }
 /// The SafetyScreen's column (WarningScreen: title, 12 px around the message
 /// box of its lines and 4 px padding, the checkbox, then the buttons, 8 px
@@ -95,22 +95,23 @@ fn recover_issues(dir: &Path) -> [Option<crate::save::DatIssue>; 2] {
 /// `LogoRenderer.extractRenderState`: the logo's top 44 of 64 rows, then the
 /// edition banner's top 14 of 16 rows overlapping its bottom by 7.
 fn draw_logo(atlas: &HudAtlas, batch: &mut HudBatch, w: f32) {
-    batch.sprite_region(
-        atlas,
-        "gui/title/minecraft",
-        [(w / 2.0).floor() - 128.0, 30.0, 256.0, 44.0],
-        256.0,
-        64.0,
-    );
-    batch.sprite_region(
-        atlas,
-        crate::title_edition::SPRITE,
-        [(w / 2.0).floor() - 64.0, 30.0 + 44.0 - 7.0, 128.0, 14.0],
-        128.0,
-        16.0,
-    );
+    batch
+        .sprite_region(
+            atlas,
+            "gui/title/minecraft",
+            [(w / 2.0).floor() - 128.0, 30.0, 256.0, 44.0],
+            256.0,
+            64.0,
+        );
+    batch
+        .sprite_region(
+            atlas,
+            crate::title_edition::SPRITE,
+            [(w / 2.0).floor() - 64.0, 30.0 + 44.0 - 7.0, 128.0, 14.0],
+            128.0,
+            16.0,
+        );
 }
-
 /// `OptimizeWorldScreen.DIMENSION_COLORS`.
 fn dimension_color(level: &str) -> u32 {
     match level {
@@ -120,7 +121,6 @@ fn dimension_color(level: &str) -> u32 {
         _ => rgba(0xdd, 0xdd, 0xdd, 255),
     }
 }
-
 /// English text of the status keys `UpgradeStatusTranslator` returns.
 fn status_fallback(key: &str) -> &'static str {
     match key {
@@ -130,15 +130,15 @@ fn status_fallback(key: &str) -> &'static str {
         "optimizeWorld.stage.upgrading.poi" => "Upgrading all points of interest...",
         "optimizeWorld.stage.finished.chunks" => "Finishing up upgrading chunks...",
         "optimizeWorld.stage.finished.entities" => "Finishing up upgrading entities...",
-        "optimizeWorld.stage.finished.poi" => "Finishing up upgrading points of interest...",
+        "optimizeWorld.stage.finished.poi" => {
+            "Finishing up upgrading points of interest..."
+        }
         _ => "Counting chunks...",
     }
 }
-
 fn warning_top(h: f32, lines: usize) -> f32 {
     ((h.ceil() - 102.0 - lines as f32 * 9.0) / 2.0).floor()
 }
-
 fn translate(key: &str, fallback: &str, args: &[&dyn std::fmt::Display]) -> String {
     let args: Vec<Text> = args
         .iter()
@@ -146,12 +146,8 @@ fn translate(key: &str, fallback: &str, args: &[&dyn std::fmt::Display]) -> Stri
         .collect();
     format_translation(&lang::get_or(key, fallback), &args).plain()
 }
-
 enum WorldToast {
-    Created {
-        folder: String,
-        bytes: u64,
-    },
+    Created { folder: String, bytes: u64 },
     Failed(String),
     /// `SystemToast.onWorldAccessFailure`: the folder of a world that couldn't be locked.
     AccessFailure(String),
@@ -159,26 +155,35 @@ enum WorldToast {
 impl WorldToast {
     fn text(&self) -> (String, String) {
         match self {
-            Self::Created { folder, bytes } => (
-                translate("selectWorld.edit.backupCreated", "Backed up: %s", &[folder]),
-                translate(
-                    "selectWorld.edit.backupSize",
-                    "Size: %s MB",
-                    &[&((*bytes as f64 / 1_048_576.0).ceil() as u64)],
-                ),
-            ),
-            Self::Failed(error) => (
-                lang::get_or("selectWorld.edit.backupFailed", "Backup failed"),
-                error.clone(),
-            ),
-            Self::AccessFailure(folder) => (
-                lang::get_or("selectWorld.access_failure", "Failed to access world"),
-                folder.clone(),
-            ),
+            Self::Created { folder, bytes } => {
+                (
+                    translate(
+                        "selectWorld.edit.backupCreated",
+                        "Backed up: %s",
+                        &[folder],
+                    ),
+                    translate(
+                        "selectWorld.edit.backupSize",
+                        "Size: %s MB",
+                        &[&((*bytes as f64 / 1_048_576.0).ceil() as u64)],
+                    ),
+                )
+            }
+            Self::Failed(error) => {
+                (
+                    lang::get_or("selectWorld.edit.backupFailed", "Backup failed"),
+                    error.clone(),
+                )
+            }
+            Self::AccessFailure(folder) => {
+                (
+                    lang::get_or("selectWorld.access_failure", "Failed to access world"),
+                    folder.clone(),
+                )
+            }
         }
     }
 }
-
 /// Why `WorldOpenFlows.askForBackup` asks before a world opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StemIssue {
@@ -187,7 +192,6 @@ pub enum StemIssue {
     /// A `worldGenSettingsLifecycle` that is not stable.
     Experimental,
 }
-
 #[derive(Clone, Debug)]
 pub struct WorldEntry {
     pub folder: String,
@@ -265,10 +269,7 @@ pub enum Alert {
 #[derive(Clone, Debug)]
 pub enum Mode {
     Main,
-    Select {
-        worlds: Vec<WorldEntry>,
-        selected: Option<usize>,
-    },
+    Select { worlds: Vec<WorldEntry>, selected: Option<usize> },
     Create {
         name: String,
         seed: String,
@@ -276,14 +277,8 @@ pub enum Mode {
         focus: u8,
         options: WorldOptions,
     },
-    Edit {
-        world: WorldEntry,
-        name: String,
-        focused: bool,
-    },
-    Backup {
-        world: WorldEntry,
-    },
+    Edit { world: WorldEntry, name: String, focused: bool },
+    Backup { world: WorldEntry },
     /// BackupConfirmScreen over a world whose file fixes are due, or, with `downgrade`
     /// (the saved version's name), over a world saved by a newer version.
     BackupBeforeUpgrade {
@@ -301,16 +296,10 @@ pub enum Mode {
         erase_cache: bool,
     },
     /// `OptimizeWorldScreen`: the progress of `Title.optimize`.
-    Optimize {
-        world: WorldEntry,
-    },
+    Optimize { world: WorldEntry },
     /// `openWorldCheckDiskSpace`'s ConfirmScreen: little space is left on the device.
-    LowDiskSpace {
-        world: WorldEntry,
-    },
-    Delete {
-        world: WorldEntry,
-    },
+    LowDiskSpace { world: WorldEntry },
+    Delete { world: WorldEntry },
     /// RecoverWorldDataScreen: opening a world whose level.dat does not read
     /// (WorldOpenFlows.openWorldLoadLevelData) lists what is wrong with
     /// level.dat and level.dat_old and offers to go back to the old one.
@@ -321,10 +310,7 @@ pub enum Mode {
     },
     /// Where `attemptRestore` ends: the "Recovery done" ConfirmScreen
     /// (Continue opens the world), or its AlertScreen when it failed.
-    Recovered {
-        world: WorldEntry,
-        success: bool,
-    },
+    Recovered { world: WorldEntry, success: bool },
     Error {
         message: String,
         return_to: Box<Mode>,
@@ -335,9 +321,7 @@ pub enum Mode {
     Realms(crate::realms::Screen),
     /// SafetyScreen: the warning before the first Multiplayer click, with its
     /// "Do not show this screen again" box.
-    MultiplayerWarning {
-        check: bool,
-    },
+    MultiplayerWarning { check: bool },
     /// CreateFlatWorldScreen over Create New World: the fields that screen
     /// keeps and the superflat editor on top of them.
     CreateFlat {
@@ -378,9 +362,7 @@ pub enum Action {
     OpenUri(String),
     /// `ConfirmLinkScreen.copyToClipboard`.
     CopyText(String),
-    Play {
-        folder: String,
-    },
+    Play { folder: String },
     Create {
         folder: String,
         name: String,
@@ -388,15 +370,9 @@ pub enum Action {
         creative: bool,
         options: WorldOptions,
     },
-    Connect {
-        address: String,
-        lan: bool,
-    },
+    Connect { address: String, lan: bool },
     /// Create World's Data Packs screen on the new world's pack folder.
-    DataPacks {
-        dir: PathBuf,
-        selected: Vec<String>,
-    },
+    DataPacks { dir: PathBuf, selected: Vec<String> },
 }
 pub struct Title {
     pub mode: Mode,
@@ -448,7 +424,9 @@ pub struct Title {
     connect_request: Option<String>,
     /// EditWorldScreen's and WorldOpenFlows' `SystemToast` and its slide.
     toast: Option<(crate::toasts::Slide, WorldToast)>,
-    icons: RefCell<std::collections::HashMap<PathBuf, (std::time::SystemTime, Option<Vec<u8>>)>>,
+    icons: RefCell<
+        std::collections::HashMap<PathBuf, (std::time::SystemTime, Option<Vec<u8>>)>,
+    >,
     splash: Option<String>,
     /// `SplashManager.getSplash` rolled the player's own name instead of a list entry.
     splash_you: bool,
@@ -499,7 +477,6 @@ impl Button {
     fn draw_label(&self, batch: &mut HudBatch, atlas: &HudAtlas, color: u32) {
         self.draw_label_at(batch, atlas, color, crate::hud_overlays::now_ms());
     }
-
     /// [`Button::draw_label`] at `now_ms`. `SpriteIconButton.TextAndIcon`
     /// (`extractContents`) hands the label to `acceptScrolling` with `left`
     /// at the button's x plus 2, `right` at its x plus width minus the
@@ -508,7 +485,13 @@ impl Button {
     /// left until it ends where the icon's room begins. A button without an
     /// icon has `right` 2 short of its edge, where `centerX` is the middle of
     /// the box and nothing moves.
-    fn draw_label_at(&self, batch: &mut HudBatch, atlas: &HudAtlas, color: u32, now_ms: i64) {
+    fn draw_label_at(
+        &self,
+        batch: &mut HudBatch,
+        atlas: &HudAtlas,
+        color: u32,
+        now_ms: i64,
+    ) {
         let right = match self.trailing {
             Some((_, size)) => self.x + self.w - size - 4.0,
             None => self.x + self.w - 2.0,
@@ -533,23 +516,25 @@ impl Button {
         );
     }
 }
-
 /// Java String.hashCode for text seeds (WorldOptions.parseSeed).
 pub fn parse_seed(text: &str) -> Option<i64> {
     let t = text.trim();
     if t.is_empty() {
         return None;
     }
-    Some(t.parse::<i64>().unwrap_or_else(|_| {
-        i64::from(
-            t.encode_utf16()
-                .fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(i32::from(c))),
-        )
-    }))
+    Some(
+        t
+            .parse::<i64>()
+            .unwrap_or_else(|_| {
+                i64::from(
+                    t
+                        .encode_utf16()
+                        .fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(i32::from(c))),
+                )
+            }),
+    )
 }
 pub fn list_worlds(saves: &Path) -> Vec<WorldEntry> {
-    // iPhone and iPad: world .zips copied into saves (Files) or opened with Horizon (AirDrop)
-    // become worlds first.
     if cfg!(target_os = "ios") {
         world_management::import_zips(saves);
     }
@@ -559,14 +544,12 @@ pub fn list_worlds(saves: &Path) -> Vec<WorldEntry> {
         .flatten()
         .filter_map(|e| {
             let path = e.path();
-            // findLevelCandidates: a folder with a level.dat or a level.dat_old.
-            let file = |name: &str| std::fs::metadata(path.join(name)).ok().filter(|m| m.is_file());
-            // getFileModificationTime: level.dat's, else level.dat_old's.
+            let file = |name: &str| {
+                std::fs::metadata(path.join(name)).ok().filter(|m| m.is_file())
+            };
             let file = file("level.dat").or_else(|| file("level.dat_old"))?;
             let modified = file.modified().unwrap_or(std::time::UNIX_EPOCH);
             let folder = e.file_name().to_string_lossy().into_owned();
-            // readLevelSummary reads level.dat alone; when it fails the world is
-            // still listed, as a CorruptedLevelSummary named after its folder.
             let level = Level::read_summary(&path);
             let root = crate::save::read_dat(&path.join("level.dat"));
             let (Some(level), Some(root)) = (level, root) else {
@@ -574,7 +557,10 @@ pub fn list_worlds(saves: &Path) -> Vec<WorldEntry> {
             };
             let data = root.get("Data")?;
             let modified = match data.get("LastPlayed") {
-                Some(horizon_world::nbt::Tag::Long(millis)) if *millis >= 0 => std::time::UNIX_EPOCH + std::time::Duration::from_millis(*millis as u64),
+                Some(horizon_world::nbt::Tag::Long(millis)) if *millis >= 0 => {
+                    std::time::UNIX_EPOCH
+                        + std::time::Duration::from_millis(*millis as u64)
+                }
                 _ => modified,
             };
             Some(WorldEntry {
@@ -583,10 +569,21 @@ pub fn list_worlds(saves: &Path) -> Vec<WorldEntry> {
                 game_mode: level.game_mode,
                 hardcore: level.hardcore,
                 modified,
-                commands: matches!(data.get("allowCommands"), Some(horizon_world::nbt::Tag::Byte(v)) if *v != 0),
-                version: data.get("Version").and_then(|v| v.get("Name"))
-                    .and_then(|v| match v { horizon_world::nbt::Tag::String(s) => Some(s.to_string_lossy()), _ => None })
-                    .unwrap_or_else(|| lang::get_or("selectWorld.versionUnknown", "Unknown")),
+                commands: matches!(
+                    data.get("allowCommands"), Some(horizon_world::nbt::Tag::Byte(v)) if
+                    * v != 0
+                ),
+                version: data
+                    .get("Version")
+                    .and_then(|v| v.get("Name"))
+                    .and_then(|v| match v {
+                        horizon_world::nbt::Tag::String(s) => Some(s.to_string_lossy()),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| lang::get_or(
+                        "selectWorld.versionUnknown",
+                        "Unknown",
+                    )),
                 locked: crate::save::SessionLock::is_locked(&path),
                 corrupted: false,
                 incompatible: crate::save::incompatible_version(&path),
@@ -601,7 +598,6 @@ pub fn list_worlds(saves: &Path) -> Vec<WorldEntry> {
 /// LevelSummary.createInfo: a hardcore world's mode in red (CommonColors.RED),
 /// else `gameMode.` + its GameType name, then commands and the version.
 fn world_info(world: &WorldEntry) -> crate::text::Text {
-    // LevelSummary.createInfo: a locked world says so in red (ChatFormatting.RED).
     if world.locked {
         return crate::text::Text::colored(
             lang::get_or(
@@ -611,7 +607,6 @@ fn world_info(world: &WorldEntry) -> crate::text::Text {
             0xFF5555,
         );
     }
-    // LevelSummary.createInfo: a world from another series says so in red.
     if let Some(version) = &world.incompatible {
         let version = if version.is_empty() {
             lang::get_or("selectWorld.versionUnknown", "unknown")
@@ -627,7 +622,6 @@ fn world_info(world: &WorldEntry) -> crate::text::Text {
             crate::text::RED,
         );
     }
-    // CorruptedLevelSummary.INFO: recover_world.warning in red (-65536).
     if world.corrupted {
         return crate::text::Text::colored(
             lang::get_or("recover_world.warning", "Failed to load world summary"),
@@ -635,7 +629,10 @@ fn world_info(world: &WorldEntry) -> crate::text::Text {
         );
     }
     let mode = if world.hardcore {
-        crate::text::Text::colored(lang::get_or("gameMode.hardcore", "Hardcore Mode"), 0xFF0000)
+        crate::text::Text::colored(
+            lang::get_or("gameMode.hardcore", "Hardcore Mode"),
+            0xFF0000,
+        )
     } else {
         let (key, fallback) = match world.game_mode {
             1 => ("gameMode.creative", "Creative Mode"),
@@ -650,7 +647,6 @@ fn world_info(world: &WorldEntry) -> crate::text::Text {
     } else {
         String::new()
     };
-    // A world that asks for a backup shows its version in italics, red when downgrading.
     let version = crate::text::Text::literal(world.version.clone());
     let version = if !world.should_backup() {
         version
@@ -659,11 +655,14 @@ fn world_info(world: &WorldEntry) -> crate::text::Text {
     } else {
         version.italic()
     };
-    mode.append(crate::text::Text::literal(format!(
-        "{commands}, {} ",
-        lang::get_or("selectWorld.version", "Version:"),
-    )))
-    .append(version)
+    mode.append(
+            crate::text::Text::literal(
+                format!(
+                    "{commands}, {} ", lang::get_or("selectWorld.version", "Version:"),
+                ),
+            ),
+        )
+        .append(version)
 }
 /// A translation for the narrator (`Component.translatable(key, args)`).
 pub(crate) fn narration_text(key: &str, args: &[&str]) -> String {
@@ -675,18 +674,20 @@ fn world_narration(world: &WorldEntry) -> String {
     let date: chrono::DateTime<chrono::Local> = world.modified.into();
     let date = date.format("%a %b %d %H:%M:%S %Z %Y").to_string();
     let info = world_info(world).plain();
-    let entry = narration_text("narrator.select.world_info", &[&world.name, &date, &info]);
-    // A locked world's info already says so (LevelSummary.createInfo), and
-    // getNarration adds it again.
+    let entry = narration_text(
+        "narrator.select.world_info",
+        &[&world.name, &date, &info],
+    );
     let entry = if world.locked {
-        crate::widgets::join_for_narration(&[&entry, &narration_text("selectWorld.locked", &[])])
+        crate::widgets::join_for_narration(
+            &[&entry, &narration_text("selectWorld.locked", &[])],
+        )
     } else {
         entry
     };
     narration_text("narrator.select", &[&entry])
 }
 fn choose_splash(text: &str, index: usize, date: (u32, u32)) -> Option<String> {
-    // SplashManager checks SpecialDates before the resource list (local date).
     let special = match date {
         (12, 24) => Some("Merry X-mas!"),
         (1, 1) => Some("Happy new year!"),
@@ -699,14 +700,12 @@ fn choose_splash(text: &str, index: usize, date: (u32, u32)) -> Option<String> {
     let splashes: Vec<_> = text
         .lines()
         .map(str::trim)
-        // SplashManager.prepare keeps blank lines: only the hidden splash is dropped.
-        .filter(|s| horizon_core::random::java_string_hash(s.encode_utf16()) != 125780783)
+        .filter(|s| {
+            horizon_core::random::java_string_hash(s.encode_utf16()) != 125780783
+        })
         .collect();
-    splashes
-        .get(index.checked_rem(splashes.len())?)
-        .map(|s| (*s).to_owned())
+    splashes.get(index.checked_rem(splashes.len())?).map(|s| (*s).to_owned())
 }
-
 /// `SplashManager.getSplash`: outside the special dates, a one in `size` roll
 /// (`nextInt(size) == 42`) shows the logged-in player's name instead of a splash.
 fn rolls_user_splash(text: &str, seed: u64, date: (u32, u32)) -> bool {
@@ -717,12 +716,15 @@ fn rolls_user_splash(text: &str, seed: u64, date: (u32, u32)) -> bool {
     let size = text
         .lines()
         .map(str::trim)
-        .filter(|s| horizon_core::random::java_string_hash(s.encode_utf16()) != 125780783)
+        .filter(|s| {
+            horizon_core::random::java_string_hash(s.encode_utf16()) != 125780783
+        })
         .count();
     i32::try_from(size)
-        .is_ok_and(|size| size > 0 && LegacyRandom::new(seed as i64).next_int_bound(size) == Ok(42))
+        .is_ok_and(|size| {
+            size > 0 && LegacyRandom::new(seed as i64).next_int_bound(size) == Ok(42)
+        })
 }
-
 impl Mode {
     /// The id native mods see for this screen (`NativeScreenView.id`, the
     /// screen hooks): one per variant, a hook's contract, so it stays the
@@ -752,7 +754,6 @@ impl Mode {
         }
     }
 }
-
 impl Title {
     /// Names the player for the `<NAME> IS YOU` splash; `name` is only asked for when that splash was rolled.
     pub fn with_user(mut self, name: impl FnOnce() -> String) -> Self {
@@ -764,9 +765,10 @@ impl Title {
     pub fn new(saves: PathBuf, resources: &Path) -> Self {
         use chrono::Datelike;
         let today = chrono::Local::now();
-        let splashes =
-            std::fs::read_to_string(resources.join("assets/minecraft/texts/splashes.txt"))
-                .unwrap_or_default();
+        let splashes = std::fs::read_to_string(
+                resources.join("assets/minecraft/texts/splashes.txt"),
+            )
+            .unwrap_or_default();
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -856,11 +858,10 @@ impl Title {
             self.mode = Self::new_world();
             return;
         }
-        let selected = folder.and_then(|folder| {
-            worlds
-                .iter()
-                .position(|w| w.folder == folder && self.matches_search(w))
-        });
+        let selected = folder
+            .and_then(|folder| {
+                worlds.iter().position(|w| w.folder == folder && self.matches_search(w))
+            });
         self.mode = Mode::Select { worlds, selected };
     }
     /// Deletes the world `Mode::Delete` asks about and goes back to the
@@ -872,9 +873,7 @@ impl Title {
             return None;
         };
         let folder = world.folder.clone();
-        let row = list_worlds(&self.saves)
-            .iter()
-            .position(|w| w.folder == folder);
+        let row = list_worlds(&self.saves).iter().position(|w| w.folder == folder);
         if let Err(error) = world_management::delete(&self.saves, &folder) {
             self.failed(error);
             return None;
@@ -884,7 +883,6 @@ impl Title {
         row
     }
     fn cancel_create(&mut self) {
-        // removeTempDataPackDir.
         if let Mode::Create { options, .. } = &self.mode
             && let Some(dir) = &options.pack_dir
         {
@@ -946,15 +944,7 @@ impl Title {
     /// (`CreateBuffetWorldScreen`'s Done and Cancel).
     fn close_buffet(&mut self, apply: bool) {
         let mode = std::mem::replace(&mut self.mode, Mode::Main);
-        if let Mode::CreateBuffet {
-            name,
-            seed,
-            creative,
-            focus,
-            mut options,
-            buffet,
-        } = mode
-        {
+        if let Mode::CreateBuffet { name, seed, creative, focus, mut options, buffet } = mode {
             if apply {
                 options.world_type = crate::save::WorldPreset::SingleBiomeSurface;
                 options.single_biome = buffet.biome.clone();
@@ -971,15 +961,7 @@ impl Title {
     /// Return to Create New World, keeping (`apply`) or dropping the layers.
     fn close_flat(&mut self, apply: bool) {
         let mode = std::mem::replace(&mut self.mode, Mode::Main);
-        if let Mode::CreateFlat {
-            name,
-            seed,
-            creative,
-            focus,
-            mut options,
-            flat,
-        } = mode
-        {
+        if let Mode::CreateFlat { name, seed, creative, focus, mut options, flat } = mode {
             if apply {
                 options.world_type = crate::save::WorldPreset::Flat;
                 options.flat_settings = Some(flat.settings);
@@ -1031,8 +1013,7 @@ impl Title {
         };
         if !crate::datapack::copy_pack(&path, &dir) {
             log::warn!(
-                "Horizon: {} is not a data pack that could be copied",
-                path.display()
+                "Horizon: {} is not a data pack that could be copied", path.display()
             );
         }
     }
@@ -1078,10 +1059,12 @@ impl Title {
             return None;
         }
         let (dir, selected) = match &self.mode {
-            Mode::Create { options, .. } => (
-                options.pack_dir.clone().unwrap_or_default(),
-                options.data_packs.clone(),
-            ),
+            Mode::Create { options, .. } => {
+                (
+                    options.pack_dir.clone().unwrap_or_default(),
+                    options.data_packs.clone(),
+                )
+            }
             _ => (Default::default(), Vec::new()),
         };
         Some(Action::DataPacks { dir, selected })
@@ -1093,7 +1076,8 @@ impl Title {
     }
     fn matches_search(&self, world: &WorldEntry) -> bool {
         let filter = self.search.to_lowercase();
-        world.name.to_lowercase().contains(&filter) || world.folder.to_lowercase().contains(&filter)
+        world.name.to_lowercase().contains(&filter)
+            || world.folder.to_lowercase().contains(&filter)
     }
     fn visible_worlds<'a>(
         &self,
@@ -1107,7 +1091,11 @@ impl Title {
             .into_iter()
     }
     /// The world list's top, bottom, rows' left edge and content height.
-    fn world_list(&self, worlds: &[WorldEntry], (w, h): (f32, f32)) -> (f32, f32, f32, f32) {
+    fn world_list(
+        &self,
+        worlds: &[WorldEntry],
+        (w, h): (f32, f32),
+    ) -> (f32, f32, f32, f32) {
         let (w, h) = (w.ceil(), h.ceil());
         let content = self.visible_worlds(worlds).count() as f32 * ROW_HEIGHT + 4.0;
         let left = (w / 2.0).floor() - ROW_WIDTH / 2.0;
@@ -1173,7 +1161,12 @@ impl Title {
         self.scroll.get_mut().release();
     }
     /// Mouse wheel over the classic world and server lists, or cycle buttons. Returns true if a button was cycled.
-    pub fn scroll_worlds(&mut self, delta: f32, cursor: (f32, f32), size: (f32, f32)) -> bool {
+    pub fn scroll_worlds(
+        &mut self,
+        delta: f32,
+        cursor: (f32, f32),
+        size: (f32, f32),
+    ) -> bool {
         if let Some(rules) = self.rules.get_mut() {
             rules.wheel(delta, size.1.ceil());
             return false;
@@ -1194,21 +1187,16 @@ impl Title {
             buffet::wheel(buffet, delta, cursor, size);
             return false;
         }
-        // CycleButton.mouseScrolled reads only the vertical wheel.
-        if let Mode::Create {
-            creative, options, ..
-        } = &mut self.mode
-            && delta != 0.0
-        {
+        if let Mode::Create { creative, options, .. } = &mut self.mode && delta != 0.0 {
             let (w, h) = size;
             let buttons = create_world::buttons(w, h, *creative, options);
-            if let Some(b) = buttons.iter().find(|b| {
-                b.enabled
-                    && cursor.0 >= b.x
-                    && cursor.0 < b.x + b.w
-                    && cursor.1 >= b.y
-                    && cursor.1 < b.y + 20.0
-            }) {
+            if let Some(b) = buttons
+                .iter()
+                .find(|b| {
+                    b.enabled && cursor.0 >= b.x && cursor.0 < b.x + b.w
+                        && cursor.1 >= b.y && cursor.1 < b.y + 20.0
+                })
+            {
                 let step = if delta > 0.0 { -1 } else { 1 };
                 options.cycle(b.id, creative, step);
                 return true;
@@ -1270,20 +1258,15 @@ impl Title {
             let world = world.clone();
             let folder = world.folder.clone();
             if std::mem::take(&mut self.restore_after_backup) {
-                // `makeBackupAndShowToast(..).thenAcceptAsync(..)` in attemptRestore: the restore
-                // runs, backup failed or not.
                 self.attempt_restore(world.clone());
             } else if let Some(erase_cache) = self.optimize_after_backup.take() {
-                // `conditionallyMakeBackupAndShowToast(..).thenAcceptAsync(..)`: the toast shows
-                // and OptimizeWorldScreen opens, backup failed or not.
                 self.begin_optimize(world.clone(), erase_cache);
             } else {
                 self.return_to_list(Some(&folder));
             }
-            // EditWorldScreen opens the world after the backup, failed or not: through the
-            // checks WorldOpenFlows still has to make.
             if let Some(stem_asked) = self.backup_then_open.take()
-                && let Action::Play { folder } = self.after_prompt(world.clone(), stem_asked)
+                && let Action::Play { folder } = self
+                    .after_prompt(world.clone(), stem_asked)
             {
                 self.open_request = Some(folder);
             }
@@ -1293,7 +1276,10 @@ impl Title {
                     if share && !crate::phone::ios::share_file(&path) {
                         log::warn!("the share sheet didn't open for {}", path.display());
                     }
-                    WorldToast::Created { folder, bytes }
+                    WorldToast::Created {
+                        folder,
+                        bytes,
+                    }
                 }
                 Err(error) => WorldToast::Failed(error),
             };
@@ -1305,19 +1291,15 @@ impl Title {
     /// sound of a new visibility (`Toast.Visibility`), if any.
     pub fn update_toast(&mut self, multiplier: f32) -> Option<&'static str> {
         let (slide, _) = self.toast.as_mut()?;
-        // SystemToast.update: shown until displayTime (5000 ms) has passed.
         let time = 5000.0 * f64::from(multiplier);
         let (sound, finished) = slide.update_now(|fully| (fully as f64) < time);
         if finished {
             self.toast = None;
         }
-        sound.map(|show| {
-            if show {
-                "minecraft:ui.toast.in"
-            } else {
-                "minecraft:ui.toast.out"
-            }
-        })
+        sound
+            .map(|show| {
+                if show { "minecraft:ui.toast.in" } else { "minecraft:ui.toast.out" }
+            })
     }
     /// The server list's narration of LAN worlds found since the last call
     /// (`JoinMultiplayerScreen.tick`'s `updateNetworkServers`).
@@ -1376,14 +1358,9 @@ impl Title {
     /// another series is an alert, one whose file fixes are due or that a newer version
     /// saved asks for a backup first; any other opens at once.
     fn play(&mut self, world: WorldEntry) -> Action {
-        // LevelSummary.primaryActionActive: a world another copy has open cannot be joined.
         if world.locked {
             return Action::None;
         }
-        // `LevelStorageSource.validateAndCreateAccess`: a world folder holding
-        // a symbolic link is refused before an access is made over it, and
-        // `WorldOpenFlows.createWorldAccess` puts the symlink warning where
-        // the world would have gone.
         if world_management::symlinks(&self.saves, &world.folder)
             .is_ok_and(|links| !links.is_empty())
         {
@@ -1404,15 +1381,14 @@ impl Title {
             ));
             return Action::None;
         }
-        // openWorldLoadLevelData: a level.dat that does not read opens
-        // RecoverWorldDataScreen instead of the world.
         let issues = recover_issues(&self.saves.join(&world.folder));
         if issues[0].is_some() {
             self.mode = Mode::Recover { world, issues };
             return Action::None;
         }
-        // openWorldCheckVersionCompatibility: a world from another series is an AlertScreen.
-        if let Some(version) = crate::save::incompatible_version(&self.saves.join(&world.folder)) {
+        if let Some(version) = crate::save::incompatible_version(
+            &self.saves.join(&world.folder),
+        ) {
             let version = if version.is_empty() {
                 lang::get_or("selectWorld.versionUnknown", "unknown")
             } else {
@@ -1437,8 +1413,9 @@ impl Title {
             };
             return Action::None;
         }
-        // BackupStatus.DOWNGRADE: a world from a newer version asks for a backup too.
-        if let Some(version) = crate::save::downgraded_from(&self.saves.join(&world.folder)) {
+        if let Some(version) = crate::save::downgraded_from(
+            &self.saves.join(&world.folder),
+        ) {
             let version = if version.is_empty() {
                 lang::get_or("selectWorld.versionUnknown", "unknown")
             } else {
@@ -1458,8 +1435,6 @@ impl Title {
     /// the one just answered), then `openWorldCheckDiskSpace`, then the load.
     fn after_prompt(&mut self, world: WorldEntry, stem_asked: bool) -> Action {
         let dir = self.saves.join(&world.folder);
-        // The generator settings of a world that still needs its file fixes are read as the
-        // fixes will leave them (`world_gen_settings`), so its question comes with this open.
         if !stem_asked {
             let issue = if crate::save::is_old_customized_world(&dir) {
                 Some(StemIssue::Customized)
@@ -1491,14 +1466,12 @@ impl Title {
     fn attempt_restore(&mut self, world: WorldEntry) {
         let dir = self.saves.join(&world.folder);
         let issues = recover_issues(&dir);
-        let success = issues[0].is_some()
-            && issues[1].is_none()
+        let success = issues[0].is_some() && issues[1].is_none()
             && crate::save::restore_level_data_from_old(&dir);
         if !success {
             log::error!(
                 "Failed to recover world, files not as expected. level.dat: {:?}, level.dat_old: {:?}",
-                issues[0],
-                issues[1]
+                issues[0], issues[1]
             );
         }
         *self.recent.borrow_mut() = None;
@@ -1510,7 +1483,6 @@ impl Title {
     /// older DataVersion is what converts it whole.
     fn begin_optimize(&mut self, world: WorldEntry, erase_cache: bool) {
         let dir = self.saves.join(&world.folder);
-        // `getUnfixedDataTagWithFallback`: level.dat_old stands in for a level.dat that does not read.
         crate::save::fall_back_to_level_dat_old(&dir);
         if crate::save::needs_file_fixes(&dir)
             || crate::save::level_data_needs_recovery(&dir).is_some()
@@ -1526,10 +1498,7 @@ impl Title {
     /// `OptimizeWorldScreen.tick`: a finished upgrader ends the screen with `true`.
     fn poll_optimize(&mut self) {
         if matches!(self.mode, Mode::Optimize { .. })
-            && self
-                .optimize
-                .as_ref()
-                .is_some_and(WorldUpgrader::is_finished)
+            && self.optimize.as_ref().is_some_and(WorldUpgrader::is_finished)
         {
             self.end_optimize(true);
         }
@@ -1544,10 +1513,9 @@ impl Title {
         if let Some(mut upgrader) = self.optimize.take() {
             upgrader.cancel();
             if success && upgrader.status_key() != "optimizeWorld.stage.failed" {
-                // The level data at the current version, which vanilla saved in `create`.
-                if let Err(e) =
-                    horizon_world::datafix::files::fix_world_files(&self.saves.join(&folder))
-                {
+                if let Err(e) = horizon_world::datafix::files::fix_world_files(
+                    &self.saves.join(&folder),
+                ) {
                     eprintln!("level.dat: {e}");
                 }
             }
@@ -1555,7 +1523,14 @@ impl Title {
         self.return_to_list(Some(&folder));
     }
     /// `OptimizeWorldScreen.extractRenderState`.
-    fn draw_optimize(&self, atlas: &HudAtlas, batch: &mut HudBatch, w: f32, h: f32, name: &str) {
+    fn draw_optimize(
+        &self,
+        atlas: &HudAtlas,
+        batch: &mut HudBatch,
+        w: f32,
+        h: f32,
+        name: &str,
+    ) {
         let Some(upgrader) = &self.optimize else {
             return;
         };
@@ -1581,54 +1556,42 @@ impl Title {
         if upgrader.total_chunks() <= 0 {
             return;
         }
-        batch.fill(
-            atlas,
-            x0 - 1.0,
-            y0 - 1.0,
-            x1 - x0 + 2.0,
-            y1 - y0 + 2.0,
-            rgba(0, 0, 0, 255),
-        );
+        batch
+            .fill(
+                atlas,
+                x0 - 1.0,
+                y0 - 1.0,
+                x1 - x0 + 2.0,
+                y1 - y0 + 2.0,
+                rgba(0, 0, 0, 255),
+            );
         for (i, (key, fallback, value)) in [
             (
                 "optimizeWorld.info.converted",
                 "Upgraded chunks: %s",
                 upgrader.converted(),
             ),
-            (
-                "optimizeWorld.info.skipped",
-                "Skipped chunks: %s",
-                upgrader.skipped(),
-            ),
-            (
-                "optimizeWorld.info.total",
-                "Total chunks: %s",
-                upgrader.total_chunks(),
-            ),
+            ("optimizeWorld.info.skipped", "Skipped chunks: %s", upgrader.skipped()),
+            ("optimizeWorld.info.total", "Total chunks: %s", upgrader.total_chunks()),
         ]
-        .into_iter()
-        .enumerate()
+            .into_iter()
+            .enumerate()
         {
-            batch.text(
-                atlas,
-                &translate(key, fallback, &[&value]),
-                x0,
-                40.0 + 12.0 * i as f32,
-                grey,
-                true,
-            );
+            batch
+                .text(
+                    atlas,
+                    &translate(key, fallback, &[&value]),
+                    x0,
+                    40.0 + 12.0 * i as f32,
+                    grey,
+                    true,
+                );
         }
         let mut progress = 0.0;
         for level in upgrader.levels() {
             let length = (upgrader.dimension_progress(level) * (x1 - x0)).floor();
-            batch.fill(
-                atlas,
-                x0 + progress,
-                y0,
-                length,
-                y1 - y0,
-                dimension_color(level),
-            );
+            batch
+                .fill(atlas, x0 + progress, y0, length, y1 - y0, dimension_color(level));
             progress += length;
         }
         let done = upgrader.converted() + upgrader.skipped();
@@ -1651,7 +1614,10 @@ impl Title {
         let folder = world.folder.clone();
         std::thread::spawn(move || {
             let _ = send
-                .send(world_management::backup_file(&saves, &folder).map_err(|e| e.to_string()));
+                .send(
+                    world_management::backup_file(&saves, &folder)
+                        .map_err(|e| e.to_string()),
+                );
         });
         self.backup_shown.set(false);
         self.backup = Some(receive);
@@ -1668,7 +1634,9 @@ impl Title {
     ) {
         let path = self.saves.join(&world.folder).join("icon.png");
         let mut icons = self.icons.borrow_mut();
-        let pixels = if let Ok(modified) = std::fs::metadata(&path).and_then(|m| m.modified()) {
+        let pixels = if let Ok(modified) = std::fs::metadata(&path)
+            .and_then(|m| m.modified())
+        {
             let cached = icons
                 .entry(path.clone())
                 .or_insert_with(|| (std::time::UNIX_EPOCH, None));
@@ -1686,19 +1654,20 @@ impl Title {
             None
         };
         let sprite = format!("horizon/world-icon{slot}");
-        if let Some(pixels) = pixels
-            && let Some(rect) = atlas.sprites.get(&sprite)
-        {
-            batch.patches.push(crate::font::Patch {
-                x: (rect.u0 * atlas.width as f32).round() as u32,
-                y: (rect.v0 * atlas.height as f32).round() as u32,
-                width: 64,
-                height: 64,
-                rgba: pixels.clone(),
-            });
+        if let Some(pixels) = pixels && let Some(rect) = atlas.sprites.get(&sprite) {
+            batch
+                .patches
+                .push(crate::font::Patch {
+                    x: (rect.u0 * atlas.width as f32).round() as u32,
+                    y: (rect.v0 * atlas.height as f32).round() as u32,
+                    width: 64,
+                    height: 64,
+                    rgba: pixels.clone(),
+                });
             batch.sprite_scaled(atlas, &sprite, x, y, 32.0, 32.0, u32::MAX);
         } else {
-            batch.sprite_scaled(atlas, "misc/unknown_server", x, y, 32.0, 32.0, u32::MAX);
+            batch
+                .sprite_scaled(atlas, "misc/unknown_server", x, y, 32.0, 32.0, u32::MAX);
         }
     }
     /// The worlds, newest first, cached for two seconds (drawn every frame).
@@ -1723,14 +1692,7 @@ impl Title {
     }
     /// Create New World: the folder name and options (FileUtil.findAvailableName).
     pub fn create_action(&self) -> Action {
-        let Mode::Create {
-            name,
-            seed,
-            creative,
-            options,
-            ..
-        } = &self.mode
-        else {
+        let Mode::Create { name, seed, creative, options, .. } = &self.mode else {
             return Action::None;
         };
         Action::Create {
@@ -1758,7 +1720,6 @@ impl Title {
         } else {
             base.trim().to_owned()
         };
-        // FileUtil.findAvailableName: append (n) until unused.
         let mut folder = base.clone();
         let mut n = 1;
         while self.saves.join(&folder).exists() {
@@ -1768,7 +1729,89 @@ impl Title {
         folder
     }
     fn buttons(&self, w: f32, h: f32) -> Vec<Button> {
-        // The game rules draw and press their own.
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn title_layout(
+                title: &Title,
+                w: f32,
+                h: f32,
+            ) -> std::ops::ControlFlow<Vec<Button>> {
+                if !::horizon_client_render::mod_list::native_gate("animated_menus") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                use std::ops::ControlFlow;
+                if !matches!(title.mode, Mode::Main) || title.rules.borrow().is_some() {
+                    return ControlFlow::Continue(());
+                }
+                let (w, h) = (w.ceil(), h.ceil());
+                let x = crate::hud::hz_motion::column_x(w);
+                #[cfg(target_os = "ios")]
+                let thumb = crate::options_ui::thumb_menus();
+                #[cfg(not(target_os = "ios"))]
+                let thumb = false;
+                let top = (h / 4.0).floor() + 48.0;
+                let y = if thumb { (h - 14.0 - 92.0).floor().max(top) } else { top };
+                let b = |x: f32, y: f32, w: f32, label: String, enabled: bool, id: u8| Button {
+                    x,
+                    y,
+                    w,
+                    label,
+                    enabled,
+                    id,
+                    icon: None,
+                    trailing: None,
+                    action: None,
+                };
+                let multiplayer = title.allows_multiplayer;
+                #[cfg(target_os = "ios")]
+                let third = b(x, y + 48.0, 200.0, sign_in_label(), true, 140);
+                #[cfg(not(target_os = "ios"))]
+                let third = b(
+                    x,
+                    y + 48.0,
+                    200.0,
+                    lang::get_or("menu.online", "Minecraft Realms"),
+                    multiplayer,
+                    8,
+                );
+                let mut buttons = vec![
+                    b(x, y, 200.0, lang::get_or("menu.singleplayer", "Singleplayer"),
+                    true, 1), b(x, y + 24.0, 200.0, lang::get_or("menu.multiplayer",
+                    "Multiplayer"), multiplayer, 4), third, b(x, y + 72.0, 98.0,
+                    lang::get_or("menu.options", "Options..."), true, 3).does(crate
+                    ::widgets::Action::Options), b(x + 102.0, y + 72.0, 98.0,
+                    lang::get_or("menu.quit", "Quit Game"), true, 2).does(crate
+                    ::widgets::Action::Exit),
+                ];
+                for (i, (key, plain, id, icon)) in [
+                    ("gui.friends.open", "Friends", 5, "friends/friends"),
+                    ("options.language", "Language...", 6, "icon/language"),
+                    (
+                        "options.accessibility",
+                        "Accessibility Settings...",
+                        7,
+                        "icon/accessibility",
+                    ),
+                ]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let mut button = b(
+                        x + 204.0,
+                        y + i as f32 * 24.0,
+                        20.0,
+                        lang::get_or(key, plain),
+                        true,
+                        id,
+                    );
+                    button.icon = Some((icon, 15.0));
+                    buttons.push(button);
+                }
+                ControlFlow::Break(buttons)
+            }
+            title_layout(&*self, w, h)
+        } {
+            return __horizon_mixins_return;
+        }
         if self.rules.borrow().is_some() {
             return Vec::new();
         }
@@ -1789,59 +1832,18 @@ impl Title {
                 let cx = (w / 2.0).floor();
                 let y = (h / 4.0).floor() + 48.0;
                 let mut buttons = vec![
-                    b(
-                        cx - 100.0,
-                        y,
-                        200.0,
-                        &lang::get_or("menu.singleplayer", "Singleplayer"),
-                        true,
-                        1,
-                    ),
-                    b(
-                        cx - 100.0,
-                        y + 24.0,
-                        200.0,
-                        &lang::get_or("menu.multiplayer", "Multiplayer"),
-                        self.allows_multiplayer,
-                        4,
-                    ),
-                    // iPhone and iPad have no launcher to sign in: the Microsoft account's
-                    // button takes Realms' place (which Horizon doesn't offer).
-                    if cfg!(target_os = "ios") {
-                        b(cx - 100.0, y + 48.0, 200.0, &sign_in_label(), true, 140)
-                    } else {
-                        b(
-                            cx - 100.0,
-                            y + 48.0,
-                            200.0,
-                            &lang::get_or("menu.online", "Minecraft Realms"),
-                            // TitleScreen.createNormalMenuOptions: Realms is off when
-                            // multiplayer is.
-                            self.allows_multiplayer,
-                            8,
-                        )
-                    },
-                    b(
-                        cx - 100.0,
-                        y + 96.0,
-                        98.0,
-                        &lang::get_or("menu.options", "Options..."),
-                        true,
-                        3,
-                    )
-                    .does(crate::widgets::Action::Options),
-                    b(
-                        cx + 2.0,
-                        y + 96.0,
-                        98.0,
-                        &lang::get_or("menu.quit", "Quit Game"),
-                        true,
-                        2,
-                    )
-                    .does(crate::widgets::Action::Exit),
+                    b(cx - 100.0, y, 200.0, & lang::get_or("menu.singleplayer",
+                    "Singleplayer"), true, 1,), b(cx - 100.0, y + 24.0, 200.0, &
+                    lang::get_or("menu.multiplayer", "Multiplayer"), self
+                    .allows_multiplayer, 4,), if cfg!(target_os = "ios") { b(cx - 100.0,
+                    y + 48.0, 200.0, & sign_in_label(), true, 140) } else { b(cx - 100.0,
+                    y + 48.0, 200.0, & lang::get_or("menu.online", "Minecraft Realms"),
+                    self.allows_multiplayer, 8,) }, b(cx - 100.0, y + 96.0, 98.0, &
+                    lang::get_or("menu.options", "Options..."), true, 3,).does(crate
+                    ::widgets::Action::Options), b(cx + 2.0, y + 96.0, 98.0, &
+                    lang::get_or("menu.quit", "Quit Game"), true, 2,).does(crate
+                    ::widgets::Action::Exit),
                 ];
-                // CommonButtons' icon buttons; Horizon's Join a Friend (an
-                // invite code) sits behind vanilla's Friends button.
                 for (i, (key, plain, id, icon)) in [
                     ("gui.friends.open", "Friends", 5, "friends/friends"),
                     ("options.language", "Language...", 6, "icon/language"),
@@ -1852,8 +1854,8 @@ impl Title {
                         "icon/accessibility",
                     ),
                 ]
-                .into_iter()
-                .enumerate()
+                    .into_iter()
+                    .enumerate()
                 {
                     let mut button = b(
                         cx - 34.0 + i as f32 * 24.0,
@@ -1866,17 +1868,20 @@ impl Title {
                     button.icon = Some((icon, 15.0));
                     buttons.push(button);
                 }
-                // Thumb Menus: Singleplayer lowest, the column near the bottom.
                 if crate::options_ui::thumb_menus() {
                     for button in &mut buttons {
-                        button.y = crate::options_ui::thumb_flip(button.y, y, y + 116.0, h - 14.0);
+                        button.y = crate::options_ui::thumb_flip(
+                            button.y,
+                            y,
+                            y + 116.0,
+                            h - 14.0,
+                        );
                     }
                 }
                 buttons
             }
             Mode::Select { worlds, selected } => {
                 let world = selected.and_then(|i| worlds.get(i));
-                // SelectWorldScreen.updateButtonStatus: primaryActionMessage, canEdit, canRecreate.
                 let corrupted = world.is_some_and(|w| w.corrupted);
                 let editable = world.is_some_and(WorldEntry::can_edit);
                 let play = if corrupted {
@@ -1887,376 +1892,159 @@ impl Title {
                     lang::get_or("selectWorld.select", "Play Selected World")
                 };
                 let mut buttons = vec![
-                    b(
-                        (w / 2.0).floor() - 154.0,
-                        h - 52.0,
-                        150.0,
-                        &play,
-                        world.is_some_and(WorldEntry::can_play),
-                        10,
-                    ),
-                    b(
-                        (w / 2.0).floor() + 4.0,
-                        h - 52.0,
-                        150.0,
-                        &lang::get_or("selectWorld.create", "Create New World"),
-                        true,
-                        11,
-                    ),
-                    b(
-                        (w / 2.0).floor() - 154.0,
-                        h - 28.0,
-                        71.0,
-                        &lang::get_or("selectWorld.edit", "Edit"),
-                        editable,
-                        13,
-                    ),
-                    b(
-                        (w / 2.0).floor() - 75.0,
-                        h - 28.0,
-                        71.0,
-                        &lang::get_or("selectWorld.delete", "Delete"),
-                        selected.is_some(),
-                        14,
-                    ),
-                    b(
-                        (w / 2.0).floor() + 4.0,
-                        h - 28.0,
-                        71.0,
-                        &lang::get_or("selectWorld.recreate", "Re-Create"),
-                        editable,
-                        15,
-                    ),
-                    b(
-                        (w / 2.0).floor() + 83.0,
-                        h - 28.0,
-                        71.0,
-                        &lang::get_or("gui.back", "Back"),
-                        true,
-                        12,
-                    )
-                    .does(crate::widgets::Action::Back),
+                    b((w / 2.0).floor() - 154.0, h - 52.0, 150.0, & play, world
+                    .is_some_and(WorldEntry::can_play), 10,), b((w / 2.0).floor() + 4.0,
+                    h - 52.0, 150.0, & lang::get_or("selectWorld.create",
+                    "Create New World"), true, 11,), b((w / 2.0).floor() - 154.0, h -
+                    28.0, 71.0, & lang::get_or("selectWorld.edit", "Edit"), editable,
+                    13,), b((w / 2.0).floor() - 75.0, h - 28.0, 71.0, &
+                    lang::get_or("selectWorld.delete", "Delete"), selected.is_some(),
+                    14,), b((w / 2.0).floor() + 4.0, h - 28.0, 71.0, &
+                    lang::get_or("selectWorld.recreate", "Re-Create"), editable, 15,),
+                    b((w / 2.0).floor() + 83.0, h - 28.0, 71.0, &
+                    lang::get_or("gui.back", "Back"), true, 12,).does(crate
+                    ::widgets::Action::Back),
                 ];
-                // Thumb Menus: Play and Create in the bottom row.
                 if crate::options_ui::thumb_menus() {
                     for button in &mut buttons {
-                        button.y = if button.y == h - 52.0 { h - 28.0 } else { h - 52.0 };
+                        button.y = if button.y == h - 52.0 {
+                            h - 28.0
+                        } else {
+                            h - 52.0
+                        };
                     }
                 }
                 buttons
             }
-            Mode::Create {
-                creative, options, ..
-            } => create_world::buttons(w, h, *creative, options),
+            Mode::Create { creative, options, .. } => {
+                create_world::buttons(w, h, *creative, options)
+            }
             Mode::CreateFlat { flat, .. } => flat::buttons(w, h, flat),
             Mode::CreateBuffet { buffet, .. } => buffet::buttons(w, h, buffet),
             Mode::Edit { world, name, .. } => {
                 let x = (w / 2.0).floor() - 100.0;
                 let top = edit_top(h);
                 vec![
-                    b(
-                        x,
-                        top + 64.0,
-                        200.0,
-                        &lang::get_or("selectWorld.edit.resetIcon", "Reset Icon"),
-                        self.saves.join(&world.folder).join("icon.png").is_file(),
-                        30,
-                    ),
-                    b(
-                        x,
-                        top + 89.0,
-                        200.0,
-                        &if cfg!(target_os = "ios") {
-                            lang::get_or("horizon.world.share", "Share World...")
-                        } else {
-                            lang::get_or("selectWorld.edit.openFolder", "Open World Folder")
-                        },
-                        true,
-                        31,
-                    ),
-                    b(
-                        x,
-                        top + 114.0,
-                        200.0,
-                        &lang::get_or("selectWorld.edit.backup", "Make Backup"),
-                        true,
-                        32,
-                    ),
-                    b(
-                        x,
-                        top + 139.0,
-                        200.0,
-                        &lang::get_or("selectWorld.edit.backupFolder", "Open Backups Folder"),
-                        true,
-                        33,
-                    ),
-                    b(
-                        x,
-                        top + 164.0,
-                        200.0,
-                        &lang::get_or("selectWorld.edit.optimize", "Optimize World"),
-                        true,
-                        34,
-                    ),
-                    b(
-                        x,
-                        top + 214.0,
-                        98.0,
-                        &lang::get_or("selectWorld.edit.save", "Save"),
-                        !name.trim().is_empty(),
-                        35,
-                    ),
-                    b(
-                        x + 102.0,
-                        top + 214.0,
-                        98.0,
-                        &lang::get_or("gui.cancel", "Cancel"),
-                        true,
-                        36,
-                    )
-                    .does(crate::widgets::Action::Cancel),
+                    b(x, top + 64.0, 200.0, & lang::get_or("selectWorld.edit.resetIcon",
+                    "Reset Icon"), self.saves.join(& world.folder).join("icon.png")
+                    .is_file(), 30,), b(x, top + 89.0, 200.0, & if cfg!(target_os =
+                    "ios") { lang::get_or("horizon.world.share", "Share World...") } else
+                    { lang::get_or("selectWorld.edit.openFolder", "Open World Folder") },
+                    true, 31,), b(x, top + 114.0, 200.0, &
+                    lang::get_or("selectWorld.edit.backup", "Make Backup"), true, 32,),
+                    b(x, top + 139.0, 200.0, &
+                    lang::get_or("selectWorld.edit.backupFolder", "Open Backups Folder"),
+                    true, 33,), b(x, top + 164.0, 200.0, &
+                    lang::get_or("selectWorld.edit.optimize", "Optimize World"), true,
+                    34,), b(x, top + 214.0, 98.0, & lang::get_or("selectWorld.edit.save",
+                    "Save"), ! name.trim().is_empty(), 35,), b(x + 102.0, top + 214.0,
+                    98.0, & lang::get_or("gui.cancel", "Cancel"), true, 36,).does(crate
+                    ::widgets::Action::Cancel),
                 ]
             }
             Mode::Delete { .. } => {
-                let y = confirm_top(h, self.message_lines.get())
-                    + 41.0
+                let y = confirm_top(h, self.message_lines.get()) + 41.0
                     + self.message_lines.get() as f32 * 9.0;
                 vec![
-                    b(
-                        (w / 2.0).floor() - 152.0,
-                        y,
-                        150.0,
-                        &lang::get_or("selectWorld.deleteButton", "Delete"),
-                        true,
-                        37,
-                    ),
-                    b(
-                        (w / 2.0).floor() + 2.0,
-                        y,
-                        150.0,
-                        &lang::get_or("gui.cancel", "Cancel"),
-                        true,
-                        38,
-                    )
-                    .does(crate::widgets::Action::Cancel),
+                    b((w / 2.0).floor() - 152.0, y, 150.0, &
+                    lang::get_or("selectWorld.deleteButton", "Delete"), true, 37,), b((w
+                    / 2.0).floor() + 2.0, y, 150.0, & lang::get_or("gui.cancel",
+                    "Cancel"), true, 38,).does(crate ::widgets::Action::Cancel),
                 ]
             }
             Mode::LowDiskSpace { .. } => {
-                let y = confirm_top(h, self.message_lines.get())
-                    + 41.0
+                let y = confirm_top(h, self.message_lines.get()) + 41.0
                     + self.message_lines.get() as f32 * 9.0;
                 vec![
-                    b(
-                        (w / 2.0).floor() - 152.0,
-                        y,
-                        150.0,
-                        &lang::get_or("gui.continue", "Continue"),
-                        true,
-                        94,
-                    ),
-                    b(
-                        (w / 2.0).floor() + 2.0,
-                        y,
-                        150.0,
-                        &lang::get_or("gui.back", "Back"),
-                        true,
-                        95,
-                    )
-                    .does(crate::widgets::Action::Back),
+                    b((w / 2.0).floor() - 152.0, y, 150.0, & lang::get_or("gui.continue",
+                    "Continue"), true, 94,), b((w / 2.0).floor() + 2.0, y, 150.0, &
+                    lang::get_or("gui.back", "Back"), true, 95,).does(crate
+                    ::widgets::Action::Back),
                 ]
             }
             Mode::Recover { issues, .. } => {
                 let y = recover_buttons_top(h, self.message_lines.get());
-                // The restore button is active only when level.dat is the broken one
-                // and level.dat_old reads.
                 vec![
-                    b(
-                        (w / 2.0).floor() - 60.0,
-                        y,
-                        120.0,
-                        &lang::get_or("recover_world.restore", "Attempt to Restore"),
-                        issues[0].is_some() && issues[1].is_none(),
-                        90,
-                    ),
-                    b(
-                        (w / 2.0).floor() - 60.0,
-                        y + 28.0,
-                        120.0,
-                        &lang::get_or("gui.back", "Back"),
-                        true,
-                        91,
-                    )
-                    .does(crate::widgets::Action::Back),
+                    b((w / 2.0).floor() - 60.0, y, 120.0, &
+                    lang::get_or("recover_world.restore", "Attempt to Restore"),
+                    issues[0].is_some() && issues[1].is_none(), 90,), b((w / 2.0).floor()
+                    - 60.0, y + 28.0, 120.0, & lang::get_or("gui.back", "Back"), true,
+                    91,).does(crate ::widgets::Action::Back),
                 ]
             }
             Mode::Recovered { success: true, .. } => {
-                let y = confirm_top(h, self.message_lines.get())
-                    + 41.0
+                let y = confirm_top(h, self.message_lines.get()) + 41.0
                     + self.message_lines.get() as f32 * 9.0;
                 vec![
-                    b(
-                        (w / 2.0).floor() - 152.0,
-                        y,
-                        150.0,
-                        &lang::get_or("gui.continue", "Continue"),
-                        true,
-                        92,
-                    ),
-                    b(
-                        (w / 2.0).floor() + 2.0,
-                        y,
-                        150.0,
-                        &lang::get_or("gui.back", "Back"),
-                        true,
-                        93,
-                    )
-                    .does(crate::widgets::Action::Back),
+                    b((w / 2.0).floor() - 152.0, y, 150.0, & lang::get_or("gui.continue",
+                    "Continue"), true, 92,), b((w / 2.0).floor() + 2.0, y, 150.0, &
+                    lang::get_or("gui.back", "Back"), true, 93,).does(crate
+                    ::widgets::Action::Back),
                 ]
             }
             Mode::Recovered { success: false, .. } => {
-                // AlertScreen.init: the button follows the text, kept inside the screen.
                 let y = (90.0 + self.message_lines.get() as f32 * 9.0 + 12.0)
                     .max(h / 6.0 + 96.0)
                     .min(h - 24.0);
                 vec![
-                    b(
-                        (w / 2.0).floor() - 75.0,
-                        y,
-                        150.0,
-                        &lang::get_or("gui.back", "Back"),
-                        true,
-                        93,
-                    )
-                    .does(crate::widgets::Action::Back),
+                    b((w / 2.0).floor() - 75.0, y, 150.0, & lang::get_or("gui.back",
+                    "Back"), true, 93,).does(crate ::widgets::Action::Back),
                 ]
             }
             Mode::Error { alert, .. } => {
                 let lines = self.message_lines.get();
                 let y = if alert.is_some() {
-                    // AlertScreen.init: the button follows the text, kept inside the screen.
-                    (90.0 + lines as f32 * 9.0 + 12.0)
-                        .max(h / 6.0 + 96.0)
-                        .min(h - 24.0)
+                    (90.0 + lines as f32 * 9.0 + 12.0).max(h / 6.0 + 96.0).min(h - 24.0)
                 } else {
                     confirm_top(h, lines) + 41.0 + lines as f32 * 9.0
                 };
                 vec![
-                    b(
-                        (w / 2.0).floor() - 75.0,
-                        y,
-                        150.0,
-                        &lang::get_or("gui.back", "Back"),
-                        true,
-                        39,
-                    )
-                    .does(crate::widgets::Action::Back),
+                    b((w / 2.0).floor() - 75.0, y, 150.0, & lang::get_or("gui.back",
+                    "Back"), true, 39,).does(crate ::widgets::Action::Back),
                 ]
             }
             Mode::BackupBeforeUpgrade { .. } => {
-                // BackupConfirmScreen.init: the buttons sit under the text at fixed offsets.
                 let y = 109.0 + self.message_lines.get() as f32 * 9.0;
                 vec![
-                    b(
-                        (w / 2.0).floor() - 155.0,
-                        y,
-                        150.0,
-                        &lang::get_or(
-                            "selectWorld.backupJoinConfirmButton",
-                            "Create Backup and Load",
-                        ),
-                        true,
-                        40,
-                    ),
-                    b(
-                        (w / 2.0).floor() + 5.0,
-                        y,
-                        150.0,
-                        &lang::get_or("selectWorld.backupJoinSkipButton", "I Know What I'm Doing!"),
-                        true,
-                        41,
-                    ),
-                    b(
-                        (w / 2.0).floor() - 75.0,
-                        y + 24.0,
-                        150.0,
-                        &lang::get_or("gui.cancel", "Cancel"),
-                        true,
-                        42,
-                    )
-                    .does(crate::widgets::Action::Cancel),
+                    b((w / 2.0).floor() - 155.0, y, 150.0, &
+                    lang::get_or("selectWorld.backupJoinConfirmButton",
+                    "Create Backup and Load",), true, 40,), b((w / 2.0).floor() + 5.0, y,
+                    150.0, & lang::get_or("selectWorld.backupJoinSkipButton",
+                    "I Know What I'm Doing!"), true, 41,), b((w / 2.0).floor() - 75.0, y
+                    + 24.0, 150.0, & lang::get_or("gui.cancel", "Cancel"), true, 42,)
+                    .does(crate ::widgets::Action::Cancel),
                 ]
             }
             Mode::OptimizeConfirm { .. } => {
-                // BackupConfirmScreen.init with the Erase Cached Data box: the buttons sit
-                // under the text at fixed offsets.
                 let y = 100.0 + (self.message_lines.get() as f32 + 1.0) * 9.0;
                 vec![
-                    b(
-                        (w / 2.0).floor() - 155.0,
-                        y,
-                        150.0,
-                        &lang::get_or(
-                            "optimizeWorld.confirm.proceed",
-                            "Create Backup and Optimize",
-                        ),
-                        true,
-                        43,
-                    ),
-                    b(
-                        (w / 2.0).floor() + 5.0,
-                        y,
-                        150.0,
-                        &lang::get_or("selectWorld.backupJoinSkipButton", "I Know What I'm Doing!"),
-                        true,
-                        44,
-                    ),
-                    b(
-                        (w / 2.0).floor() - 75.0,
-                        y + 24.0,
-                        150.0,
-                        &lang::get_or("gui.cancel", "Cancel"),
-                        true,
-                        45,
-                    )
-                    .does(crate::widgets::Action::Cancel),
+                    b((w / 2.0).floor() - 155.0, y, 150.0, &
+                    lang::get_or("optimizeWorld.confirm.proceed",
+                    "Create Backup and Optimize",), true, 43,), b((w / 2.0).floor() +
+                    5.0, y, 150.0, & lang::get_or("selectWorld.backupJoinSkipButton",
+                    "I Know What I'm Doing!"), true, 44,), b((w / 2.0).floor() - 75.0, y
+                    + 24.0, 150.0, & lang::get_or("gui.cancel", "Cancel"), true, 45,)
+                    .does(crate ::widgets::Action::Cancel),
                 ]
             }
-            // No `does`: Escape is inert here on purpose, so B is too. A on the button stops it.
-            Mode::Optimize { .. } => vec![b(
-                (w / 2.0).floor() - 100.0,
-                (h / 4.0).floor() + 150.0,
-                200.0,
-                &lang::get_or("gui.cancel", "Cancel"),
-                true,
-                46,
-            )],
+            Mode::Optimize { .. } => {
+                vec![
+                    b((w / 2.0).floor() - 100.0, (h / 4.0).floor() + 150.0, 200.0, &
+                    lang::get_or("gui.cancel", "Cancel"), true, 46,)
+                ]
+            }
             Mode::MultiplayerWarning { .. } => {
                 let lines = self.message_lines.get();
                 let y = warning_top(h, lines) + 82.0 + lines as f32 * 9.0;
                 vec![
-                    b(
-                        (w / 2.0).floor() - 154.0,
-                        y,
-                        150.0,
-                        &lang::get_or("gui.proceed", "Proceed"),
-                        true,
-                        70,
-                    ),
-                    b(
-                        (w / 2.0).floor() + 4.0,
-                        y,
-                        150.0,
-                        &lang::get_or("gui.back", "Back"),
-                        true,
-                        71,
-                    )
-                    .does(crate::widgets::Action::Back),
+                    b((w / 2.0).floor() - 154.0, y, 150.0, & lang::get_or("gui.proceed",
+                    "Proceed"), true, 70,), b((w / 2.0).floor() + 4.0, y, 150.0, &
+                    lang::get_or("gui.back", "Back"), true, 71,).does(crate
+                    ::widgets::Action::Back),
                 ]
             }
             Mode::Onboarding(_) => self.onboarding_buttons(w, h),
             Mode::BanNotice(_) => {
-                // ConfirmLinkScreen.addButtons: Open in Browser, Copy to Clipboard, then the
-                // notice's Acknowledge, 100 wide each.
                 let labels = [
                     lang::get_or("chat.link.open", "Open in Browser"),
                     lang::get_or("chat.copy", "Copy to Clipboard"),
@@ -2277,24 +2065,28 @@ impl Title {
                     .collect()
             }
             Mode::Backup { .. } => Vec::new(),
-            Mode::Multiplayer(screen) => screen
-                .buttons(w, h)
-                .into_iter()
-                .map(|(x, y, bw, label, enabled, id)| {
-                    let mut button = b(x, y, bw, &label, enabled, id);
-                    button.action = crate::multiplayer::button_action(id);
-                    button
-                })
-                .collect(),
-            Mode::Realms(screen) => screen
-                .buttons(w, h)
-                .into_iter()
-                .map(|(x, y, bw, label, enabled, id, icon)| {
-                    let mut btn = b(x, y, bw, &label, enabled, id);
-                    btn.icon = icon;
-                    btn
-                })
-                .collect(),
+            Mode::Multiplayer(screen) => {
+                screen
+                    .buttons(w, h)
+                    .into_iter()
+                    .map(|(x, y, bw, label, enabled, id)| {
+                        let mut button = b(x, y, bw, &label, enabled, id);
+                        button.action = crate::multiplayer::button_action(id);
+                        button
+                    })
+                    .collect()
+            }
+            Mode::Realms(screen) => {
+                screen
+                    .buttons(w, h)
+                    .into_iter()
+                    .map(|(x, y, bw, label, enabled, id, icon)| {
+                        let mut btn = b(x, y, bw, &label, enabled, id);
+                        btn.icon = icon;
+                        btn
+                    })
+                    .collect()
+            }
         }
     }
     /// The screen this mode is, as the narrator reads it: its id and
@@ -2305,102 +2097,124 @@ impl Title {
         use crate::widgets::{ScreenInfo, join_for_narration as join};
         let get = |key: &str, fallback: &str| lang::get_or(key, fallback);
         let info = match &self.mode {
-            // TitleScreen: `narrator.screen.title`, not its (empty) title.
-            Mode::Main => ScreenInfo::new("title", get("narrator.screen.title", "Title Screen")),
+            Mode::Main => {
+                ScreenInfo::new("title", get("narrator.screen.title", "Title Screen"))
+            }
             Mode::Select { .. } => {
                 ScreenInfo::new("select_world", get("selectWorld.title", "Select World"))
             }
-            Mode::Create { .. } => ScreenInfo::new(
-                "create_world",
-                get("selectWorld.create", "Create New World"),
-            ),
-            // PresetFlatWorldScreen over CreateFlatWorldScreen.
-            Mode::CreateFlat { flat, .. } if flat.page == flat::Page::Presets => ScreenInfo::new(
-                "create_world/flat/presets",
-                get("createWorld.customize.presets.title", "Select a Preset"),
-            ),
-            Mode::CreateFlat { .. } => ScreenInfo::new(
-                "create_world/flat",
-                get(
-                    "createWorld.customize.flat.title",
-                    "Superflat Customization",
-                ),
-            ),
-            Mode::CreateBuffet { .. } => ScreenInfo::new(
-                "create_world/buffet",
-                get(
-                    "createWorld.customize.buffet.title",
-                    "Single Biome Customization",
-                ),
-            ),
-            Mode::Edit { .. } => {
-                ScreenInfo::new("edit_world", get("selectWorld.edit.title", "Edit World"))
+            Mode::Create { .. } => {
+                ScreenInfo::new(
+                    "create_world",
+                    get("selectWorld.create", "Create New World"),
+                )
             }
-            // EditWorldScreen.makeBackupAndShowToast: a GenericWaitingScreen.
-            Mode::Backup { .. } => ScreenInfo::new(
-                "backup",
-                join(&[
-                    &get("selectWorld.waitingForBackup.title", "Creating Backup"),
-                    &get(
-                        "selectWorld.waitingForBackup.message",
-                        "Depending on the size of your world, this may take a while. Please do not close the game or shut off your device.",
+            Mode::CreateFlat { flat, .. } if flat.page == flat::Page::Presets => {
+                ScreenInfo::new(
+                    "create_world/flat/presets",
+                    get("createWorld.customize.presets.title", "Select a Preset"),
+                )
+            }
+            Mode::CreateFlat { .. } => {
+                ScreenInfo::new(
+                    "create_world/flat",
+                    get("createWorld.customize.flat.title", "Superflat Customization"),
+                )
+            }
+            Mode::CreateBuffet { .. } => {
+                ScreenInfo::new(
+                    "create_world/buffet",
+                    get(
+                        "createWorld.customize.buffet.title",
+                        "Single Biome Customization",
                     ),
-                ]),
-            ),
-            // BackupConfirmScreen narrates its title, the question.
+                )
+            }
+            Mode::Edit { .. } => {
+                ScreenInfo::new(
+                    "edit_world",
+                    get("selectWorld.edit.title", "Edit World"),
+                )
+            }
+            Mode::Backup { .. } => {
+                ScreenInfo::new(
+                    "backup",
+                    join(
+                        &[
+                            &get(
+                                "selectWorld.waitingForBackup.title",
+                                "Creating Backup",
+                            ),
+                            &get(
+                                "selectWorld.waitingForBackup.message",
+                                "Depending on the size of your world, this may take a while. Please do not close the game or shut off your device.",
+                            ),
+                        ],
+                    ),
+                )
+            }
             Mode::BackupBeforeUpgrade { downgrade, .. } => {
                 let question = match downgrade {
-                    Some(_) => get(
-                        "selectWorld.backupQuestion.downgrade",
-                        "Downgrading a world is not supported",
-                    ),
-                    None => get(
-                        "selectWorld.backupQuestion.file_fixing_required",
-                        "Create a backup before upgrading this world?",
-                    ),
+                    Some(_) => {
+                        get(
+                            "selectWorld.backupQuestion.downgrade",
+                            "Downgrading a world is not supported",
+                        )
+                    }
+                    None => {
+                        get(
+                            "selectWorld.backupQuestion.file_fixing_required",
+                            "Create a backup before upgrading this world?",
+                        )
+                    }
                 };
                 ScreenInfo::new("backup_confirm", question)
             }
-            // EditWorldScreen's Optimize World: a BackupConfirmScreen, which
-            // narrates its title.
-            Mode::OptimizeConfirm { .. } => ScreenInfo::new(
-                "optimize_confirm",
-                get("optimizeWorld.confirm.title", "Optimize World"),
-            ),
-            Mode::Optimize { world } => ScreenInfo::new(
-                "optimize_world",
-                translate(
-                    "optimizeWorld.title",
-                    "Optimizing World '%s'",
-                    &[&world.name],
-                ),
-            ),
-            // openWorldCheckDiskSpace's ConfirmScreen.
-            Mode::LowDiskSpace { .. } => ScreenInfo::new(
-                "low_disk_space",
-                join(&[
-                    &get(
-                        "selectWorld.warning.lowDiskSpace.title",
-                        "Warning! Low disk space!",
+            Mode::OptimizeConfirm { .. } => {
+                ScreenInfo::new(
+                    "optimize_confirm",
+                    get("optimizeWorld.confirm.title", "Optimize World"),
+                )
+            }
+            Mode::Optimize { world } => {
+                ScreenInfo::new(
+                    "optimize_world",
+                    translate(
+                        "optimizeWorld.title",
+                        "Optimizing World '%s'",
+                        &[&world.name],
                     ),
-                    &get(
-                        "selectWorld.warning.lowDiskSpace.description",
-                        "There is not much space left on your device.
+                )
+            }
+            Mode::LowDiskSpace { .. } => {
+                ScreenInfo::new(
+                    "low_disk_space",
+                    join(
+                        &[
+                            &get(
+                                "selectWorld.warning.lowDiskSpace.title",
+                                "Warning! Low disk space!",
+                            ),
+                            &get(
+                                "selectWorld.warning.lowDiskSpace.description",
+                                "There is not much space left on your device.
 Running out of disk space while in game can lead to your world being damaged.",
+                            ),
+                        ],
                     ),
-                ]),
-            ),
-            // AccessibilityOnboardingScreen narrates its title.
-            Mode::Onboarding(_) => ScreenInfo::new(
-                "accessibility_onboarding",
-                get(
-                    "accessibility.onboarding.screen.title",
-                    "Welcome to Minecraft!
+                )
+            }
+            Mode::Onboarding(_) => {
+                ScreenInfo::new(
+                    "accessibility_onboarding",
+                    get(
+                        "accessibility.onboarding.screen.title",
+                        "Welcome to Minecraft!
 
 Would you like to enable the Narrator or visit the Accessibility Settings?",
-                ),
-            ),
-            // BanNoticeScreens: a ConfirmLinkScreen, its title and message.
+                    ),
+                )
+            }
             Mode::BanNotice(notice) => {
                 let now = chrono::Utc::now().timestamp_millis();
                 ScreenInfo::new(
@@ -2408,20 +2222,24 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     join(&[&notice.title().plain(), &notice.message(now).plain()]),
                 )
             }
-            Mode::Delete { world } => ScreenInfo::new(
-                "delete_world",
-                join(&[
-                    &get(
-                        "selectWorld.deleteQuestion",
-                        "Are you sure you want to delete this world?",
+            Mode::Delete { world } => {
+                ScreenInfo::new(
+                    "delete_world",
+                    join(
+                        &[
+                            &get(
+                                "selectWorld.deleteQuestion",
+                                "Are you sure you want to delete this world?",
+                            ),
+                            &translate(
+                                "selectWorld.deleteWarning",
+                                "'%s' will be lost forever! (A long time!)",
+                                &[&world.name],
+                            ),
+                        ],
                     ),
-                    &translate(
-                        "selectWorld.deleteWarning",
-                        "'%s' will be lost forever! (A long time!)",
-                        &[&world.name],
-                    ),
-                ]),
-            ),
+                )
+            }
             Mode::Recover { world, .. } => {
                 let message = format_translation(
                     &get(
@@ -2432,10 +2250,12 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 );
                 ScreenInfo::new(
                     "recover_world",
-                    join(&[
-                        &get("recover_world.title", "Failed to load world"),
-                        &message.plain(),
-                    ]),
+                    join(
+                        &[
+                            &get("recover_world.title", "Failed to load world"),
+                            &message.plain(),
+                        ],
+                    ),
                 )
             }
             Mode::Recovered { success, .. } => {
@@ -2460,36 +2280,32 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     Some(Alert::Recreate) => {
                         get("selectWorld.recreate.error.title", "An error occurred!")
                     }
-                    Some(Alert::Symlink) => get(
-                        "symlink_warning.title.world",
-                        "The world folder contains links",
-                    ),
+                    Some(Alert::Symlink) => {
+                        get(
+                            "symlink_warning.title.world",
+                            "The world folder contains links",
+                        )
+                    }
                     None => get("selectWorld.access_failure", "Failed to access world"),
                 };
                 ScreenInfo::new("world_error", join(&[&title, message]))
             }
-            // SafetyScreen: WarningScreen's narration, the header and the
-            // message on the next line.
-            Mode::MultiplayerWarning { .. } => ScreenInfo::new(
-                "multiplayer_warning",
-                format!(
-                    "{}\n{}",
-                    get(
-                        "multiplayerWarning.header",
-                        "Caution: Third-Party Online Play"
+            Mode::MultiplayerWarning { .. } => {
+                ScreenInfo::new(
+                    "multiplayer_warning",
+                    format!(
+                        "{}\n{}", get("multiplayerWarning.header",
+                        "Caution: Third-Party Online Play"),
+                        get("multiplayerWarning.message",
+                        "Caution: Online play is offered by third-party servers that are not owned, operated, or supervised by Mojang Studios or Microsoft. During online play, you may be exposed to unmoderated chat messages or other types of user-generated content that may not be suitable for everyone.",),
                     ),
-                    get(
-                        "multiplayerWarning.message",
-                        "Caution: Online play is offered by third-party servers that are not owned, operated, or supervised by Mojang Studios or Microsoft. During online play, you may be exposed to unmoderated chat messages or other types of user-generated content that may not be suitable for everyone.",
-                    ),
-                ),
-            ),
+                )
+            }
             Mode::Realms(_) => ScreenInfo::new("realms", lang::get("menu.online")),
             Mode::Multiplayer(_) => return None,
         };
         Some(info)
     }
-
     /// A button's narration: `gui.narrate.button` of its label, or the icon
     /// buttons' own message and tooltip, in the order the screen adds them.
     fn button_narration(&self, b: &Button) -> crate::widgets::Narratable {
@@ -2497,16 +2313,14 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         let rect = [b.x, b.y, b.w, 20.0];
         match &self.mode {
             Mode::Main => {}
-            Mode::Create {
-                creative, options, ..
-            } => return create_world::button_narration(b, *creative, options),
+            Mode::Create { creative, options, .. } => {
+                return create_world::button_narration(b, *creative, options);
+            }
             Mode::Multiplayer(screen) => {
                 return screen.button_narration(b.id, rect, &b.label, b.enabled);
             }
             _ => return Narratable::button(b.label.clone(), rect, b.enabled),
         }
-        // CommonButtons and FriendsButton narrate their `.narration`, and
-        // read their tooltip as a hint.
         let icon = |narration: &str, tooltip: &str| {
             Narratable::named(narration_text(narration, &[]), rect, b.enabled)
                 .hint(narration_text(tooltip, &[]))
@@ -2514,21 +2328,23 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         let narratable = match b.id {
             5 => icon("gui.friends.open.narration", "gui.friends.open.tooltip"),
             6 => icon("options.language.narration", "options.language.tooltip"),
-            7 => icon(
-                "accessibility.onboarding.accessibility.button.narration",
-                "options.accessibility.tooltip",
-            ),
+            7 => {
+                icon(
+                    "accessibility.onboarding.accessibility.button.narration",
+                    "options.accessibility.tooltip",
+                )
+            }
             _ => Narratable::button(b.label.clone(), rect, b.enabled),
         };
-        // TitleScreen.init adds the icon row after Minecraft Realms and before
-        // Options... and Quit Game, which Horizon draws first.
-        narratable.order(match b.id {
-            5..=7 => 1,
-            2 | 3 => 2,
-            _ => 0,
-        })
+        narratable
+            .order(
+                match b.id {
+                    5..=7 => 1,
+                    2 | 3 => 2,
+                    _ => 0,
+                },
+            )
     }
-
     pub fn draw(
         &self,
         atlas: &HudAtlas,
@@ -2554,16 +2370,13 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             return rules.draw(batch, atlas, cursor);
         }
         if self.preparing {
-            // `CreateWorldScreen.openCreateWorldScreen`'s queued
-            // `GenericMessageScreen`: the menu background and the message
-            // alone, centred, no progress.
             crate::ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
-            let text =
-                crate::lang::get_or("createWorld.preparing", "Preparing for world creation...");
+            let text = crate::lang::get_or(
+                "createWorld.preparing",
+                "Preparing for world creation...",
+            );
             let tw = atlas.font.width_text(&Text::literal(text.clone()));
             let (tx, ty) = (w / 2.0 - tw / 2.0, h / 2.0 - 4.5);
-            // `FocusableTextWidget.builder(title, font, 12)`: 12 pixels of
-            // padding around the text, on a black box with a 1-pixel border.
             let (bx, by) = (tx - 12.0, ty - 12.0);
             let (bw, bh) = (tw + 24.0, 9.0 + 24.0);
             batch.fill(atlas, bx - 1.0, by - 1.0, bw + 2.0, bh + 2.0, 0xFFD0D0D0);
@@ -2578,9 +2391,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             return screen.draw(batch, atlas, cursor);
         }
         let mut fade_from = None;
-        if crate::widgets::narrating()
-            && let Some(info) = self.narration()
-        {
+        if crate::widgets::narrating() && let Some(info) = self.narration() {
             crate::widgets::begin_screen(|| info);
         }
         match &self.mode {
@@ -2589,21 +2400,19 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 if !hide_splash && let Some(splash) = self.splash.as_deref() {
                     let tw = HudBatch::text_width(atlas, splash);
                     let start = batch.vertices.len();
-                    batch.text(
-                        atlas,
-                        splash,
-                        -(tw / 2.0).floor(),
-                        -8.0,
-                        rgba(255, 255, 0, 255),
-                        true,
-                    );
+                    batch
+                        .text(
+                            atlas,
+                            splash,
+                            -(tw / 2.0).floor(),
+                            -8.0,
+                            rgba(255, 255, 0, 255),
+                            true,
+                        );
                     let scale = (1.8
                         - (self.started.elapsed().as_secs_f32() * std::f32::consts::TAU)
                             .sin()
-                            .abs()
-                            * 0.1)
-                        * 100.0
-                        / (tw + 32.0);
+                            .abs() * 0.1) * 100.0 / (tw + 32.0);
                     let (sin, cos) = (-20.0f32).to_radians().sin_cos();
                     for v in &mut batch.vertices[start..] {
                         let [x, y] = v.pos;
@@ -2613,10 +2422,10 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                         ];
                     }
                 }
-                let version = format!("Horizon {} (Rust)", horizon_core::VANILLA_VERSION);
+                let version = format!(
+                    "Horizon {} (Rust)", horizon_core::VANILLA_VERSION
+                );
                 batch.text(atlas, &version, 2.0, h - 10.0, u32::MAX, true);
-                // A nightly names its build in the top-left corner, the one spot no button reaches at any GUI
-                // scale, so screenshots and reports say which build they come from.
                 if let Some(nightly) = horizon_core::release::nightly_label() {
                     batch.text(atlas, &nightly, 2.0, 2.0, u32::MAX, true);
                 }
@@ -2624,17 +2433,12 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     "horizon.title.not_affiliated",
                     "Not affiliated with Mojang or Microsoft",
                 );
-                // TitleScreen.init's `PlainTextButton`: the text's width wide, 10
-                // high at `height - 10`; `extractContents` underlines it while
-                // hovered or focused, and its press opens the credits.
                 let tw = HudBatch::text_width(atlas, notice).ceil();
                 let rect = [w - tw - 2.0, h - 10.0, tw, 10.0];
                 self.credits_button.set(rect);
                 crate::widgets::record(notice, rect, true);
-                let inside = cursor.0 >= rect[0]
-                    && cursor.0 < rect[0] + rect[2]
-                    && cursor.1 >= rect[1]
-                    && cursor.1 < rect[1] + rect[3];
+                let inside = cursor.0 >= rect[0] && cursor.0 < rect[0] + rect[2]
+                    && cursor.1 >= rect[1] && cursor.1 < rect[1] + rect[3];
                 crate::widgets::widget_cursor(inside, true);
                 let mut text = Text::literal(notice);
                 if inside {
@@ -2651,58 +2455,63 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     8.0,
                     u32::MAX,
                 );
-                self.caret.borrow_mut().draw(
-                    batch,
-                    atlas,
-                    (SEARCH, &self.search, 50),
-                    [(w / 2.0).floor() - 100.0, 21.0, 200.0, 20.0],
-                    self.search_focused,
-                    self.started,
-                );
-                crate::widgets::name_last_edit_box(|| narration_text("selectWorld.search", &[]));
-                if self.search.is_empty() && !self.search_focused {
-                    batch.text_styled(
+                self.caret
+                    .borrow_mut()
+                    .draw(
+                        batch,
                         atlas,
-                        &Text::literal(lang::get_or("gui.selectWorld.search", "Search..."))
-                            .italic()
-                            .with_color(crate::text::GRAY),
-                        (w / 2.0).floor() - 96.0,
-                        27.0,
-                        u32::MAX,
-                        true,
+                        (SEARCH, &self.search, 50),
+                        [(w / 2.0).floor() - 100.0, 21.0, 200.0, 20.0],
+                        self.search_focused,
+                        self.started,
                     );
+                crate::widgets::name_last_edit_box(|| narration_text(
+                    "selectWorld.search",
+                    &[],
+                ));
+                if self.search.is_empty() && !self.search_focused {
+                    batch
+                        .text_styled(
+                            atlas,
+                            &Text::literal(
+                                    lang::get_or("gui.selectWorld.search", "Search..."),
+                                )
+                                .italic()
+                                .with_color(crate::text::GRAY),
+                            (w / 2.0).floor() - 96.0,
+                            27.0,
+                            u32::MAX,
+                            true,
+                        );
                 }
                 let (top, bottom, left, content) = self.world_list(worlds, (w, h));
                 let mut scroll = self.scroll.get();
                 scroll.clamp(top, bottom, content);
                 self.scroll.set(scroll);
                 let offset = scroll.amount.trunc();
-                // AbstractSelectionList: background, rows clipped to the
-                // list, separators, scrollbar.
                 crate::ui::list_background(batch, atlas, top, bottom, false);
                 let first = batch.vertices.len();
-                // Entry content sits 2 pixels inside its row.
                 let x = left + 2.0;
                 let mut slot = 0;
                 let hovered = self.world_row_at(worlds, cursor, (w, h));
-                // WorldSelectionList: the row under the mouse, else the
-                // selected one.
                 crate::widgets::narratable(|| {
                     use crate::widgets::{ListKind, Narratable, Row};
-                    let rows: Vec<&WorldEntry> =
-                        self.visible_worlds(worlds).map(|(_, w)| w).collect();
+                    let rows: Vec<&WorldEntry> = self
+                        .visible_worlds(worlds)
+                        .map(|(_, w)| w)
+                        .collect();
                     let row = |r: usize| Row::new(r, world_narration(rows[r]));
                     let selected = self
                         .visible_worlds(worlds)
                         .position(|(i, _)| Some(i) == *selected);
                     Narratable::list(
-                        ListKind::Object,
-                        rows.len(),
-                        hovered.map(|(r, _)| row(r)),
-                        selected.map(row),
-                        [0.0, top, w, bottom - top],
-                    )
-                    .key(crate::widgets::key_of(&"select_world/worlds"))
+                            ListKind::Object,
+                            rows.len(),
+                            hovered.map(|(r, _)| row(r)),
+                            selected.map(row),
+                            [0.0, top, w, bottom - top],
+                        )
+                        .key(crate::widgets::key_of(&"select_world/worlds"))
                 });
                 for (row, (i, world)) in self.visible_worlds(worlds).enumerate() {
                     let y = top + 4.0 + row as f32 * ROW_HEIGHT - offset;
@@ -2712,7 +2521,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     let mid = y - 2.0 + ROW_HEIGHT / 2.0;
                     if mid > top && mid < bottom {
                         let rect = [x - 2.0, y - 2.0, ROW_WIDTH, ROW_HEIGHT];
-                        // The control socket's widget tree names the row.
                         crate::widgets::record_as(
                             &world.name,
                             rect,
@@ -2721,46 +2529,56 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                         );
                         crate::widgets::target_as(rect, crate::widgets::Kind::Row);
                     }
-                    // extractSelection: white once the list has focus.
                     if *selected == Some(i) {
-                        batch.fill(atlas, x - 2.0, y - 2.0, ROW_WIDTH, ROW_HEIGHT, u32::MAX);
-                        batch.fill(
-                            atlas,
-                            x - 1.0,
-                            y - 1.0,
-                            ROW_WIDTH - 2.0,
-                            ROW_HEIGHT - 2.0,
-                            rgba(0, 0, 0, 255),
-                        );
+                        batch
+                            .fill(
+                                atlas,
+                                x - 2.0,
+                                y - 2.0,
+                                ROW_WIDTH,
+                                ROW_HEIGHT,
+                                u32::MAX,
+                            );
+                        batch
+                            .fill(
+                                atlas,
+                                x - 1.0,
+                                y - 1.0,
+                                ROW_WIDTH - 2.0,
+                                ROW_HEIGHT - 2.0,
+                                rgba(0, 0, 0, 255),
+                            );
                     }
                     batch.text(atlas, &world.name, x + 35.0, y + 1.0, u32::MAX, true);
                     let date: chrono::DateTime<chrono::Local> = world.modified.into();
-                    let line = format!("{} ({})", world.folder, date.format("%d/%m/%Y, %H:%M"));
-                    batch.text(
-                        atlas,
-                        &line,
-                        x + 35.0,
-                        y + 12.0,
-                        rgba(128, 128, 128, 255),
-                        true,
+                    let line = format!(
+                        "{} ({})", world.folder, date.format("%d/%m/%Y, %H:%M")
                     );
+                    batch
+                        .text(
+                            atlas,
+                            &line,
+                            x + 35.0,
+                            y + 12.0,
+                            rgba(128, 128, 128, 255),
+                            true,
+                        );
                     let details = world_info(world);
-                    batch.text_styled(
-                        atlas,
-                        &details,
-                        x + 35.0,
-                        y + 21.0,
-                        rgba(128, 128, 128, 255),
-                        true,
-                    );
+                    batch
+                        .text_styled(
+                            atlas,
+                            &details,
+                            x + 35.0,
+                            y + 21.0,
+                            rgba(128, 128, 128, 255),
+                            true,
+                        );
                     self.icon(atlas, batch, world, slot, x, y);
                     slot = (slot + 1) % crate::hud::WORLD_ICON_SLOTS;
-                    // WorldListEntry.extractContent: a hovered row dims its
-                    // icon under the join arrow, lit under the pointer.
                     if let Some((_, (rx, ry))) = hovered.filter(|(r, _)| *r == row) {
                         batch.fill(atlas, x, y, 32.0, 32.0, 0xA0909090);
-                        let on_icon = (0.0..32.0).contains(&rx) && (0.0..32.0).contains(&ry);
-                        // The icon says what a click does.
+                        let on_icon = (0.0..32.0).contains(&rx)
+                            && (0.0..32.0).contains(&ry);
                         let names: &[&str] = if world.corrupted {
                             &["error", "marked_join"]
                         } else if world.disabled() {
@@ -2775,18 +2593,24 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                         let lit = if on_icon { "_highlighted" } else { "" };
                         for name in names {
                             let sprite = format!("gui/sprites/world_list/{name}{lit}");
-                            batch.sprite_scaled(atlas, &sprite, x, y, 32.0, 32.0, u32::MAX);
+                            batch
+                                .sprite_scaled(atlas, &sprite, x, y, 32.0, 32.0, u32::MAX);
                         }
                     }
                 }
-                // Clip list quads, including their UVs, to the content area.
                 for quad in batch.vertices[first..].as_chunks_mut::<6>().0 {
-                    let low = quad.iter().map(|v| v.pos[1]).fold(f32::INFINITY, f32::min);
+                    let low = quad
+                        .iter()
+                        .map(|v| v.pos[1])
+                        .fold(f32::INFINITY, f32::min);
                     let high = quad
                         .iter()
                         .map(|v| v.pos[1])
                         .fold(f32::NEG_INFINITY, f32::max);
-                    let uv_top = quad.iter().map(|v| v.uv[1]).fold(f32::INFINITY, f32::min);
+                    let uv_top = quad
+                        .iter()
+                        .map(|v| v.uv[1])
+                        .fold(f32::INFINITY, f32::min);
                     let uv_bot = quad
                         .iter()
                         .map(|v| v.uv[1])
@@ -2794,7 +2618,8 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     for v in quad {
                         v.pos[1] = v.pos[1].clamp(top, bottom);
                         if high > low {
-                            v.uv[1] = uv_top + (uv_bot - uv_top) * (v.pos[1] - low) / (high - low);
+                            v.uv[1] = uv_top
+                                + (uv_bot - uv_top) * (v.pos[1] - low) / (high - low);
                         }
                     }
                 }
@@ -2809,15 +2634,15 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     scroll.amount,
                 );
             }
-            Mode::Create {
-                name,
-                seed,
-                focus,
-                options,
-                ..
-            } => self.draw_create(atlas, batch, cursor, name, seed, *focus, options),
-            Mode::CreateFlat { flat, .. } => flat::draw(self, atlas, items, batch, cursor, flat),
-            Mode::CreateBuffet { buffet, .. } => buffet::draw(self, atlas, batch, cursor, buffet),
+            Mode::Create { name, seed, focus, options, .. } => {
+                self.draw_create(atlas, batch, cursor, name, seed, *focus, options)
+            }
+            Mode::CreateFlat { flat, .. } => {
+                flat::draw(self, atlas, items, batch, cursor, flat)
+            }
+            Mode::CreateBuffet { buffet, .. } => {
+                buffet::draw(self, atlas, batch, cursor, buffet)
+            }
             Mode::Edit { name, focused, .. } => {
                 crate::ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
                 centered(
@@ -2828,23 +2653,29 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     u32::MAX,
                 );
                 let top = edit_top(h);
-                batch.text(
-                    atlas,
-                    &lang::get_or("selectWorld.enterName", "World Name"),
-                    (w / 2.0).floor() - 100.0,
-                    top + 25.0,
-                    rgba(160, 160, 160, 255),
-                    true,
-                );
-                self.caret.borrow_mut().draw(
-                    batch,
-                    atlas,
-                    (EDIT_NAME, name, 32),
-                    [(w / 2.0).floor() - 100.0, top + 39.0, 200.0, 20.0],
-                    *focused,
-                    self.started,
-                );
-                crate::widgets::name_last_edit_box(|| narration_text("selectWorld.enterName", &[]));
+                batch
+                    .text(
+                        atlas,
+                        &lang::get_or("selectWorld.enterName", "World Name"),
+                        (w / 2.0).floor() - 100.0,
+                        top + 25.0,
+                        rgba(160, 160, 160, 255),
+                        true,
+                    );
+                self.caret
+                    .borrow_mut()
+                    .draw(
+                        batch,
+                        atlas,
+                        (EDIT_NAME, name, 32),
+                        [(w / 2.0).floor() - 100.0, top + 39.0, 200.0, 20.0],
+                        *focused,
+                        self.started,
+                    );
+                crate::widgets::name_last_edit_box(|| narration_text(
+                    "selectWorld.enterName",
+                    &[],
+                ));
             }
             Mode::Delete { world } => {
                 crate::ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
@@ -2873,9 +2704,10 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             Mode::Recover { world, issues } => {
                 crate::ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
                 let dir = self.saves.join(&world.folder);
-                let title =
-                    Text::literal(lang::get_or("recover_world.title", "Failed to load world"))
-                        .bold();
+                let title = Text::literal(
+                        lang::get_or("recover_world.title", "Failed to load world"),
+                    )
+                    .bold();
                 let message = format_translation(
                     &lang::get_or(
                         "recover_world.message",
@@ -2898,16 +2730,17 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     .collect();
                 self.message_lines.set(message.len() + issues.len());
                 let row = recover_buttons_top(h, message.len() + issues.len());
-                let top = row - 8.0 - 8.0 - (message.len() + issues.len()) as f32 * 9.0 - 8.0 - 9.0;
-                let center =
-                    |text: &Text| (w / 2.0).floor() - (atlas.font.width_text(text) / 2.0).floor();
+                let top = row - 8.0 - 8.0 - (message.len() + issues.len()) as f32 * 9.0
+                    - 8.0 - 9.0;
+                let center = |text: &Text| {
+                    (w / 2.0).floor() - (atlas.font.width_text(text) / 2.0).floor()
+                };
                 batch.text_styled(atlas, &title, center(&title), top, u32::MAX, true);
                 let mut y = top + 17.0;
                 for line in &message {
                     batch.text_styled(atlas, line, center(line), y, u32::MAX, true);
                     y += 9.0;
                 }
-                // The issues widget is left aligned, the widget centred.
                 let width = issues
                     .iter()
                     .map(|l| atlas.font.width_text(l))
@@ -2922,7 +2755,10 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 crate::ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
                 let title = lang::get_or("recover_world.done.title", "Recovery done");
                 let message = if *success {
-                    lang::get_or("recover_world.done.success", "Recovery was successful!")
+                    lang::get_or(
+                        "recover_world.done.success",
+                        "Recovery was successful!",
+                    )
                 } else {
                     lang::get_or(
                         "recover_world.done.failed",
@@ -2931,7 +2767,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 };
                 let lines = wrapped(atlas, &message, w - 50.0);
                 self.message_lines.set(lines.len());
-                // ConfirmScreen centres its column; AlertScreen puts the title at 70, the text at 90.
                 let (top, text_top) = if *success {
                     let top = confirm_top(h, lines.len());
                     (top, top + 17.0)
@@ -2943,61 +2778,65 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     centered(atlas, batch, line, text_top + i as f32 * 9.0, u32::MAX);
                 }
             }
-            Mode::BackupBeforeUpgrade {
-                downgrade, stem, ..
-            } => {
+            Mode::BackupBeforeUpgrade { downgrade, stem, .. } => {
                 crate::ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
-                // BackupStatus.DOWNGRADE is severe: its question is red (-2142128).
                 let (question, warning, color) = match (downgrade, stem) {
-                    (None, Some(StemIssue::Customized)) => (
-                        lang::get_or(
-                            "selectWorld.backupQuestion.customized",
-                            "Customized worlds are no longer supported",
-                        ),
-                        lang::get_or(
-                            "selectWorld.backupWarning.customized",
-                            "Unfortunately, we do not support customized worlds in this version of Minecraft. We can still load this world and keep everything the way it was, but any newly generated terrain will no longer be customized. We're sorry for the inconvenience!",
-                        ),
-                        u32::MAX,
-                    ),
-                    (None, Some(StemIssue::Experimental)) => (
-                        lang::get_or(
-                            "selectWorld.backupQuestion.experimental",
-                            "Worlds using Experimental Settings are not supported",
-                        ),
-                        lang::get_or(
-                            "selectWorld.backupWarning.experimental",
-                            "This world uses experimental settings that could stop working at any time. We cannot guarantee it will load or work. Here be dragons!",
-                        ),
-                        u32::MAX,
-                    ),
-                    (Some(version), _) => (
-                        lang::get_or(
-                            "selectWorld.backupQuestion.downgrade",
-                            "Downgrading a world is not supported",
-                        ),
-                        translate(
-                            "selectWorld.backupWarning.downgrade",
-                            "This world was last played in version %s; you are on version %s. Downgrading a world could cause corruption - we cannot guarantee that it will load or work. If you still want to continue, please make a backup.",
-                            &[version, &crate::save::VERSION_NAME],
-                        ),
-                        rgba(223, 80, 80, 255),
-                    ),
-                    (None, None) => (
-                        lang::get_or(
-                            "selectWorld.backupQuestion.file_fixing_required",
-                            "Create a backup before upgrading this world?",
-                        ),
-                        lang::get_or(
-                            "selectWorld.backupWarning.file_fixing_required",
-                            "This world needs to be upgraded before you can play it. We strongly suggest creating a backup before continuing in case you experience world corruption.",
-                        ),
-                        u32::MAX,
-                    ),
+                    (None, Some(StemIssue::Customized)) => {
+                        (
+                            lang::get_or(
+                                "selectWorld.backupQuestion.customized",
+                                "Customized worlds are no longer supported",
+                            ),
+                            lang::get_or(
+                                "selectWorld.backupWarning.customized",
+                                "Unfortunately, we do not support customized worlds in this version of Minecraft. We can still load this world and keep everything the way it was, but any newly generated terrain will no longer be customized. We're sorry for the inconvenience!",
+                            ),
+                            u32::MAX,
+                        )
+                    }
+                    (None, Some(StemIssue::Experimental)) => {
+                        (
+                            lang::get_or(
+                                "selectWorld.backupQuestion.experimental",
+                                "Worlds using Experimental Settings are not supported",
+                            ),
+                            lang::get_or(
+                                "selectWorld.backupWarning.experimental",
+                                "This world uses experimental settings that could stop working at any time. We cannot guarantee it will load or work. Here be dragons!",
+                            ),
+                            u32::MAX,
+                        )
+                    }
+                    (Some(version), _) => {
+                        (
+                            lang::get_or(
+                                "selectWorld.backupQuestion.downgrade",
+                                "Downgrading a world is not supported",
+                            ),
+                            translate(
+                                "selectWorld.backupWarning.downgrade",
+                                "This world was last played in version %s; you are on version %s. Downgrading a world could cause corruption - we cannot guarantee that it will load or work. If you still want to continue, please make a backup.",
+                                &[version, &crate::save::VERSION_NAME],
+                            ),
+                            rgba(223, 80, 80, 255),
+                        )
+                    }
+                    (None, None) => {
+                        (
+                            lang::get_or(
+                                "selectWorld.backupQuestion.file_fixing_required",
+                                "Create a backup before upgrading this world?",
+                            ),
+                            lang::get_or(
+                                "selectWorld.backupWarning.file_fixing_required",
+                                "This world needs to be upgraded before you can play it. We strongly suggest creating a backup before continuing in case you experience world corruption.",
+                            ),
+                            u32::MAX,
+                        )
+                    }
                 };
                 let lines = wrapped(atlas, &warning, w - 50.0);
                 self.message_lines.set(lines.len());
-                // BackupConfirmScreen.extractRenderState: the title at 50, the text from 70.
                 centered(atlas, batch, &question, 50.0, color);
                 for (i, line) in lines.iter().enumerate() {
                     centered(atlas, batch, line, 70.0 + i as f32 * 9.0, u32::MAX);
@@ -3021,14 +2860,17 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 for (i, line) in lines.iter().enumerate() {
                     centered(atlas, batch, line, 70.0 + i as f32 * 9.0, u32::MAX);
                 }
-                // The Checkbox: at `width / 2 - 155 + 80`, `76 + textSize`.
-                let label = lang::get_or("selectWorld.backupEraseCache", "Erase Cached Data");
+                let label = lang::get_or(
+                    "selectWorld.backupEraseCache",
+                    "Erase Cached Data",
+                );
                 let width = BOX + 4.0 + HudBatch::text_width(atlas, &label).ceil();
                 let x = (w / 2.0).floor() - 155.0 + 80.0;
                 let y = 76.0 + (lines.len() as f32 + 1.0) * 9.0;
                 self.erase_check.set([x, y, width, BOX]);
                 crate::widgets::target([x, y, width, BOX]);
-                let hover = (x..x + width).contains(&cursor.0) && (y..y + BOX).contains(&cursor.1);
+                let hover = (x..x + width).contains(&cursor.0)
+                    && (y..y + BOX).contains(&cursor.1);
                 let sprite = match (*erase_cache, hover) {
                     (true, true) => "gui/sprites/widget/checkbox_selected_highlighted",
                     (true, false) => "gui/sprites/widget/checkbox_selected",
@@ -3036,14 +2878,15 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     (false, false) => "gui/sprites/widget/checkbox",
                 };
                 batch.sprite_scaled(atlas, sprite, x, y, BOX, BOX, u32::MAX);
-                batch.text(
-                    atlas,
-                    &label,
-                    x + BOX + 4.0,
-                    y + 4.0,
-                    rgba(224, 224, 224, 255),
-                    true,
-                );
+                batch
+                    .text(
+                        atlas,
+                        &label,
+                        x + BOX + 4.0,
+                        y + 4.0,
+                        rgba(224, 224, 224, 255),
+                        true,
+                    );
             }
             Mode::Optimize { world } => {
                 crate::ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
@@ -3058,7 +2901,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 let lines = wrapped(atlas, &message, w - 50.0);
                 self.message_lines.set(lines.len());
                 let top = confirm_top(h, lines.len());
-                // ChatFormatting.RED.
                 centered(
                     atlas,
                     batch,
@@ -3079,12 +2921,19 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 centered(
                     atlas,
                     batch,
-                    &lang::get_or("selectWorld.waitingForBackup.title", "Creating Backup"),
+                    &lang::get_or(
+                        "selectWorld.waitingForBackup.title",
+                        "Creating Backup",
+                    ),
                     80.0,
                     u32::MAX,
                 );
-                let dots = ["O o o", "o O o", "o o O", "o O o"]
-                    [(self.started.elapsed().as_millis() / 300 % 4) as usize];
+                let dots = [
+                    "O o o",
+                    "o O o",
+                    "o o O",
+                    "o O o",
+                ][(self.started.elapsed().as_millis() / 300 % 4) as usize];
                 centered(atlas, batch, dots, 120.0, rgba(128, 128, 128, 255));
                 let message = lang::get_or(
                     "selectWorld.waitingForBackup.message",
@@ -3107,24 +2956,29 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     .flat_map(|line| wrapped(atlas, line, w - 50.0))
                     .collect();
                 self.message_lines.set(lines.len());
-                // AlertScreen: the title at 70, the text at 90.
                 let (top, text_top, key, fallback, color) = if let Some(alert) = alert {
                     let (key, fallback, color) = match alert {
-                        Alert::Incompatible => (
-                            "selectWorld.incompatible.title",
-                            "Incompatible version",
-                            rgba(255, 0, 0, 255),
-                        ),
-                        Alert::Recreate => (
-                            "selectWorld.recreate.error.title",
-                            "An error occurred!",
-                            u32::MAX,
-                        ),
-                        Alert::Symlink => (
-                            "symlink_warning.title.world",
-                            "The world folder contains links",
-                            u32::MAX,
-                        ),
+                        Alert::Incompatible => {
+                            (
+                                "selectWorld.incompatible.title",
+                                "Incompatible version",
+                                rgba(255, 0, 0, 255),
+                            )
+                        }
+                        Alert::Recreate => {
+                            (
+                                "selectWorld.recreate.error.title",
+                                "An error occurred!",
+                                u32::MAX,
+                            )
+                        }
+                        Alert::Symlink => {
+                            (
+                                "symlink_warning.title.world",
+                                "The world folder contains links",
+                                u32::MAX,
+                            )
+                        }
                     };
                     (70.0, 90.0, key, fallback, color)
                 } else {
@@ -3148,28 +3002,29 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     "multiplayerWarning.message",
                     "Caution: Online play is offered by third-party servers that are not owned, operated, or supervised by Mojang Studios or Microsoft. During online play, you may be exposed to unmoderated chat messages or other types of user-generated content that may not be suitable for everyone.",
                 );
-                // The message sits in a text box `width - 100` wide with 4 px
-                // inside, left aligned (FittingMultiLineTextWidget).
                 let box_w = w - 100.0;
                 let lines = wrapped(atlas, &message, box_w - 8.0);
                 self.message_lines.set(lines.len());
                 let top = warning_top(h, lines.len());
                 let header = Text::translate("multiplayerWarning.header", &[]).bold();
-                batch.text_styled(
-                    atlas,
-                    &header,
-                    (w / 2.0).floor() - (atlas.font.width_text(&header) / 2.0).floor(),
-                    top,
-                    u32::MAX,
-                    true,
-                );
+                batch
+                    .text_styled(
+                        atlas,
+                        &header,
+                        (w / 2.0).floor()
+                            - (atlas.font.width_text(&header) / 2.0).floor(),
+                        top,
+                        u32::MAX,
+                        true,
+                    );
                 let box_x = ((w - box_w) / 2.0).floor();
                 let box_y = top + 29.0;
                 let box_h = lines.len() as f32 * 9.0 + 8.0;
-                // WarningScreen's FittingMultiLineTextWidget narrates the
-                // message; the title's StringWidget isn't active.
                 crate::widgets::narratable(|| {
-                    crate::widgets::Narratable::text(message.clone(), [box_x, box_y, box_w, box_h])
+                    crate::widgets::Narratable::text(
+                        message.clone(),
+                        [box_x, box_y, box_w, box_h],
+                    )
                 });
                 crate::ui::nine_slice(
                     batch,
@@ -3182,32 +3037,35 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     u32::MAX,
                 );
                 for (i, line) in lines.iter().enumerate() {
-                    batch.text(
-                        atlas,
-                        line,
-                        box_x + 4.0,
-                        box_y + 4.0 + i as f32 * 9.0,
-                        u32::MAX,
-                        true,
-                    );
+                    batch
+                        .text(
+                            atlas,
+                            line,
+                            box_x + 4.0,
+                            box_y + 4.0 + i as f32 * 9.0,
+                            u32::MAX,
+                            true,
+                        );
                 }
-                // Checkbox: the box, its label right of it (as the dialogs draw theirs).
-                let label =
-                    lang::get_or("multiplayerWarning.check", "Do not show this screen again");
+                let label = lang::get_or(
+                    "multiplayerWarning.check",
+                    "Do not show this screen again",
+                );
                 let width = BOX + 4.0 + HudBatch::text_width(atlas, &label).ceil();
                 let x = (w / 2.0).floor() - (width / 2.0).floor();
                 let y = top + 57.0 + lines.len() as f32 * 9.0;
                 self.warning_check.set([x, y, width, BOX]);
                 crate::widgets::target([x, y, width, BOX]);
-                let hover = (x..x + width).contains(&cursor.0) && (y..y + BOX).contains(&cursor.1);
+                let hover = (x..x + width).contains(&cursor.0)
+                    && (y..y + BOX).contains(&cursor.1);
                 crate::widgets::narratable(|| {
                     crate::widgets::Narratable::checkbox(
-                        label.clone(),
-                        *check,
-                        [x, y, width, BOX],
-                        true,
-                    )
-                    .hovered(hover)
+                            label.clone(),
+                            *check,
+                            [x, y, width, BOX],
+                            true,
+                        )
+                        .hovered(hover)
                 });
                 let sprite = match (*check, hover) {
                     (true, true) => "gui/sprites/widget/checkbox_selected_highlighted",
@@ -3216,16 +3074,19 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     (false, false) => "gui/sprites/widget/checkbox",
                 };
                 batch.sprite_scaled(atlas, sprite, x, y, BOX, BOX, u32::MAX);
-                batch.text(
-                    atlas,
-                    &label,
-                    x + BOX + 4.0,
-                    y + 4.0,
-                    rgba(224, 224, 224, 255),
-                    true,
-                );
+                batch
+                    .text(
+                        atlas,
+                        &label,
+                        x + BOX + 4.0,
+                        y + 4.0,
+                        rgba(224, 224, 224, 255),
+                        true,
+                    );
             }
-            Mode::Onboarding(_) => fade_from = Some(self.draw_onboarding(atlas, batch, w, h)),
+            Mode::Onboarding(_) => {
+                fade_from = Some(self.draw_onboarding(atlas, batch, w, h));
+            }
             Mode::BanNotice(notice) => {
                 crate::ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
                 let now = chrono::Utc::now().timestamp_millis();
@@ -3243,35 +3104,40 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 self.ban_buttons
                     .set([layout.buttons[0], layout.buttons[1], layout.buttons[2]]);
             }
-            Mode::Multiplayer(screen) => screen.draw(
-                atlas,
-                batch,
-                &mut self.caret.borrow_mut(),
-                self.started,
-                cursor,
-                hide_server_address,
-            ),
-            Mode::Realms(screen) => screen.draw(
-                batch,
-                atlas,
-                &mut self.caret.borrow_mut(),
-                self.started,
-                cursor,
-                w,
-                h,
-            ),
+            Mode::Multiplayer(screen) => {
+                screen
+                    .draw(
+                        atlas,
+                        batch,
+                        &mut self.caret.borrow_mut(),
+                        self.started,
+                        cursor,
+                        hide_server_address,
+                    )
+            }
+            Mode::Realms(screen) => {
+                screen
+                    .draw(
+                        batch,
+                        atlas,
+                        &mut self.caret.borrow_mut(),
+                        self.started,
+                        cursor,
+                        w,
+                        h,
+                    )
+            }
         }
         for b in self.buttons(w, h) {
             crate::widgets::record(&b.label, [b.x, b.y, b.w, 20.0], b.enabled);
-            // Realms' icon buttons have no label to record.
             if b.enabled && b.label.trim().is_empty() {
                 crate::widgets::target([b.x, b.y, b.w, 20.0]);
             }
             if let Some(action) = b.action.filter(|_| !self.preparing) {
                 crate::widgets::declare_action(action, [b.x, b.y, b.w, 20.0], b.enabled);
             }
-            let inside =
-                cursor.0 >= b.x && cursor.0 < b.x + b.w && cursor.1 >= b.y && cursor.1 < b.y + 20.0;
+            let inside = cursor.0 >= b.x && cursor.0 < b.x + b.w && cursor.1 >= b.y
+                && cursor.1 < b.y + 20.0;
             crate::widgets::narratable(|| self.button_narration(&b).hovered(inside));
             crate::widgets::widget_cursor(inside, b.enabled);
             let is_focused = self.focused_button == Some(b.id);
@@ -3283,9 +3149,13 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             } else {
                 "gui/sprites/widget/button"
             };
-            // Nine-slice approximation: left and right halves of the 200-wide sprite.
-            if crate::ui_style::widget(batch, atlas, sprite, [b.x, b.y, b.w, 20.0], u32::MAX) {
-            } else if let Some(r) = atlas.sprites.get(sprite).copied() {
+            if crate::ui_style::widget(
+                batch,
+                atlas,
+                sprite,
+                [b.x, b.y, b.w, 20.0],
+                u32::MAX,
+            ) {} else if let Some(r) = atlas.sprites.get(sprite).copied() {
                 let half = b.w / 2.0;
                 let mut left = r;
                 left.u1 = r.u0 + (r.u1 - r.u0) * (half / r.w as f32);
@@ -3294,49 +3164,39 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 right.u0 = r.u1 - (r.u1 - r.u0) * (half / r.w as f32);
                 batch.rect_uv(b.x + half, b.y, half, 20.0, right, u32::MAX);
             }
-            let color = crate::ui_style::button_text(b.enabled, hover).unwrap_or(if b.enabled {
-                u32::MAX
-            } else {
-                rgba(160, 160, 160, 255)
-            });
+            let color = crate::ui_style::button_text(b.enabled, hover)
+                .unwrap_or(if b.enabled { u32::MAX } else { rgba(160, 160, 160, 255) });
             if let Some((icon, size)) = b.icon {
-                // CenteredIcon divides the button and sprite sizes separately:
-                // a 15px icon in a 20px button starts at 10 - 7 = 3, not 2.
-                batch.sprite_scaled(
-                    atlas,
-                    &format!("gui/sprites/{icon}"),
-                    b.x + (b.w / 2.0).floor() - (size / 2.0).floor(),
-                    b.y + 10.0 - (size / 2.0).floor(),
-                    size,
-                    size,
-                    u32::MAX,
-                );
+                batch
+                    .sprite_scaled(
+                        atlas,
+                        &format!("gui/sprites/{icon}"),
+                        b.x + (b.w / 2.0).floor() - (size / 2.0).floor(),
+                        b.y + 10.0 - (size / 2.0).floor(),
+                        size,
+                        size,
+                        u32::MAX,
+                    );
                 continue;
             }
             b.draw_label(batch, atlas, color);
             if let Some((icon, size)) = b.trailing {
-                // TextAndIcon: `x + width - spriteWidth - 2`, centred in the height.
-                batch.sprite_scaled(
-                    atlas,
-                    &format!("gui/sprites/{icon}"),
-                    b.x + b.w - size - 2.0,
-                    b.y + 10.0 - (size / 2.0).floor(),
-                    size,
-                    size,
-                    u32::MAX,
-                );
+                batch
+                    .sprite_scaled(
+                        atlas,
+                        &format!("gui/sprites/{icon}"),
+                        b.x + b.w - size - 2.0,
+                        b.y + 10.0 - (size / 2.0).floor(),
+                        size,
+                        size,
+                        u32::MAX,
+                    );
             }
         }
         if let Some(from) = fade_from {
             self.draw_onboarding_logo(atlas, batch, w, from);
         }
-        if let Mode::Create {
-            name,
-            creative,
-            options,
-            ..
-        } = &self.mode
-        {
+        if let Mode::Create { name, creative, options, .. } = &self.mode {
             self.create_tooltip(atlas, batch, cursor, name, *creative, options);
         }
         if let Mode::Select { worlds, selected } = &self.mode {
@@ -3350,9 +3210,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             let width = HudBatch::text_width(atlas, &title)
                 .max(HudBatch::text_width(atlas, &message))
                 .ceil()
-                .max(160.0)
-                + 30.0;
-            // Toast.xPos: in from the right edge by the visible portion.
+                .max(160.0) + 30.0;
             let x = w - width * slide.portion;
             crate::toasts::background(atlas, batch, x, 0.0, width);
             batch.text(atlas, &title, x + 18.0, 7.0, rgba(255, 255, 0, 255), false);
@@ -3373,8 +3231,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     ) {
         let red = |key: &str| Text::translate(key, &[]).with_color(crate::text::RED);
         if let Some((row, (rx, ry))) = self.world_row_at(worlds, cursor, size)
-            && (0.0..32.0).contains(&rx)
-            && (0.0..32.0).contains(&ry)
+            && (0.0..32.0).contains(&rx) && (0.0..32.0).contains(&ry)
             && let Some((_, world)) = self.visible_worlds(worlds).nth(row)
         {
             let lines = if world.corrupted {
@@ -3382,9 +3239,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             } else if world.locked {
                 atlas.font.split(&red("selectWorld.locked"), 175.0)
             } else if world.incompatible.is_some() {
-                atlas
-                    .font
-                    .split(&red("selectWorld.incompatible.tooltip"), 175.0)
+                atlas.font.split(&red("selectWorld.incompatible.tooltip"), 175.0)
             } else if world.downgrade {
                 vec![
                     red("selectWorld.tooltip.fromNewerVersion1"),
@@ -3396,10 +3251,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             crate::ui::tooltip(batch, atlas, &lines, cursor);
             return;
         }
-        if !selected
-            .and_then(|i| worlds.get(i))
-            .is_some_and(|w| w.file_fixing)
-        {
+        if !selected.and_then(|i| worlds.get(i)).is_some_and(|w| w.file_fixing) {
             return;
         }
         let (x, y) = cursor;
@@ -3439,11 +3291,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         ctrl: bool,
         shift: bool,
     ) -> Option<bool> {
-        // The rules and the experiments take the keys, and so does the read
-        // that prepares the world.
-        if !ctrl
-            || self.preparing
-            || self.rules.get_mut().is_some()
+        if !ctrl || self.preparing || self.rules.get_mut().is_some()
             || self.experiments.get_mut().is_some()
             || self.confirm_experiments.get_mut().is_some()
         {
@@ -3478,27 +3326,21 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         }
         true
     }
-
     /// The action and whether to play `AbstractWidget.playButtonClickSound`.
     /// Navigation buttons can return `Action::None` while still sounding.
     pub fn click(&mut self, x: f32, y: f32, size: (f32, f32)) -> (Action, bool) {
         self.remember_direct_address();
-        // The game rules take the press in `press_rules`, which has the atlas.
-        if self.rules.get_mut().is_some()
-            || self.experiments.get_mut().is_some()
-            || self.confirm_experiments.get_mut().is_some()
-            || self.preparing
+        if self.rules.get_mut().is_some() || self.experiments.get_mut().is_some()
+            || self.confirm_experiments.get_mut().is_some() || self.preparing
         {
             return (Action::None, false);
         }
         let (w, h) = (size.0.ceil(), size.1.ceil());
-        // MenuTabBar: a new tab clears the focus and clicks.
         if let Some(tab) = create_world::tab_at(w, (x, y))
             && matches!(self.mode, Mode::Create { .. })
         {
             return (Action::None, self.select_create_tab(tab));
         }
-        // The SafetyScreen's box toggles where it was last drawn.
         if let Mode::MultiplayerWarning { check } = &mut self.mode {
             let [bx, by, bw, bh] = self.warning_check.get();
             if (bx..bx + bw).contains(&x) && (by..by + bh).contains(&y) {
@@ -3522,17 +3364,16 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         let hit = self
             .buttons(w, h)
             .into_iter()
-            .find(|b| b.enabled && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + 20.0)
+            .find(|b| {
+                b.enabled && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + 20.0
+            })
             .map(|b| b.id);
         if hit.is_some() {
             self.focused_button = hit;
         } else if matches!(
-            self.mode,
-            Mode::Multiplayer(
-                crate::multiplayer::Screen::Edit { .. } | crate::multiplayer::Screen::Friend { .. }
-            )
+            self.mode, Mode::Multiplayer(crate ::multiplayer::Screen::Edit { .. } | crate
+            ::multiplayer::Screen::Friend { .. })
         ) {
-            // A press on a text field takes the focus from the button.
             self.focused_button = None;
         }
         if matches!(self.mode, Mode::CreateBuffet { .. }) {
@@ -3547,7 +3388,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         }
         let action = self.click_action(x, y, (w, h), hit);
         self.drop_button_focus_for_field(hit);
-        // World list selection is silent; launching its selected entry sounds.
         let sound = hit.is_some() || matches!(action, Action::Play { .. });
         (action, sound)
     }
@@ -3559,12 +3399,15 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             self.focused_button = None;
         }
     }
-    fn click_action(&mut self, x: f32, y: f32, (w, h): (f32, f32), hit: Option<u8>) -> Action {
+    fn click_action(
+        &mut self,
+        x: f32,
+        y: f32,
+        (w, h): (f32, f32),
+        hit: Option<u8>,
+    ) -> Action {
         match (&mut self.mode, hit) {
             (Mode::Main, Some(1)) => {
-                // The title button is no longer part of the world-select screen.
-                // Clear it so Enter can activate the selected world after a
-                // mouse click opened Select World.
                 self.focused_button = None;
                 self.enter_singleplayer();
                 Action::None
@@ -3572,71 +3415,81 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             (Mode::Main, Some(2)) => Action::Quit,
             (Mode::Main, Some(140)) => sign_in_click(),
             (Mode::BanNotice(_), Some(id @ 120..=122)) => {
-                // BanNoticeScreens' callback: Open in Browser opens the link, Copy copies it
-                // and answers no; all of them run `next`.
                 self.next_ban_notice();
                 match id {
                     120 => Action::OpenUri(crate::ban_notice::SUSPENSION_HELP.to_owned()),
-                    121 => Action::CopyText(crate::ban_notice::SUSPENSION_HELP.to_owned()),
+                    121 => {
+                        Action::CopyText(crate::ban_notice::SUSPENSION_HELP.to_owned())
+                    }
                     _ => Action::None,
                 }
             }
             (Mode::Main, Some(4)) => {
-                // TitleScreen.init: SafetyScreen first, unless it was turned off.
                 self.mode = if self.skip_multiplayer_warning {
                     Mode::Multiplayer(crate::multiplayer::Screen::list(&self.saves))
                 } else {
-                    Mode::MultiplayerWarning { check: false }
+                    Mode::MultiplayerWarning {
+                        check: false,
+                    }
                 };
                 Action::None
             }
             (Mode::MultiplayerWarning { check }, Some(70)) => {
-                // SafetyScreen Proceed: the box saves the choice.
                 if *check {
                     self.skip_multiplayer_warning = true;
                 }
-                self.mode = Mode::Multiplayer(crate::multiplayer::Screen::list(&self.saves));
+                self.mode = Mode::Multiplayer(
+                    crate::multiplayer::Screen::list(&self.saves),
+                );
                 Action::None
             }
             (Mode::Main, Some(8)) => {
-                // The upload screen lists the game's own worlds (`saves`).
-                self.mode =
-                    Mode::Realms(crate::realms::Screen::with_saves(Some(self.saves.clone())));
+                self.mode = Mode::Realms(
+                    crate::realms::Screen::with_saves(Some(self.saves.clone())),
+                );
                 Action::None
             }
-            (Mode::Realms(screen), hit) => match screen.click(hit, x, y, (w, h)) {
-                crate::realms::Outcome::Back => {
-                    self.mode = Mode::Main;
-                    Action::None
+            (Mode::Realms(screen), hit) => {
+                match screen.click(hit, x, y, (w, h)) {
+                    crate::realms::Outcome::Back => {
+                        self.mode = Mode::Main;
+                        Action::None
+                    }
+                    crate::realms::Outcome::Connect(address) => {
+                        Action::Connect {
+                            address,
+                            lan: false,
+                        }
+                    }
+                    crate::realms::Outcome::OpenUri(uri) => Action::OpenUri(uri),
+                    crate::realms::Outcome::Copy(text) => Action::CopyText(text),
+                    crate::realms::Outcome::None => Action::None,
                 }
-                crate::realms::Outcome::Connect(address) => Action::Connect {
-                    address,
-                    lan: false,
-                },
-                crate::realms::Outcome::OpenUri(uri) => Action::OpenUri(uri),
-                crate::realms::Outcome::Copy(text) => Action::CopyText(text),
-                crate::realms::Outcome::None => Action::None,
-            },
+            }
             (Mode::MultiplayerWarning { .. }, Some(71)) => {
                 self.mode = Mode::Main;
                 Action::None
             }
-            (Mode::Multiplayer(_), hit) => match self.multiplayer_click(hit, x, y, (w, h)) {
-                crate::multiplayer::Outcome::Back => {
-                    self.mode = Mode::Main;
-                    Action::None
+            (Mode::Multiplayer(_), hit) => {
+                match self.multiplayer_click(hit, x, y, (w, h)) {
+                    crate::multiplayer::Outcome::Back => {
+                        self.mode = Mode::Main;
+                        Action::None
+                    }
+                    crate::multiplayer::Outcome::Connect { address, lan } => {
+                        Action::Connect { address, lan }
+                    }
+                    crate::multiplayer::Outcome::None => Action::None,
                 }
-                crate::multiplayer::Outcome::Connect { address, lan } => {
-                    Action::Connect { address, lan }
-                }
-                crate::multiplayer::Outcome::None => Action::None,
-            },
+            }
             (Mode::Main, Some(5)) => {
                 self.mode = Mode::Multiplayer(crate::multiplayer::Screen::friend(true));
                 Action::None
             }
             (Mode::Onboarding(_), Some(onboarding::SOUNDS)) => Action::Sounds,
-            (Mode::Onboarding(_), Some(onboarding::ACCESSIBILITY)) => Action::Accessibility,
+            (Mode::Onboarding(_), Some(onboarding::ACCESSIBILITY)) => {
+                Action::Accessibility
+            }
             (Mode::Onboarding(_), Some(onboarding::LANGUAGE)) => Action::Language,
             (Mode::Onboarding(_), Some(onboarding::CONTINUE)) => {
                 self.onboarding_close();
@@ -3661,31 +3514,22 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 let (world, stem_asked) = (world.clone(), stem.is_some());
                 self.after_prompt(world, stem_asked)
             }
-            // ConfirmScreen: Continue loads the world, Back (or Escape) leaves it closed.
-            (Mode::LowDiskSpace { world }, Some(94)) => Action::Play {
-                folder: world.folder.clone(),
-            },
+            (Mode::LowDiskSpace { world }, Some(94)) => {
+                Action::Play {
+                    folder: world.folder.clone(),
+                }
+            }
             (Mode::LowDiskSpace { .. }, Some(95)) => {
                 self.escape();
                 Action::None
             }
-            (
-                Mode::OptimizeConfirm {
-                    world, erase_cache, ..
-                },
-                Some(43),
-            ) => {
+            (Mode::OptimizeConfirm { world, erase_cache, .. }, Some(43)) => {
                 let (world, erase_cache) = (world.clone(), *erase_cache);
                 self.optimize_after_backup = Some(erase_cache);
                 self.start_backup(world);
                 Action::None
             }
-            (
-                Mode::OptimizeConfirm {
-                    world, erase_cache, ..
-                },
-                Some(44),
-            ) => {
+            (Mode::OptimizeConfirm { world, erase_cache, .. }, Some(44)) => {
                 let (world, erase_cache) = (world.clone(), *erase_cache);
                 self.begin_optimize(world, erase_cache);
                 Action::None
@@ -3695,7 +3539,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 Action::None
             }
             (Mode::Optimize { .. }, Some(46)) => {
-                // Cancel: `upgrader.cancel()`, then the callback with false.
                 if let Some(upgrader) = self.optimize.as_mut() {
                     upgrader.cancel();
                 }
@@ -3709,9 +3552,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             }
             (Mode::Select { .. }, Some(11)) => {
                 self.create_return_to_main = false;
-                // `CreateWorldScreen.openCreateWorldScreen`: the world
-                // generation data is read first, behind a loading screen;
-                // the game opens the create screen after (`preparing`).
                 self.preparing = true;
                 Action::None
             }
@@ -3725,13 +3565,11 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                             name: world.name.clone(),
                             world,
                             focused: true,
-                        }
+                        };
                     }
                     14 => self.mode = Mode::Delete { world },
                     _ => {
                         let level = Level::read(&self.saves.join(&world.folder));
-                        // WorldListEntry.recreateWorld: a world that will not read is an
-                        // AlertScreen over the list.
                         let Some(level) = level else {
                             self.mode = Mode::Error {
                                 message: lang::get_or(
@@ -3766,11 +3604,9 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 Action::None
             }
             (Mode::Select { .. }, None) => {
-                self.search_focused =
-                    (21.0..41.0).contains(&y) && (x - (w / 2.0).floor()).abs() < 100.0;
-                let Mode::Select { worlds, .. } = &self.mode else {
-                    unreachable!()
-                };
+                self.search_focused = (21.0..41.0).contains(&y)
+                    && (x - (w / 2.0).floor()).abs() < 100.0;
+                let Mode::Select { worlds, .. } = &self.mode else { unreachable!() };
                 let (top, bottom, left, content) = self.world_list(worlds, (w, h));
                 if self
                     .scroll
@@ -3789,9 +3625,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                         Some((index, world.clone(), rel))
                     });
                 if let Some((index, world, (rx, ry))) = chosen {
-                    // WorldListEntry.mouseClicked: the icon joins at once.
                     let on_icon = (0.0..32.0).contains(&rx) && (0.0..32.0).contains(&ry);
-                    // WorldListEntry.canInteract: only a world that can be played joins.
                     if (on_icon || *selected == Some(index)) && world.can_play() {
                         return self.play(world);
                     }
@@ -3806,7 +3640,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 let name = name.clone();
                 let result = match id {
                     30 => world_management::reset_icon(&self.saves, &world.folder),
-                    // iPhone and iPad: Share World (a backup, then the share sheet).
                     31 if cfg!(target_os = "ios") => {
                         self.share_after_backup = true;
                         self.start_backup(world);
@@ -3818,7 +3651,9 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                         return Action::None;
                     }
                     33 => {
-                        world_management::open_folder(&world_management::backups_path(&self.saves))
+                        world_management::open_folder(
+                            &world_management::backups_path(&self.saves),
+                        )
                     }
                     34 => {
                         self.mode = Mode::OptimizeConfirm {
@@ -3845,8 +3680,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 Action::None
             }
             (Mode::Edit { focused, .. }, None) => {
-                *focused = y >= edit_top(h) + 39.0
-                    && y < edit_top(h) + 59.0
+                *focused = y >= edit_top(h) + 39.0 && y < edit_top(h) + 59.0
                     && (x - (w / 2.0).floor()).abs() < 100.0;
                 Action::None
             }
@@ -3859,8 +3693,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 Action::None
             }
             (Mode::Recover { world, .. }, Some(90)) => {
-                // attemptRestore: the world is backed up first (`makeBackupAndShowToast`), and the
-                // restore runs once that is done.
                 let world = world.clone();
                 self.restore_after_backup = true;
                 self.start_backup(world);
@@ -3878,7 +3710,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 self.mode = *return_to.clone();
                 Action::None
             }
-            // CreateWorldScreen.openGameRulesScreen over a copy of the rules.
             (Mode::Create { options, .. }, Some(29)) => {
                 let rules = options
                     .rules
@@ -3886,15 +3717,8 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 *self.rules.get_mut() = Some(RulesScreen::for_creation(&rules));
                 Action::None
             }
-            // CreateBuffetWorldScreen for the single-biome preset.
             (
-                Mode::Create {
-                    name,
-                    seed,
-                    creative,
-                    focus,
-                    options,
-                },
+                Mode::Create { name, seed, creative, focus, options },
                 Some(26),
             ) if options.world_type == crate::save::WorldPreset::SingleBiomeSurface => {
                 let buffet = buffet::State::new(&self.resources, &options.single_biome);
@@ -3908,18 +3732,11 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 };
                 Action::None
             }
-            // CreateFlatWorldScreen for the flat preset.
-            (
-                Mode::Create {
-                    name,
-                    seed,
-                    creative,
-                    focus,
-                    options,
-                },
-                Some(26),
-            ) => {
-                let flat = flat::State::new(&self.resources, options.flat_settings.clone());
+            (Mode::Create { name, seed, creative, focus, options }, Some(26)) => {
+                let flat = flat::State::new(
+                    &self.resources,
+                    options.flat_settings.clone(),
+                );
                 self.mode = Mode::CreateFlat {
                     name: name.clone(),
                     seed: seed.clone(),
@@ -3931,19 +3748,20 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 Action::None
             }
             (
-                Mode::Create {
-                    creative, options, ..
-                },
+                Mode::Create { creative, options, .. },
                 Some(id),
             ) if !matches!(id, 21 | 22 | 30 | 31) => {
                 options.press(id, creative);
                 Action::None
             }
-            // CreateWorldScreen.openExperimentsScreen: the feature packs the
-            // jar ships, switched on or off.
             (Mode::Create { options, .. }, Some(30)) => {
-                let flags = experiments::repository_flags(&self.resources, &options.data_packs);
-                *self.experiments.get_mut() = Some(experiments::ExperimentsScreen::new(flags));
+                let flags = experiments::repository_flags(
+                    &self.resources,
+                    &options.data_packs,
+                );
+                *self.experiments.get_mut() = Some(
+                    experiments::ExperimentsScreen::new(flags),
+                );
                 Action::None
             }
             (Mode::Create { .. }, Some(21)) => self.create_action(),
@@ -3974,7 +3792,9 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         }
     }
     /// The focused text field, its id and maximum length (copy and paste).
-    pub fn focused_field(&mut self) -> Option<(crate::clipboard::FieldId, &mut String, usize)> {
+    pub fn focused_field(
+        &mut self,
+    ) -> Option<(crate::clipboard::FieldId, &mut String, usize)> {
         if self.rules.get_mut().is_some() {
             return None;
         }
@@ -3986,7 +3806,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     }
     /// Whether the focused field edits at its cursor.
     pub fn has_caret_field(&mut self) -> bool {
-        // The game rules' boxes edit themselves (`edit_field`).
         if let Some(rules) = self.rules.get_mut() {
             return rules.typing();
         }
@@ -3998,9 +3817,11 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             rules.edit(f);
             return rules.typing();
         }
-        let Some((id, value, max)) =
-            caret_field(&mut self.mode, self.search_focused, &mut self.search)
-        else {
+        let Some((id, value, max)) = caret_field(
+            &mut self.mode,
+            self.search_focused,
+            &mut self.search,
+        ) else {
             return false;
         };
         let before = value.clone();
@@ -4012,7 +3833,10 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     }
     /// The ordinary focused caret field for native character transactions.
     /// Preparing screens and game-rule editors retain their specialized validators.
-    pub fn edit_focused_text_field(&mut self, f: impl FnOnce(&mut crate::ui::EditBox)) -> bool {
+    pub fn edit_focused_text_field(
+        &mut self,
+        f: impl FnOnce(&mut crate::ui::EditBox),
+    ) -> bool {
         if self.preparing || self.rules.get_mut().is_some() {
             return false;
         }
@@ -4020,7 +3844,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     }
     /// EditBox.charTyped / insertText at the cursor.
     pub fn type_text(&mut self, text: &str) {
-        // `GenericMessageScreen`: no field takes input during the read.
         if self.preparing {
             return;
         }
@@ -4030,7 +3853,12 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         self.field_key(winit::keyboard::KeyCode::Backspace, false, false);
     }
     /// EditBox.keyPressed: moving and deleting in the focused field.
-    pub fn field_key(&mut self, key: winit::keyboard::KeyCode, ctrl: bool, shift: bool) -> bool {
+    pub fn field_key(
+        &mut self,
+        key: winit::keyboard::KeyCode,
+        ctrl: bool,
+        shift: bool,
+    ) -> bool {
         if self.preparing {
             return false;
         }
@@ -4053,10 +3881,14 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         let x = (w / 2.0).floor() - 100.0;
         match &self.mode {
             Mode::Select { .. } if self.search_focused => Some([x, 21.0, 200.0, 20.0]),
-            Mode::Edit { focused: true, .. } => Some([x, edit_top(h) + 39.0, 200.0, 20.0]),
-            Mode::Create { focus, options, .. } => create_world::field_rect(w, h, options.tab)
-                .filter(|(id, _)| id == focus)
-                .map(|(_, rect)| rect),
+            Mode::Edit { focused: true, .. } => {
+                Some([x, edit_top(h) + 39.0, 200.0, 20.0])
+            }
+            Mode::Create { focus, options, .. } => {
+                create_world::field_rect(w, h, options.tab)
+                    .filter(|(id, _)| id == focus)
+                    .map(|(_, rect)| rect)
+            }
             Mode::Multiplayer(screen) => screen.focused_box((w, h)),
             Mode::Realms(screen) => screen.focused_box((w, h)),
             Mode::CreateBuffet { buffet, .. } if buffet.query_focused => {
@@ -4084,7 +3916,11 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         if !crate::ui::hovered((x, y), fx, fy, fw, fh) {
             return;
         }
-        if let Some(field) = caret_field(&mut self.mode, self.search_focused, &mut self.search) {
+        if let Some(field) = caret_field(
+            &mut self.mode,
+            self.search_focused,
+            &mut self.search,
+        ) {
             self.caret.get_mut().press(atlas, field, rect, x, shift);
         }
     }
@@ -4093,7 +3929,11 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         if self.rules.get_mut().is_some() {
             return;
         }
-        if let Some(field) = caret_field(&mut self.mode, self.search_focused, &mut self.search) {
+        if let Some(field) = caret_field(
+            &mut self.mode,
+            self.search_focused,
+            &mut self.search,
+        ) {
             self.caret.get_mut().drag(atlas, field, x);
         }
     }
@@ -4103,23 +3943,14 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     }
     /// Clipboard replacements also invalidate a selection in the filtered list.
     pub fn search_changed(&mut self) {
-        if self.search_focused
-            && let Mode::Select { selected, .. } = &mut self.mode
-        {
+        if self.search_focused && let Mode::Select { selected, .. } = &mut self.mode {
             *selected = None;
             self.scroll.set(crate::ui::Scroll::default());
-            // WorldSelectionList.notifyListUpdated: the filtered list is
-            // narrated at once.
             crate::widgets::narrate_now();
         }
     }
     pub fn confirm_edit(&mut self) {
-        let Mode::Edit {
-            world,
-            name,
-            focused: true,
-        } = &self.mode
-        else {
+        let Mode::Edit { world, name, focused: true } = &self.mode else {
             return;
         };
         if name.trim().is_empty() {
@@ -4169,12 +4000,14 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 let sound = matches!(action, Action::Create { .. });
                 (action, sound)
             }
-            Mode::Multiplayer(screen) => match screen.confirm() {
-                crate::multiplayer::Outcome::Connect { address, lan } => {
-                    (Action::Connect { address, lan }, true)
+            Mode::Multiplayer(screen) => {
+                match screen.confirm() {
+                    crate::multiplayer::Outcome::Connect { address, lan } => {
+                        (Action::Connect { address, lan }, true)
+                    }
+                    _ => (Action::None, false),
                 }
-                _ => (Action::None, false),
-            },
+            }
             _ => (Action::None, false),
         }
     }
@@ -4222,13 +4055,14 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         }
         let (w, h) = size;
         let buttons = self.buttons(w, h);
-        let enabled: Vec<u8> = buttons.iter().filter(|b| b.enabled).map(|b| b.id).collect();
-
+        let enabled: Vec<u8> = buttons
+            .iter()
+            .filter(|b| b.enabled)
+            .map(|b| b.id)
+            .collect();
         match &mut self.mode {
             Mode::Select { .. } => {
                 if self.search_focused {
-                    // Tab leaves the search box for the world list, where the
-                    // arrow keys pick a row and Enter or Space joins it.
                     self.search_focused = false;
                     self.focused_button = None;
                 } else if let Some(cur) = self.focused_button {
@@ -4250,7 +4084,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 } else {
                     enabled.first().copied()
                 } {
-                    // The list had focus: Tab moves on to the buttons.
                     self.focused_button = Some(first);
                 } else {
                     self.search_focused = true;
@@ -4350,7 +4183,12 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         }
     }
     /// 2D spatial arrow key navigation across enabled buttons.
-    pub fn arrow_key(&mut self, key: winit::keyboard::KeyCode, size: (f32, f32), shift: bool) {
+    pub fn arrow_key(
+        &mut self,
+        key: winit::keyboard::KeyCode,
+        size: (f32, f32),
+        shift: bool,
+    ) {
         use winit::keyboard::KeyCode;
         if self.rules.get_mut().is_some() {
             return;
@@ -4365,8 +4203,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         {
             return;
         }
-        if self.list_focused()
-            && self.focused_button.is_none()
+        if self.list_focused() && self.focused_button.is_none()
             && let Mode::Select { worlds, selected } = &mut self.mode
         {
             let len = worlds.len();
@@ -4433,10 +4270,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     /// the superflat and single-biome ones, where a selected row only sits there. On the world
     /// list the controller leaves it to A.
     pub fn focus_selects_row(&self) -> bool {
-        matches!(
-            self.mode,
-            Mode::CreateFlat { .. } | Mode::CreateBuffet { .. }
-        )
+        matches!(self.mode, Mode::CreateFlat { .. } | Mode::CreateBuffet { .. })
     }
     /// The focus landed on the list row at `point`
     /// (`AbstractSelectionList.setFocused`): it is selected, never joined,
@@ -4447,7 +4281,9 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         }
         match &mut self.mode {
             Mode::CreateFlat { flat, .. } => return flat::focus_row(flat, point, size),
-            Mode::CreateBuffet { buffet, .. } => return buffet::focus_row(buffet, point, size),
+            Mode::CreateBuffet { buffet, .. } => {
+                return buffet::focus_row(buffet, point, size);
+            }
             _ => {}
         }
         let Mode::Select { worlds, .. } = &self.mode else {
@@ -4496,7 +4332,9 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         }
     }
     pub(crate) fn remember_direct_address(&mut self) {
-        if let Mode::Multiplayer(crate::multiplayer::Screen::Direct { address }) = &self.mode {
+        if let Mode::Multiplayer(crate::multiplayer::Screen::Direct { address }) = &self
+            .mode
+        {
             self.last_server.clone_from(address);
         }
     }
@@ -4518,8 +4356,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             return crate::multiplayer::Outcome::None;
         };
         let outcome = screen.click(hit, x, y, size, &self.saves);
-        if hit == Some(41)
-            && let crate::multiplayer::Screen::Direct { address } = screen
+        if hit == Some(41) && let crate::multiplayer::Screen::Direct { address } = screen
         {
             address.clone_from(&self.last_server);
         }
@@ -4527,7 +4364,12 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     }
     /// A left press on the game rules (they need the atlas for text): whether
     /// it lands on a button, for its sound.
-    pub fn press_rules(&mut self, atlas: &HudAtlas, cursor: (f32, f32), size: (f32, f32)) -> bool {
+    pub fn press_rules(
+        &mut self,
+        atlas: &HudAtlas,
+        cursor: (f32, f32),
+        size: (f32, f32),
+    ) -> bool {
         let size = (size.0.ceil(), size.1.ceil());
         if self.confirm_experiments.borrow().is_some() {
             let click = self
@@ -4537,11 +4379,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 .and_then(|s| s.click(atlas, cursor, size));
             match click {
                 Some(confirm_experiments::Click::Details) => {
-                    self.confirm_experiments
-                        .borrow_mut()
-                        .as_mut()
-                        .unwrap()
-                        .details = true;
+                    self.confirm_experiments.borrow_mut().as_mut().unwrap().details = true;
                     return true;
                 }
                 Some(confirm_experiments::Click::Proceed) => {
@@ -4550,9 +4388,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                         .borrow_mut()
                         .take()
                         .map(|s| s.pending);
-                    // `tryApplyNewDataPacks` accepted: the packs apply, and
-                    // their data is read again (`applyNewPackConfig`'s load
-                    // screen).
                     if let Some(pending) = pending {
                         self.set_data_packs(pending);
                         self.preparing = true;
@@ -4564,14 +4399,13 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     let in_details = screen.as_ref().is_some_and(|s| s.details);
                     drop(screen);
                     if in_details {
-                        self.confirm_experiments
+                        self
+                            .confirm_experiments
                             .borrow_mut()
                             .as_mut()
                             .unwrap()
                             .details = false;
                     } else {
-                        // `onAbort`: the confirm declines, the Data Packs
-                        // screen reopens (the game side holds the folder).
                         self.confirm_experiments.borrow_mut().take();
                         self.reopen_data_packs = true;
                     }
@@ -4587,8 +4421,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 .as_ref()
                 .and_then(|s| s.click(atlas, cursor, size));
             match click {
-                // ExperimentsScreen: a switch only flips the screen's own
-                // list; the selection is written back when Done is pressed.
                 Some(experiments::Click::Switch(i)) => {
                     if let Some(f) = self
                         .experiments
@@ -4601,17 +4433,18 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     return true;
                 }
                 Some(experiments::Click::Outcome(outcome)) => {
-                    // ExperimentsScreen.onDone: the other packs keep their
-                    // order, the selected features are appended in reverse
-                    // screen order. Cancel drops the switches.
                     if outcome == experiments::Outcome::Done
                         && let Mode::Create { options, .. } = &mut self.mode
-                        && let Some(flags) = self.experiments.borrow().as_ref().map(|s| {
-                            s.flags
-                                .iter()
-                                .map(|f| (f.id.clone(), f.enabled))
-                                .collect::<Vec<_>>()
-                        })
+                        && let Some(flags) = self
+                            .experiments
+                            .borrow()
+                            .as_ref()
+                            .map(|s| {
+                                s.flags
+                                    .iter()
+                                    .map(|f| (f.id.clone(), f.enabled))
+                                    .collect::<Vec<_>>()
+                            })
                     {
                         for (id, _) in &flags {
                             options.data_packs.retain(|p| p != id);
@@ -4621,8 +4454,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                         }
                     }
                     *self.experiments.get_mut() = None;
-                    // `applyNewPackConfig`'s load screen: the data is read
-                    // again for the packs the screen picked (Done only).
                     if outcome == experiments::Outcome::Done {
                         self.preparing = true;
                     }
@@ -4645,7 +4476,10 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     /// rules (`setGameRules`), Cancel drops them.
     fn close_rules(&mut self, exit: Exit) {
         *self.rules.get_mut() = None;
-        if let (Exit::Apply(changes), Mode::Create { options, .. }) = (exit, &mut self.mode) {
+        if let (Exit::Apply(changes), Mode::Create { options, .. }) = (
+            exit,
+            &mut self.mode,
+        ) {
             options.rules = options
                 .rules
                 .copy_with_features(&options.enabled_features(&self.resources));
@@ -4668,10 +4502,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     /// as soon as the title is showing.
     fn poll_account(&mut self) {
         use crate::ban_notice::{AccountStatus, initial_notices};
-        use std::sync::{
-            OnceLock,
-            atomic::{AtomicBool, Ordering},
-        };
+        use std::sync::{OnceLock, atomic::{AtomicBool, Ordering}};
         static STATUS: OnceLock<AccountStatus> = OnceLock::new();
         static STARTED: AtomicBool = AtomicBool::new(false);
         static QUEUED: AtomicBool = AtomicBool::new(false);
@@ -4694,16 +4525,13 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         };
         self.allows_multiplayer = status.allows_multiplayer();
         if !QUEUED.swap(true, Ordering::Relaxed) {
-            self.ban_queue
-                .extend(initial_notices(status, &session.name));
+            self.ban_queue.extend(initial_notices(status, &session.name));
         }
         if matches!(self.mode, Mode::Main) {
             self.next_ban_notice();
         }
     }
     pub fn escape(&mut self) {
-        // GenericMessageScreen.shouldCloseOnEsc is false: the preparing
-        // read takes no input, the player's options survive it.
         if self.preparing {
             return;
         }
@@ -4721,20 +4549,15 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             return;
         }
         self.remember_direct_address();
-        if let Mode::Multiplayer(screen) = &mut self.mode
-            && !screen.escape(&self.saves)
+        if let Mode::Multiplayer(screen) = &mut self.mode && !screen.escape(&self.saves)
         {
             return;
         }
-        if let Mode::Realms(screen) = &mut self.mode
-            && !screen.escape()
-        {
+        if let Mode::Realms(screen) = &mut self.mode && !screen.escape() {
             return;
         }
         match &self.mode {
-            // OptimizeWorldScreen: `shouldCloseOnEsc` is false; the Backup wait takes no input.
             Mode::Backup { .. } | Mode::Optimize { .. } => {}
-            // BackupConfirmScreen.keyPressed: Escape runs `onCancel`, the Edit World screen again.
             Mode::OptimizeConfirm { world, name, .. } => {
                 self.mode = Mode::Edit {
                     world: world.clone(),
@@ -4753,8 +4576,10 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             }
             Mode::Error { return_to, .. } => self.mode = *return_to.clone(),
             Mode::CreateFlat { .. } => {
-                if matches!(&self.mode, Mode::CreateFlat { flat, .. } if flat.page == flat::Page::Presets)
-                {
+                if matches!(
+                    & self.mode, Mode::CreateFlat { flat, .. } if flat.page ==
+                    flat::Page::Presets
+                ) {
                     if let Mode::CreateFlat { flat, .. } = &mut self.mode {
                         flat.back_to_layers();
                     }
@@ -4764,9 +4589,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             }
             Mode::CreateBuffet { .. } => self.close_buffet(false),
             Mode::Create { .. } => self.cancel_create(),
-            // Screen.keyPressed: Escape closes the screen, which fades out.
             Mode::Onboarding(_) => self.onboarding_close(),
-            // ConfirmScreen.keyPressed: Escape answers no, which runs `next`.
             Mode::BanNotice(_) => self.next_ban_notice(),
             _ => self.mode = Mode::Main,
         }
@@ -4774,22 +4597,24 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     /// `JoinMultiplayerScreen.keyPressed`: F5 refreshes the server list as
     /// Refresh does (`refreshServerList`).
     pub fn refresh_servers(&mut self) {
-        if let Mode::Multiplayer(screen @ crate::multiplayer::Screen::List { .. }) = &mut self.mode
+        if let Mode::Multiplayer(screen @ crate::multiplayer::Screen::List { .. }) = &mut self
+            .mode
         {
             *screen = crate::multiplayer::Screen::list(&self.saves);
         }
     }
 }
 fn centered(atlas: &HudAtlas, batch: &mut HudBatch, text: &str, y: f32, color: u32) {
-    batch.text(
-        atlas,
-        text,
-        (batch.width.ceil() / 2.0).floor()
-            - (HudBatch::text_width(atlas, text).ceil() / 2.0).floor(),
-        y,
-        color,
-        true,
-    );
+    batch
+        .text(
+            atlas,
+            text,
+            (batch.width.ceil() / 2.0).floor()
+                - (HudBatch::text_width(atlas, text).ceil() / 2.0).floor(),
+            y,
+            color,
+            true,
+        );
 }
 fn wrapped(atlas: &HudAtlas, text: &str, width: f32) -> Vec<String> {
     atlas
@@ -4814,35 +4639,31 @@ fn caret_field<'a>(
 ) -> Option<(crate::clipboard::FieldId, &'a mut String, usize)> {
     match mode {
         Mode::Select { .. } if search_focused => Some((SEARCH, search, 50)),
-        Mode::Edit {
-            name,
-            focused: true,
-            ..
-        } => Some((EDIT_NAME, name, 32)),
-        Mode::Create {
-            name, seed, focus, ..
-        } => match focus {
-            0 => Some((WORLD_NAME, name, 32)),
-            1 => Some((WORLD_SEED, seed, 32)),
-            _ => None,
-        },
+        Mode::Edit { name, focused: true, .. } => Some((EDIT_NAME, name, 32)),
+        Mode::Create { name, seed, focus, .. } => {
+            match focus {
+                0 => Some((WORLD_NAME, name, 32)),
+                1 => Some((WORLD_SEED, seed, 32)),
+                _ => None,
+            }
+        }
         Mode::Multiplayer(screen) => screen.focused_text(),
         Mode::Realms(screen) => screen.focused_text(),
-        Mode::CreateFlat { flat, .. } if flat.page == flat::Page::Presets && flat.share_focused => {
+        Mode::CreateFlat {
+            flat,
+            ..
+        } if flat.page == flat::Page::Presets && flat.share_focused => {
             Some((FLAT_SHARE, &mut flat.share, 1230))
         }
-        // CreateBuffetWorldScreen's search box.
         Mode::CreateBuffet { buffet, .. } if buffet.query_focused => {
             Some((buffet::SEARCH, &mut buffet.query, 50))
         }
         _ => None,
     }
 }
-
 #[cfg(test)]
 mod classic_tests {
     use super::*;
-
     /// Tab is how a keyboard player reaches the world list: from the search
     /// box it hands focus to the list (where the arrow keys pick a row and
     /// Enter joins it), and from the list it moves on to the buttons.
@@ -4859,18 +4680,14 @@ mod classic_tests {
         title.search_focused = true;
         title.focused_button = None;
         title.tab_dir(false, (854.0, 480.0));
-        assert!(!title.search_focused, "the search box lets go");
+        assert!(! title.search_focused, "the search box lets go");
         assert!(
             title.focused_button.is_none() && title.list_focused(),
             "the world list has focus"
         );
         title.tab_dir(false, (854.0, 480.0));
-        assert!(
-            title.focused_button.is_some(),
-            "the next Tab reaches the buttons"
-        );
+        assert!(title.focused_button.is_some(), "the next Tab reaches the buttons");
     }
-
     /// Vanilla: clicking an EditBox focuses it, so a button focused earlier stops
     /// reacting to Space (which the box types).
     #[test]
@@ -4887,7 +4704,6 @@ mod classic_tests {
             options: WorldOptions::default(),
         };
         title.focused_button = Some(1);
-        // A click inside the name field hits no button and focuses the field.
         let (_, [fx, fy, fw, fh]) = create_world::field_rect(854.0, 480.0, 0).unwrap();
         let (action, _) = title.click(fx + fw / 2.0, fy + fh / 2.0, (854.0, 480.0));
         assert!(matches!(action, Action::None));
@@ -4899,7 +4715,6 @@ mod classic_tests {
             _ => unreachable!(),
         }
     }
-
     #[test]
     fn ban_notices_chain_into_the_title_and_gate_multiplayer() {
         use crate::ban_notice::{BanDetails, Notice};
@@ -4908,17 +4723,11 @@ mod classic_tests {
             Path::new("/nonexistent/horizon-test-resources"),
         );
         let multiplayer = |title: &Title| {
-            title
-                .buttons(427.0, 240.0)
-                .into_iter()
-                .find(|b| b.id == 4)
-                .unwrap()
-                .enabled
+            title.buttons(427.0, 240.0).into_iter().find(|b| b.id == 4).unwrap().enabled
         };
-        assert!(multiplayer(&title));
+        assert!(multiplayer(& title));
         title.allows_multiplayer = false;
-        assert!(!multiplayer(&title));
-        // Gui.buildInitialScreens: each notice runs `next`, the last one opens the title.
+        assert!(! multiplayer(& title));
         let ban = BanDetails {
             expires_ms: None,
             reason: None,
@@ -4928,31 +4737,24 @@ mod classic_tests {
         title.mode = Mode::BanNotice(Notice::Multiplayer(ban));
         assert_eq!(title.buttons(427.0, 240.0).len(), 3);
         title.escape();
-        assert!(matches!(&title.mode, Mode::BanNotice(Notice::Name(n)) if n == "Steve"));
+        assert!(
+            matches!(& title.mode, Mode::BanNotice(Notice::Name(n)) if n == "Steve")
+        );
         title.escape();
         assert!(matches!(title.mode, Mode::BanNotice(Notice::Skin)));
         title.next_ban_notice();
         assert!(matches!(title.mode, Mode::Main));
     }
-
     #[test]
     fn the_bottom_text_button_opens_the_credits() {
-        // TitleScreen.init's PlainTextButton: a press inside its drawn rect.
         let mut title = Title::new(
             PathBuf::new(),
             Path::new("/nonexistent/horizon-test-resources"),
         );
         title.credits_button.set([300.0, 230.0, 120.0, 10.0]);
-        assert_eq!(
-            title.click(310.0, 235.0, (427.0, 240.0)),
-            (Action::Credits, true)
-        );
-        assert_eq!(
-            title.click(310.0, 225.0, (427.0, 240.0)),
-            (Action::None, false)
-        );
+        assert_eq!(title.click(310.0, 235.0, (427.0, 240.0)), (Action::Credits, true));
+        assert_eq!(title.click(310.0, 225.0, (427.0, 240.0)), (Action::None, false));
     }
-
     #[test]
     fn classic_main_menu_icons_route_language_and_accessibility() {
         let mut title = Title::new(
@@ -4970,52 +4772,40 @@ mod classic_tests {
             ] {
                 let b = buttons.iter().find(|b| b.id == id).unwrap();
                 assert_eq!(
-                    (b.x, b.y, b.w, b.enabled, b.icon),
-                    (x, y + 72.0, 20.0, enabled, Some((icon, 15.0)))
+                    (b.x, b.y, b.w, b.enabled, b.icon), (x, y + 72.0, 20.0, enabled,
+                    Some((icon, 15.0)))
                 );
                 assert_eq!(
-                    title.click(x + 10.0, y + 82.0, (w, h)),
-                    match id {
-                        6 => (Action::Language, true),
-                        7 => (Action::Accessibility, true),
-                        _ => (Action::None, true),
-                    }
+                    title.click(x + 10.0, y + 82.0, (w, h)), match id { 6 =>
+                    (Action::Language, true), 7 => (Action::Accessibility, true), _ =>
+                    (Action::None, true), }
                 );
                 if id == 5 {
-                    assert!(matches!(
-                        title.mode,
-                        Mode::Multiplayer(crate::multiplayer::Screen::Friend { .. })
-                    ));
+                    assert!(
+                        matches!(title.mode, Mode::Multiplayer(crate
+                        ::multiplayer::Screen::Friend { .. }))
+                    );
                     title.mode = Mode::Main;
                 }
             }
             for id in [2, 3] {
-                assert_eq!(buttons.iter().find(|b| b.id == id).unwrap().y, y + 96.0);
+                assert_eq!(buttons.iter().find(| b | b.id == id).unwrap().y, y + 96.0);
             }
-            // The four-pixel gaps around icons must not activate a button.
-            assert_eq!(
-                title.click(cx + 12.0, y + 82.0, (w, h)),
-                (Action::None, false)
-            );
-            assert_eq!(
-                title.click(cx + 24.0, y + 92.0, (w, h)),
-                (Action::None, false)
-            );
+            assert_eq!(title.click(cx + 12.0, y + 82.0, (w, h)), (Action::None, false));
+            assert_eq!(title.click(cx + 24.0, y + 92.0, (w, h)), (Action::None, false));
         }
     }
-
     #[test]
     fn splash_selection_filters_the_forbidden_hash_and_has_no_fallback() {
         let hidden = "This message will never appear on the splash screen, isn't that weird?";
         assert_eq!(
-            horizon_core::random::java_string_hash(hidden.encode_utf16()),
-            125780783
+            horizon_core::random::java_string_hash(hidden.encode_utf16()), 125780783
         );
         let text = format!("\n First! \r\n{hidden}\nSecond!\n");
         for index in 0..6 {
             assert_eq!(
-                choose_splash(&text, index, (10, 15)).as_deref(),
-                Some(["", "First!", "Second!"][index % 3])
+                choose_splash(& text, index, (10, 15)).as_deref(), Some(["", "First!",
+                "Second!"] [index % 3])
             );
         }
         assert_eq!(choose_splash(" \r\n", 42, (10, 15)).as_deref(), Some(""));
@@ -5023,7 +4813,6 @@ mod classic_tests {
             assert_eq!(choose_splash(text, 42, (10, 15)), None);
         }
     }
-
     #[test]
     fn special_date_splashes_override_resources_even_when_the_list_is_empty() {
         for (date, expected) in [
@@ -5036,7 +4825,6 @@ mod classic_tests {
             }
         }
     }
-
     #[test]
     fn classic_logo_and_icon_geometry_matches_minecraft() {
         let root = Path::new("/nonexistent/horizon-test-resources");
@@ -5050,23 +4838,31 @@ mod classic_tests {
             h: 256,
         };
         atlas.sprites.insert("gui/title/minecraft".into(), r);
-        atlas.sprites.insert(
-            "gui/title/edition".into(),
-            crate::hud::Rect { w: 128, h: 16, ..r },
-        );
+        atlas
+            .sprites
+            .insert(
+                "gui/title/edition".into(),
+                crate::hud::Rect {
+                    w: 128,
+                    h: 16,
+                    ..r
+                },
+            );
         for (i, icon) in ["friends/friends", "icon/language", "icon/accessibility"]
             .into_iter()
             .enumerate()
         {
-            atlas.sprites.insert(
-                format!("gui/sprites/{icon}"),
-                crate::hud::Rect {
-                    u0: 0.25 + i as f32 * 0.125,
-                    w: 15,
-                    h: 15,
-                    ..r
-                },
-            );
+            atlas
+                .sprites
+                .insert(
+                    format!("gui/sprites/{icon}"),
+                    crate::hud::Rect {
+                        u0: 0.25 + i as f32 * 0.125,
+                        w: 15,
+                        h: 15,
+                        ..r
+                    },
+                );
         }
         let mut title = Title::new(PathBuf::new(), root);
         title.splash = Some("Visible splash!".into());
@@ -5091,42 +4887,35 @@ mod classic_tests {
             let y = (batch.height / 4.0).floor() + 48.0 + 72.0 + 3.0;
             assert_eq!(quad[0].pos, [x, y]);
             assert_eq!(quad[2].pos, [x + 15.0, y + 15.0]);
-            assert!(quad.iter().all(|v| v.color == u32::MAX));
+            assert!(quad.iter().all(| v | v.color == u32::MAX));
         }
         assert!(
-            batch.vertices[12..]
-                .iter()
-                .any(|v| v.color == rgba(255, 255, 0, 255))
+            batch.vertices[12..].iter().any(| v | v.color == rgba(255, 255, 0, 255))
         );
         let settings = crate::settings::Settings::parse("hideSplashTexts:true\n");
         for (hide_splash, splash) in [
-            (
-                settings.file.bool("hideSplashTexts"),
-                Some("Hidden splash!".into()),
-            ),
+            (settings.file.bool("hideSplashTexts"), Some("Hidden splash!".into())),
             (false, None),
         ] {
             title.splash = splash;
             let mut hidden = HudBatch::new([1920, 1080]);
             title.draw(&atlas, &mut hidden, (0.0, 0.0), hide_splash);
             assert!(
-                !hidden
-                    .vertices
-                    .iter()
-                    .any(|v| v.color == rgba(255, 255, 0, 255))
+                ! hidden.vertices.iter().any(| v | v.color == rgba(255, 255, 0, 255))
             );
         }
     }
 }
-
 /// The title screen's account button on iPhone and iPad (`msa`): what it says now.
 fn sign_in_label() -> String {
     use crate::msa::State;
     match crate::msa::state() {
-        State::Idle => match crate::auth::current() {
-            Some(session) => format!("Signed in: {} (tap to sign out)", session.name),
-            None => "Sign In with Microsoft".into(),
-        },
+        State::Idle => {
+            match crate::auth::current() {
+                Some(session) => format!("Signed in: {} (tap to sign out)", session.name),
+                None => "Sign In with Microsoft".into(),
+            }
+        }
         State::Starting => "Getting a sign-in code...".into(),
         State::Code(code) => format!("Code {}: tap, then paste it", code.user_code),
         State::Finishing => "Signing in...".into(),
@@ -5135,7 +4924,6 @@ fn sign_in_label() -> String {
         State::Failed(why) => format!("Failed: {why}"),
     }
 }
-
 /// A tap on that button: start the sign-in, open the code's page (with the code on the
 /// clipboard), or sign out.
 fn sign_in_click() -> Action {
@@ -5150,9 +4938,7 @@ fn sign_in_click() -> Action {
             Action::None
         }
         State::Code(code) => {
-            // The code goes on the clipboard, to paste on the page that opens.
-            #[cfg(target_os = "ios")]
-            horizon_ios::copy_text(&code.user_code);
+            #[cfg(target_os = "ios")] horizon_ios::copy_text(&code.user_code);
             Action::OpenUri(code.link())
         }
         State::Starting | State::Finishing | State::Done(_) => Action::None,

@@ -11,22 +11,13 @@ use horizon_assets::{
     },
     model::Direction,
 };
-use horizon_core::{
-    position::BlockPos,
-    random::{LegacyRandom, position_seed},
-};
-use horizon_world::{
-    chunk::BlockState,
-    registry::{BlockRegistry, BlockStateId},
-};
+use horizon_core::{position::BlockPos, random::{LegacyRandom, position_seed}};
+use horizon_world::{chunk::BlockState, registry::{BlockRegistry, BlockStateId}};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
-    path::Path,
-    sync::OnceLock,
+    fs, path::Path, sync::OnceLock,
 };
-
 /// `prepareQuadShape`: the quad's bounds, whether it is partial (smaller than
 /// the block face) and whether it is cubic (flush with the block boundary, or
 /// flat on a full collision shape). A function of the quad's positions and the
@@ -42,7 +33,6 @@ pub struct QuadShape {
 }
 impl QuadShape {
     pub fn new(positions: &[[f32; 3]; 4], face: Direction, full: bool) -> Self {
-        // `SizeInfo` indices into the face shape.
         const DOWN: usize = 0;
         const UP: usize = 1;
         const NORTH: usize = 2;
@@ -69,13 +59,18 @@ impl QuadShape {
             bounds[index + 6] = 1.0 - value;
         }
         let (lo, hi) = (1.0e-4f32, 0.9999f32);
-        let partial =
-            |a: usize, b: usize| min[a] >= lo || min[b] >= lo || max[a] <= hi || max[b] <= hi;
+        let partial = |a: usize, b: usize| {
+            min[a] >= lo || min[b] >= lo || max[a] <= hi || max[b] <= hi
+        };
         let (partial, cubic) = match face {
             Direction::Down => (partial(0, 2), min[1] == max[1] && (min[1] < lo || full)),
             Direction::Up => (partial(0, 2), min[1] == max[1] && (max[1] > hi || full)),
-            Direction::North => (partial(0, 1), min[2] == max[2] && (min[2] < lo || full)),
-            Direction::South => (partial(0, 1), min[2] == max[2] && (max[2] > hi || full)),
+            Direction::North => {
+                (partial(0, 1), min[2] == max[2] && (min[2] < lo || full))
+            }
+            Direction::South => {
+                (partial(0, 1), min[2] == max[2] && (max[2] > hi || full))
+            }
             Direction::West => (partial(1, 2), min[0] == max[0] && (min[0] < lo || full)),
             Direction::East => (partial(1, 2), min[0] == max[0] && (max[0] > hi || full)),
         };
@@ -112,7 +107,8 @@ impl BakedFace {
         translucent: bool,
         fusion: Option<std::num::NonZeroU16>,
     ) -> Self {
-        let shapes = [false, true].map(|full| QuadShape::new(&quad.positions, quad.facing, full));
+        let shapes = [false, true]
+            .map(|full| QuadShape::new(&quad.positions, quad.facing, full));
         let uv_fixed = crate::mesher::baked_uv(quad.uv);
         Self {
             quad,
@@ -175,19 +171,24 @@ fn bake_resolved(
         .material("particle")?
         .map(|material| sprites.insert(root, &material.sprite))
         .transpose()?;
-    let faces: Vec<BakedFace> = bake_block_model(model, BlockModelTransform::new(turns, lock))?
+    let faces: Vec<BakedFace> = bake_block_model(
+            model,
+            BlockModelTransform::new(turns, lock),
+        )?
         .into_iter()
         .map(|quad| {
             let layer = sprites.insert(root, &quad.material.sprite)?;
-            // A model's `render_type` replaces the pass its sprite would pick.
             let (translucent, opaque) = match quad.render_type {
                 Some(RenderType::Translucent | RenderType::Tripwire) => (true, false),
                 Some(RenderType::Solid) => (false, true),
                 Some(RenderType::Cutout | RenderType::CutoutMipped) => (false, false),
-                None | Some(RenderType::Unsupported) => (
-                    quad.material.force_translucent || sprites.translucent[layer as usize],
-                    sprites.region_opaque(layer, &quad.uv),
-                ),
+                None | Some(RenderType::Unsupported) => {
+                    (
+                        quad.material.force_translucent
+                            || sprites.translucent[layer as usize],
+                        sprites.region_opaque(layer, &quad.uv),
+                    )
+                }
             };
             Ok(BakedFace::new(quad, layer, opaque, translucent, None))
         })
@@ -204,6 +205,38 @@ fn bake_resolved(
 /// file the pack overlay stacked (`packs::BLOCKSTATE_LAYERS`), else the
 /// file itself.
 fn definition_layers(text: &str) -> std::result::Result<Vec<String>, String> {
+    if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+        fn layers(
+            text: &str,
+        ) -> std::ops::ControlFlow<std::result::Result<Vec<String>, String>> {
+            if !crate::mod_list::native_gate("athena") {
+                return ::core::ops::ControlFlow::Continue(());
+            }
+            if !text.contains("\"athena:loader\"") {
+                return std::ops::ControlFlow::Continue(());
+            }
+            let value: serde_json::Value = match serde_json::from_str(text) {
+                Ok(v) => v,
+                Err(e) => return std::ops::ControlFlow::Break(Err(e.to_string())),
+            };
+            let Some(serde_json::Value::Array(layers)) = value
+                .get(crate::packs::BLOCKSTATE_LAYERS) else {
+                return std::ops::ControlFlow::Continue(());
+            };
+            let kept: Vec<String> = layers
+                .iter()
+                .filter(|layer| layer.get("athena:loader").is_none())
+                .map(serde_json::Value::to_string)
+                .collect();
+            if kept.is_empty() {
+                return std::ops::ControlFlow::Continue(());
+            }
+            std::ops::ControlFlow::Break(Ok(kept))
+        }
+        layers(text)
+    } {
+        return __horizon_mixins_return;
+    }
     if !text.contains(crate::packs::BLOCKSTATE_LAYERS) {
         return Ok(vec![text.to_owned()]);
     }
@@ -217,7 +250,9 @@ fn definition_layers(text: &str) -> std::result::Result<Vec<String>, String> {
 /// that binds the state, as (its layer, its selection). A higher pack's
 /// definition replaces only the states it binds (`putAll` in
 /// `loadBlockStateDefinitionStack`).
-fn topmost(layers: Vec<Vec<Option<SelectedModels>>>) -> Vec<Option<(usize, SelectedModels)>> {
+fn topmost(
+    layers: Vec<Vec<Option<SelectedModels>>>,
+) -> Vec<Option<(usize, SelectedModels)>> {
     let mut picked: Vec<Option<(usize, SelectedModels)>> = Vec::new();
     for (layer, bound) in layers.into_iter().enumerate() {
         picked.resize(picked.len().max(bound.len()), None);
@@ -236,8 +271,9 @@ impl StateModels {
         blocks: &[&str],
         sprites: &mut Sprites,
     ) -> Result<Self> {
-        let facts: BTreeMap<String, Value> =
-            serde_json::from_slice(&fs::read(root.join("model-states.json"))?)?;
+        let facts: BTreeMap<String, Value> = serde_json::from_slice(
+            &fs::read(root.join("model-states.json"))?,
+        )?;
         Self::from_facts(root, registry, blocks, sprites, &facts)
     }
     /// Bind and bake models using an already parsed model-state document.
@@ -268,8 +304,7 @@ impl StateModels {
         let mut choices = Vec::new();
         let mut states = vec![None; registry.len()];
         let mut variants = BTreeSet::new();
-        let mut by_name: std::collections::HashMap<&str, Vec<BlockStateId>> =
-            std::collections::HashMap::new();
+        let mut by_name: std::collections::HashMap<&str, Vec<BlockStateId>> = std::collections::HashMap::new();
         for i in 0..registry.len() {
             let id = BlockStateId(i as u32);
             if let Some(state) = registry.state(id) {
@@ -277,8 +312,9 @@ impl StateModels {
             }
         }
         for block in blocks.iter().copied().collect::<BTreeSet<_>>() {
-            // Vanilla blocks come bare; content mods' blocks with their namespace.
-            let (namespace, path) = block.split_once(':').unwrap_or(("minecraft", block));
+            let (namespace, path) = block
+                .split_once(':')
+                .unwrap_or(("minecraft", block));
             let name = format!("{namespace}:{path}");
             let facts = facts.get(&name).ok_or("missing block model state schema")?;
             let schema: PropertySchema = facts["schema"]
@@ -289,14 +325,10 @@ impl StateModels {
                     let values = if let Some(range) = value.get("integer") {
                         PropertyValues::Integer {
                             minimum: i32::try_from(
-                                range[0]
-                                    .as_i64()
-                                    .ok_or("invalid integer property minimum")?,
+                                range[0].as_i64().ok_or("invalid integer property minimum")?,
                             )?,
                             maximum: i32::try_from(
-                                range[1]
-                                    .as_i64()
-                                    .ok_or("invalid integer property maximum")?,
+                                range[1].as_i64().ok_or("invalid integer property maximum")?,
                             )?,
                         }
                     } else {
@@ -316,17 +348,14 @@ impl StateModels {
                     Ok((key.clone(), values))
                 })
                 .collect::<Result<_>>()?;
-            let possible: Vec<Properties> = serde_json::from_value(facts["states"].clone())?;
-            // Vanilla's BlockStateModelLoader: a definition that does not
-            // read or bind is logged and left out; with none left the block
-            // gets no model, and the other blocks still load. A file several
-            // packs provide binds each pack's definition on its own, bottom
-            // first (`loadBlockStateDefinitionStack`).
+            let possible: Vec<Properties> = serde_json::from_value(
+                facts["states"].clone(),
+            )?;
             let layers = match horizon_core::prepared_files::read_to_string(
-                &root.join(format!("assets/{namespace}/blockstates/{path}.json")),
-            )
-            .map_err(|e| e.to_string())
-            .and_then(|text| definition_layers(&text))
+                    &root.join(format!("assets/{namespace}/blockstates/{path}.json")),
+                )
+                .map_err(|e| e.to_string())
+                .and_then(|text| definition_layers(&text))
             {
                 Ok(layers) => layers,
                 Err(e) => {
@@ -348,9 +377,11 @@ impl StateModels {
                     });
                 match layer {
                     Ok(layer) => loaded.push(layer),
-                    Err(e) => log::warn!(
-                        "Horizon: blockstate definition of {namespace}:{path} not loaded: {e}"
-                    ),
+                    Err(e) => {
+                        log::warn!(
+                            "Horizon: blockstate definition of {namespace}:{path} not loaded: {e}"
+                        )
+                    }
                 }
             }
             if loaded.is_empty() {
@@ -364,13 +395,11 @@ impl StateModels {
                 .map(|&id| (id, &registry.state(id).expect("indexed state").properties))
                 .collect();
             if native_order.len() != possible.len()
-                || native_order
-                    .iter()
-                    .zip(&possible)
-                    .any(|((_, a), b)| *a != b)
+                || native_order.iter().zip(&possible).any(|((_, a), b)| *a != b)
             {
                 return Err(
-                    "model state definitions disagree with the imported block registry".into(),
+                    "model state definitions disagree with the imported block registry"
+                        .into(),
                 );
             }
             let (definitions, bound): (Vec<_>, Vec<_>) = loaded.into_iter().unzip();
@@ -398,17 +427,24 @@ impl StateModels {
                         VariantSet::Single(v) => {
                             variants.insert(key(v));
                         }
-                        VariantSet::Weighted(v) => variants.extend(v.iter().map(|(v, _)| key(v))),
+                        VariantSet::Weighted(v) => {
+                            variants.extend(v.iter().map(|(v, _)| key(v)))
+                        }
                     }
                 }
                 choices.push(CompiledChoices::new(&definition)?);
             }
         }
-        let names: Vec<String> = variants.iter().map(|(name, _, _)| name.clone()).collect();
+        let names: Vec<String> = variants
+            .iter()
+            .map(|(name, _, _)| name.clone())
+            .collect();
         let library = match models.block_library(root, names.clone()) {
             Ok(library) => library,
             Err(e) => {
-                log::warn!("Horizon: block models incomplete ({e}); using the missing model");
+                log::warn!(
+                    "Horizon: block models incomplete ({e}); using the missing model"
+                );
                 models.block_library_or_missing(root, names)?
             }
         };
@@ -416,16 +452,15 @@ impl StateModels {
             .iter()
             .map(|(name, ..)| library.resolve(name))
             .collect();
-        // Every texture the models name, decoded side by side before the bake adds them one
-        // by one in its own order.
-        sprites.prefetch(
-            root,
-            resolved
-                .iter()
-                .flatten()
-                .flat_map(|model| model.textures.values())
-                .map(|material| material.sprite.as_str()),
-        );
+        sprites
+            .prefetch(
+                root,
+                resolved
+                    .iter()
+                    .flatten()
+                    .flat_map(|model| model.textures.values())
+                    .map(|material| material.sprite.as_str()),
+            );
         let mut baked = Vec::with_capacity(variants.len());
         let mut index = BTreeMap::new();
         for ((name, turns, lock), model) in variants.into_iter().zip(resolved) {
@@ -438,8 +473,10 @@ impl StateModels {
             };
             baked.push((variant, model));
         }
-        // Every variant of every definition was baked above.
-        let choices: Vec<_> = choices.iter().map(|c| c.map(|v| index[&key(v)])).collect();
+        let choices: Vec<_> = choices
+            .iter()
+            .map(|c| c.map(|v| index[&key(v)]))
+            .collect();
         let single_models = states
             .iter()
             .map(|state| {
@@ -476,18 +513,26 @@ impl StateModels {
             if let Some(i) = self
                 .baked
                 .iter()
-                .position(|(v, _)| v.model == *name && v.rotations == [0; 3] && !v.uv_lock)
+                .position(|(v, _)| {
+                    v.model == *name && v.rotations == [0; 3] && !v.uv_lock
+                })
             {
                 self.standalone.insert(name.clone(), i as u32);
                 continue;
             }
             let model = models
                 .block_library(root, vec![name.clone()])
-                .and_then(|library| bake_variant(root, sprites, &library, name, [0; 3], false));
+                .and_then(|library| bake_variant(
+                    root,
+                    sprites,
+                    &library,
+                    name,
+                    [0; 3],
+                    false,
+                ));
             match model {
                 Ok(model) => {
-                    self.standalone
-                        .insert(name.clone(), self.baked.len() as u32);
+                    self.standalone.insert(name.clone(), self.baked.len() as u32);
                     let variant = Variant {
                         model: name.clone(),
                         rotations: [0; 3],
@@ -503,9 +548,7 @@ impl StateModels {
     /// Every baked model with the variant it was baked from, to change its faces.
     pub fn models_mut(&mut self) -> impl Iterator<Item = (&Variant, &mut BakedModel)> {
         self.bounds.take();
-        self.baked
-            .iter_mut()
-            .map(|(variant, model)| (&*variant, model))
+        self.baked.iter_mut().map(|(variant, model)| (&*variant, model))
     }
     /// A model baked by [`Self::bake_standalone`], by id (`mymod:block/shaft_half`).
     pub fn standalone(&self, name: &str) -> Option<&BakedModel> {
@@ -517,7 +560,6 @@ impl StateModels {
         state: BlockStateId,
         position: BlockPos,
     ) -> Result<Vec<(&Variant, &BakedModel)>> {
-        // Blocks use their position seed; contained/displayed blocks can supply one.
         self.collect_seeded(state, position_seed(position))
     }
     /// `BlockStateModel.particleMaterial`: the particle sprite layer of the
@@ -532,41 +574,44 @@ impl StateModels {
     /// non-finite geometry has no usable envelope and keeps the original draw path.
     pub fn render_bounds(&self, state: BlockStateId) -> Option<[[f32; 3]; 2]> {
         let (definition, _) = self.state(state)?;
-        let bounds = self.bounds.get_or_init(|| {
-            self.choices
-                .iter()
-                .map(|choices| {
-                    let mut lo = glam::Vec3::splat(f32::INFINITY);
-                    let mut hi = glam::Vec3::splat(f32::NEG_INFINITY);
-                    let mut valid = true;
-                    // `map` visits every choice, without consuming the render RNG.
-                    choices.map(|&index| {
-                        for face in &self.baked[index as usize].1.faces {
-                            for p in face.quad.positions {
-                                let p = glam::Vec3::from_array(p);
-                                valid &= p.is_finite();
-                                lo = lo.min(p);
-                                hi = hi.max(p);
-                            }
-                        }
-                    });
-                    (valid && lo.is_finite() && hi.is_finite())
-                        .then_some([lo.to_array(), hi.to_array()])
-                })
-                .collect()
-        });
+        let bounds = self
+            .bounds
+            .get_or_init(|| {
+                self.choices
+                    .iter()
+                    .map(|choices| {
+                        let mut lo = glam::Vec3::splat(f32::INFINITY);
+                        let mut hi = glam::Vec3::splat(f32::NEG_INFINITY);
+                        let mut valid = true;
+                        choices
+                            .map(|&index| {
+                                for face in &self.baked[index as usize].1.faces {
+                                    for p in face.quad.positions {
+                                        let p = glam::Vec3::from_array(p);
+                                        valid &= p.is_finite();
+                                        lo = lo.min(p);
+                                        hi = hi.max(p);
+                                    }
+                                }
+                            });
+                        (valid && lo.is_finite() && hi.is_finite())
+                            .then_some([lo.to_array(), hi.to_array()])
+                    })
+                    .collect()
+            });
         bounds.get(*definition).copied().flatten()
     }
-
     pub fn collect_seeded(
         &self,
         state: BlockStateId,
         seed: i64,
     ) -> Result<Vec<(&Variant, &BakedModel)>> {
         let mut models = Vec::new();
-        self.each_seeded(state, seed, |(variant, model)| {
-            models.push((variant, model))
-        })?;
+        self.each_seeded(
+            state,
+            seed,
+            |(variant, model)| { models.push((variant, model)) },
+        )?;
         Ok(models)
     }
     /// The models a block draws at `position`, into `out` (cleared first):
@@ -592,16 +637,20 @@ impl StateModels {
     ) -> Result<()> {
         let (choice, selected) = self.state(state).ok_or("unbound gallery block state")?;
         let mut random = LegacyRandom::new(seed);
-        self.choices[*choice].for_each(selected, &mut random, |&model| {
-            f(&self.baked[model as usize]);
-        })?;
+        self.choices[*choice]
+            .for_each(
+                selected,
+                &mut random,
+                |&model| {
+                    f(&self.baked[model as usize]);
+                },
+            )?;
         Ok(())
     }
     fn state(&self, state: BlockStateId) -> Option<&(usize, SelectedModels)> {
         self.states.get(state.0 as usize)?.as_ref()
     }
 }
-
 pub fn descriptor(name: &str, overrides: &[(&str, &str)]) -> BlockState {
     BlockState {
         name: format!("minecraft:{name}"),
@@ -611,31 +660,34 @@ pub fn descriptor(name: &str, overrides: &[(&str, &str)]) -> BlockState {
             .collect(),
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model_library::ParsedModels;
-
     /// #7013: a pack's blockstate file that defines only some states (here
     /// a fence gate's `powered=true` ones) keeps vanilla's model for the
     /// rest, as vanilla binds each pack's definition and lets a higher one
     /// replace only what it binds.
     #[test]
     fn a_partial_pack_blockstate_keeps_vanilla_for_the_other_states() {
-        let schema: PropertySchema = BTreeMap::from([(
-            "powered".to_owned(),
-            PropertyValues::Named(BTreeSet::from(["false".to_owned(), "true".to_owned()])),
-        )]);
+        let schema: PropertySchema = BTreeMap::from([
+            (
+                "powered".to_owned(),
+                PropertyValues::Named(
+                    BTreeSet::from(["false".to_owned(), "true".to_owned()]),
+                ),
+            ),
+        ]);
         let states: Vec<Properties> = ["false", "true"]
             .iter()
             .map(|p| BTreeMap::from([("powered".to_owned(), (*p).to_owned())]))
             .collect();
-        let stacked = serde_json::json!({ crate::packs::BLOCKSTATE_LAYERS: [
-            {"variants":{"":{"model":"minecraft:block/oak_fence_gate"}}},
-            {"variants":{"powered=true":{"model":"minecraft:block/stone"}}}
-        ]})
-        .to_string();
+        let stacked = serde_json::json!(
+            { crate ::packs::BLOCKSTATE_LAYERS : [{ "variants" : { "" : { "model" :
+            "minecraft:block/oak_fence_gate" } } }, { "variants" : { "powered=true" : {
+            "model" : "minecraft:block/stone" } } }] }
+        )
+            .to_string();
         let layers = definition_layers(&stacked).unwrap();
         assert_eq!(layers.len(), 2);
         let bound = layers
@@ -650,18 +702,14 @@ mod tests {
         let picked = topmost(bound);
         assert_eq!(picked[0], Some((0, SelectedModels::Variant(0))));
         assert_eq!(picked[1], Some((1, SelectedModels::Variant(0))));
-        // A file that isn't stacked is one definition.
         let plain = r#"{"variants":{"":{"model":"minecraft:block/stone"}}}"#;
         assert_eq!(definition_layers(plain).unwrap(), vec![plain.to_owned()]);
     }
-
     struct Fixture(std::path::PathBuf);
     impl Fixture {
         fn write(&self, name: &str, json: &str) {
             let (namespace, path) = name.split_once(':').unwrap();
-            let path = self
-                .0
-                .join(format!("assets/{namespace}/models/{path}.json"));
+            let path = self.0.join(format!("assets/{namespace}/models/{path}.json"));
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, json).unwrap();
         }
@@ -671,21 +719,22 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
-
     #[test]
     fn standalone_models_bake_once_and_skip_what_does_not_read() -> Result<()> {
         let fixture = Fixture(
-            std::env::temp_dir().join(format!("horizon-standalone-{}", std::process::id())),
+            std::env::temp_dir()
+                .join(format!("horizon-standalone-{}", std::process::id())),
         );
-        // A half shaft: one element, two faces; a child with its parent's elements.
-        fixture.write(
-            "lanef:block/shaft_half",
-            r##"{"textures":{"side":"lanef:block/shaft"},"elements":[{"from":[6,6,0],"to":[10,10,8],"faces":{"north":{"texture":"#side"},"up":{"texture":"#side"}}}]}"##,
-        );
-        fixture.write(
-            "lanef:block/cog",
-            r#"{"parent":"lanef:block/shaft_half","textures":{"side":"lanef:block/cog"}}"#,
-        );
+        fixture
+            .write(
+                "lanef:block/shaft_half",
+                r##"{"textures":{"side":"lanef:block/shaft"},"elements":[{"from":[6,6,0],"to":[10,10,8],"faces":{"north":{"texture":"#side"},"up":{"texture":"#side"}}}]}"##,
+            );
+        fixture
+            .write(
+                "lanef:block/cog",
+                r#"{"parent":"lanef:block/shaft_half","textures":{"side":"lanef:block/cog"}}"#,
+            );
         fixture.write("lanef:block/orphan", r#"{"parent":"lanef:block/absent"}"#);
         let mut models = StateModels::default();
         let mut sprites = Sprites::default();
@@ -696,8 +745,8 @@ mod tests {
             "lanef:block/absent",
             "lanef:block/shaft_half",
         ]
-        .map(str::to_owned)
-        .into();
+            .map(str::to_owned)
+            .into();
         let parsed = ParsedModels::load(&fixture.0);
         models.bake_standalone(&fixture.0, &mut sprites, &parsed, &names)?;
         let shaft = models.standalone("lanef:block/shaft_half").expect("baked");
@@ -708,18 +757,20 @@ mod tests {
         assert!(models.standalone("lanef:block/orphan").is_none());
         assert!(models.standalone("lanef:block/absent").is_none());
         assert!(models.standalone("lanef:block/unnamed").is_none());
-        // Named twice, baked once.
         assert_eq!(models.baked.len(), 2);
-        // Without a parsed library, the files are read directly.
         let mut direct = StateModels::default();
-        direct.bake_standalone(&fixture.0, &mut sprites, &ParsedModels::default(), &names)?;
+        direct
+            .bake_standalone(
+                &fixture.0,
+                &mut sprites,
+                &ParsedModels::default(),
+                &names,
+            )?;
         assert_eq!(
-            direct.standalone("lanef:block/cog").map(|m| m.faces.len()),
-            Some(2)
+            direct.standalone("lanef:block/cog").map(| m | m.faces.len()), Some(2)
         );
         Ok(())
     }
-
     #[test]
     fn a_standalone_model_a_state_bakes_unturned_is_shared() -> Result<()> {
         let mut models = StateModels::default();
@@ -738,18 +789,18 @@ mod tests {
         models.baked.push((variant([0; 3]), empty()));
         let names = vec!["lanef:block/shared".to_owned()];
         let root = std::env::temp_dir().join("horizon-standalone-none");
-        models.bake_standalone(
-            &root,
-            &mut Sprites::default(),
-            &ParsedModels::default(),
-            &names,
-        )?;
+        models
+            .bake_standalone(
+                &root,
+                &mut Sprites::default(),
+                &ParsedModels::default(),
+                &names,
+            )?;
         assert_eq!(models.baked.len(), 2);
-        assert_eq!(models.standalone.get("lanef:block/shared"), Some(&1));
+        assert_eq!(models.standalone.get("lanef:block/shared"), Some(& 1));
         Ok(())
     }
 }
-
 #[cfg(test)]
 #[path = "catalog/bounds_tests.rs"]
 mod bounds_tests;

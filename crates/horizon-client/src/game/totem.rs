@@ -4,17 +4,12 @@
 use super::Game;
 use horizon_assets::item_model::DisplayContext;
 use horizon_client::{
-    block_entity_render::vertex_light,
-    items::ItemStack,
-    mesher::Vertex,
+    block_entity_render::vertex_light, items::ItemStack, mesher::Vertex,
     particles::{ParticleOptions, ParticleType},
 };
-
 const TOTEM: &str = "minecraft:totem_of_undying";
-
 /// `EntityEvent.TOTEM_OF_UNDYING`.
 pub(super) const TOTEM_EVENT: i8 = 35;
-
 impl Game<'_> {
     /// Whether the stack has `DataComponents.DEATH_PROTECTION`, whatever
     /// item it is: the totem of undying is only one item that carries it.
@@ -51,10 +46,7 @@ impl Game<'_> {
     /// turns.
     pub(super) fn update_totem_ready(&mut self) {
         let ready = self.held().is_some_and(|s| self.has_death_protection(s))
-            || self
-                .offhand
-                .as_ref()
-                .is_some_and(|s| self.has_death_protection(s));
+            || self.offhand.as_ref().is_some_and(|s| self.has_death_protection(s));
         if let Some(p) = self.player.as_mut() {
             p.health.totem_ready = ready;
         }
@@ -67,8 +59,10 @@ impl Game<'_> {
         if !self.player.as_ref()?.health.totem_used {
             return None;
         }
-        // The mods hear a server player's totem before it is used up.
-        if let (Some(uuid), Some(name)) = (self.lan_acting_uuid, self.lan_acting_name.clone()) {
+        if let (Some(uuid), Some(name)) = (
+            self.lan_acting_uuid,
+            self.lan_acting_name.clone(),
+        ) {
             self.native_player_totem(uuid, &name);
         }
         let p = self.player.as_mut()?;
@@ -80,10 +74,6 @@ impl Game<'_> {
             height: f64::from(p.dimensions.height),
             protector: None,
         };
-        // `checkTotemDeathProtection`: the selected slot first, then the
-        // offhand. The copy of that stack is the protector (`protectionItem`)
-        // the use is counted and the activation animation shown with, taken
-        // before the use takes one off the stack.
         let main = self.held().is_some_and(|s| self.has_death_protection(s));
         let cell = if main {
             &mut self.inventory[self.selected]
@@ -102,12 +92,8 @@ impl Game<'_> {
         }
         self.award_stat("used", &protector.item, 1);
         self.trigger_item("minecraft:used_totem", &protector);
-        // ItemStack.causeUseVibration: the totem's use effects make one.
         let ctx = self.player_context(None);
         self.post_game_event("minecraft:item_interact_finish", body.at, ctx);
-        // `DeathProtection.applyEffects`: the component's own `death_effects`,
-        // read from the protector copy (the totem's clear-then-effects, or a
-        // custom list; `death_protection={}` has none).
         for effect in self.death_effects(&protector) {
             self.apply_consume_effect(&effect);
         }
@@ -129,19 +115,24 @@ impl Game<'_> {
     pub(super) fn remote_totem(&mut self, id: i32) {
         let own = self.remote.as_ref().is_some_and(|r| r.entity_id == id);
         let body = if own {
-            self.player.as_ref().map(|p| Body {
-                at: [p.position.x, p.position.y, p.position.z],
-                width: f64::from(p.dimensions.width),
-                height: f64::from(p.dimensions.height),
-                protector: None,
-            })
+            self.player
+                .as_ref()
+                .map(|p| Body {
+                    at: [p.position.x, p.position.y, p.position.z],
+                    width: f64::from(p.dimensions.width),
+                    height: f64::from(p.dimensions.height),
+                    protector: None,
+                })
         } else {
-            self.mobs.iter().find(|m| m.id == id as u32).map(|m| Body {
-                at: [m.position.x, m.position.y, m.position.z],
-                width: f64::from(m.width()),
-                height: f64::from(m.height()),
-                protector: None,
-            })
+            self.mobs
+                .iter()
+                .find(|m| m.id == id as u32)
+                .map(|m| Body {
+                    at: [m.position.x, m.position.y, m.position.z],
+                    width: f64::from(m.width()),
+                    height: f64::from(m.height()),
+                    protector: None,
+                })
         };
         if let Some(body) = body {
             self.totem_event(body, own);
@@ -151,25 +142,43 @@ impl Game<'_> {
     /// 30-tick emitter) and its sound, heard here only (`playLocalSound`),
     /// and the player's own rumble.
     pub(super) fn totem_event(&mut self, body: Body, own: bool) {
-        self.particles.tracking_emitter_for(
-            ParticleOptions::simple(ParticleType::TotemOfUndying),
-            body.at,
-            body.width,
-            body.height,
-            30,
-        );
-        self.audio
-            .play_unshared("minecraft:item.totem.use", Some(body.at), 1.0, 1.0);
+        {
+            fn basic_hud_totem(
+                game: &mut crate::game::Game<'_>,
+                body: &Body,
+                own: bool,
+            ) {
+                if !::horizon_client_render::mod_list::native_gate("basic_hud") {
+                    return;
+                }
+                use crate::game::{basic_hud as m, basic_hud_players as players};
+                if !game.native_on(m::ID) || !game.native_window() {
+                    return;
+                }
+                let name = if own {
+                    Some(game.own_profile_name())
+                } else {
+                    players::at(game, body.at)
+                };
+                if let Some(name) = name {
+                    m::pops(|p| p.add(&name));
+                }
+            }
+            basic_hud_totem(&mut *self, &body, own)
+        };
+        self.particles
+            .tracking_emitter_for(
+                ParticleOptions::simple(ParticleType::TotemOfUndying),
+                body.at,
+                body.width,
+                body.height,
+                30,
+            );
+        self.audio.play_unshared("minecraft:item.totem.use", Some(body.at), 1.0, 1.0);
         if own {
             self.pad_rumble(horizon_client::gamepad::Rumble::Totem);
-            // findTotem, then LocalPlayer.displayItemActivation. The offsets
-            // come from the player's own random in vanilla, not the level's:
-            // the client-only particle random stands in for it. The server
-            // half hands over the stack it used up; only an event from a
-            // remote server, whose item is still in the hand, looks one up.
             let totem = body.protector.unwrap_or_else(|| self.find_totem());
-            self.item_activation
-                .activate(totem, self.particles.random());
+            self.item_activation.activate(totem, self.particles.random());
         }
     }
     /// `ClientPacketListener.findTotem`: the first hand's item with
@@ -217,13 +226,11 @@ impl Game<'_> {
             to_world.transform_vector3(a).normalize(),
             to_world.transform_vector3(b).normalize(),
         );
-        // PvP & HUD's totem animation size (100% is vanilla's), about the item's centre.
         let size = f32::from(self.settings.extras.pvp.tweaks.totem_size) / 100.0;
         let pose = pose * glam::Mat4::from_scale(glam::Vec3::splat(size));
         self.submit_item_lit(&state, to_world * pose, vertex_light(0xFF), lights, out);
     }
 }
-
 /// The `death_effects` of the stack's `minecraft:death_protection`, if it has
 /// the component.
 fn death_effects_of(
@@ -234,7 +241,6 @@ fn death_effects_of(
         .map(|component| horizon_client::items::death_effects(&component))
         .unwrap_or_default()
 }
-
 /// The `minecraft:death_protection` component of `item` (of `stack`, when
 /// there is one): the stack's own patch when it sets or removes it, else the
 /// item's default. It runs for both of the player's hands and for every
@@ -246,9 +252,9 @@ fn death_protection_of<'m>(
     stack: Option<&ItemStack>,
 ) -> Option<std::borrow::Cow<'m, serde_json::Value>> {
     const KEY: &str = "minecraft:death_protection";
-    if let Some(s) = stack
-        && let Some(data) = s.data()
-        && (data.other(KEY).is_some() || data.other("!minecraft:death_protection").is_some())
+    if let Some(s) = stack && let Some(data) = s.data()
+        && (data.other(KEY).is_some()
+            || data.other("!minecraft:death_protection").is_some())
     {
         return models
             .components(&horizon_client::item_render::stack_view(s))
@@ -256,13 +262,8 @@ fn death_protection_of<'m>(
             .cloned()
             .map(std::borrow::Cow::Owned);
     }
-    models
-        .prototypes
-        .get(item)?
-        .get(KEY)
-        .map(std::borrow::Cow::Borrowed)
+    models.prototypes.get(item)?.get(KEY).map(std::borrow::Cow::Borrowed)
 }
-
 #[cfg(test)]
 mod death_protection_tests {
     use super::death_protection_of;
@@ -270,30 +271,35 @@ mod death_protection_tests {
     use horizon_client::items::ItemStack;
     use horizon_world::nbt::Tag;
     use serde_json::json;
-
     /// The lookup gives what the stack's whole component map gives, for
     /// stacks that keep, set or remove the component.
     #[test]
     fn hand_lookup_matches_the_component_map() {
-        let totem = json!({"death_effects": [{"type": "minecraft:clear_all_effects"}]});
-        let mut models = ItemModels::default();
-        models.prototypes.insert(
-            "minecraft:totem_of_undying".into(),
-            [("minecraft:death_protection".to_owned(), totem.clone())].into(),
+        let totem = json!(
+            { "death_effects" : [{ "type" : "minecraft:clear_all_effects" }] }
         );
+        let mut models = ItemModels::default();
         models
             .prototypes
-            .insert("minecraft:diamond_sword".into(), Default::default());
+            .insert(
+                "minecraft:totem_of_undying".into(),
+                [("minecraft:death_protection".to_owned(), totem.clone())].into(),
+            );
+        models.prototypes.insert("minecraft:diamond_sword".into(), Default::default());
         let mut patched_sword = ItemStack::new("minecraft:diamond_sword", 1);
-        patched_sword.data_mut().set_other(
-            "minecraft:death_protection",
-            Some(Tag::Compound(Default::default())),
-        );
+        patched_sword
+            .data_mut()
+            .set_other(
+                "minecraft:death_protection",
+                Some(Tag::Compound(Default::default())),
+            );
         let mut stripped_totem = ItemStack::new("minecraft:totem_of_undying", 1);
-        stripped_totem.data_mut().set_other(
-            "!minecraft:death_protection",
-            Some(Tag::Compound(Default::default())),
-        );
+        stripped_totem
+            .data_mut()
+            .set_other(
+                "!minecraft:death_protection",
+                Some(Tag::Compound(Default::default())),
+            );
         for (stack, expected) in [
             (ItemStack::new("minecraft:totem_of_undying", 1), Some(totem)),
             (ItemStack::new("minecraft:diamond_sword", 1), None),
@@ -305,19 +311,18 @@ mod death_protection_tests {
                 .components(&horizon_client::item_render::stack_view(&stack))
                 .get("minecraft:death_protection")
                 .cloned();
-            let fast =
-                death_protection_of(&models, &stack.item, Some(&stack)).map(|v| v.into_owned());
+            let fast = death_protection_of(&models, &stack.item, Some(&stack))
+                .map(|v| v.into_owned());
             assert_eq!(fast, expected, "{}", stack.item);
             assert_eq!(full, expected, "{}", stack.item);
-            // A mob's off hand is an item id alone.
             if stack.data().is_none() {
-                let by_id = death_protection_of(&models, &stack.item, None).map(|v| v.into_owned());
+                let by_id = death_protection_of(&models, &stack.item, None)
+                    .map(|v| v.into_owned());
                 assert_eq!(by_id, expected, "{}", stack.item);
             }
         }
     }
 }
-
 /// Where an entity event's entity stands and its size, and, for the event
 /// this window's own player fires after the server half used a stack up, the
 /// protector copy the activation animation shows.

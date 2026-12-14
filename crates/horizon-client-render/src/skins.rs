@@ -2,7 +2,6 @@
 //! `MinecraftServicesSessionService.unpackTextures`, vanilla's
 //! `SkinManager` lookup (which texture a player shows, and when the default
 //! one) and `SkinTextureDownloader.processLegacySkin`.
-
 /// `Property.hasSignature` and the services key check, as authlib's
 /// `SignatureState`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,7 +10,6 @@ pub enum Signature {
     Signed,
     Invalid,
 }
-
 /// `MinecraftProfileTextures`: the texture URLs a profile names. Empty when
 /// the payload doesn't decode or names a URL outside the allowed domains.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -23,33 +21,23 @@ pub struct Textures {
     pub elytra: Option<String>,
     pub signed: bool,
 }
-
 /// The `getTexture` endpoint's valid URIs from Minecraft services discovery.
 pub const TEXTURE_URIS: [&str; 2] = [
     "https://textures.minecraft.net/texture/{textureId}",
     "http://textures.minecraft.net/texture/{textureId}",
 ];
-
 /// `java.util.Base64.getDecoder().decode`.
 pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
-    use base64::{
-        Engine,
-        engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
-    };
-    STANDARD
-        .decode(text)
-        .or_else(|_| STANDARD_NO_PAD.decode(text))
-        .ok()
+    use base64::{Engine, engine::general_purpose::{STANDARD, STANDARD_NO_PAD}};
+    STANDARD.decode(text).or_else(|_| STANDARD_NO_PAD.decode(text)).ok()
 }
-
 /// `unpackTextures(property)`: the textures of a `textures` property's
 /// base64 JSON payload.
 pub fn unpack(value: &str, signature: Signature, valid_uris: &[&str]) -> Textures {
     let empty = Textures::default();
     let Some(json) = base64_decode(value)
         .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-    else {
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) else {
         return empty;
     };
     let Some(textures) = json.get("textures").and_then(|t| t.as_object()) else {
@@ -76,8 +64,7 @@ pub fn unpack(value: &str, signature: Signature, valid_uris: &[&str]) -> Texture
             out.slim = texture
                 .get("metadata")
                 .and_then(|m| m.get("model"))
-                .and_then(|m| m.as_str())
-                == Some("slim");
+                .and_then(|m| m.as_str()) == Some("slim");
         }
         let slot = match kind.as_str() {
             "SKIN" => &mut out.skin,
@@ -89,7 +76,6 @@ pub fn unpack(value: &str, signature: Signature, valid_uris: &[&str]) -> Texture
     }
     out
 }
-
 /// The skin URL of a `minecraft:profile` component's property list. Player
 /// heads and mannequins read their profile this way, and `SkinManager` lets
 /// those textures be unsigned (`getInsecureSkinInformation`).
@@ -97,7 +83,6 @@ pub fn profile_skin_url(profile: &serde_json::Value) -> Option<String> {
     let (value, signature) = parse_profile(profile).textures?;
     unpack(&value, signature, &TEXTURE_URIS).skin
 }
-
 /// The textures of a Minecraft services `/minecraft/profile` answer: the
 /// `ACTIVE` skin and cape (`MinecraftProfileResponse`). Unsigned, like the
 /// local player's own textures, and only URLs under the allowed domains count.
@@ -114,9 +99,7 @@ pub fn services_profile_textures(profile: &serde_json::Value) -> Textures {
         .and_then(|t| t.get("url"))
         .and_then(|u| u.as_str())
         .filter(|url| {
-            TEXTURE_URIS
-                .iter()
-                .any(|u| url.starts_with(&u.replace("{textureId}", "")))
+            TEXTURE_URIS.iter().any(|u| url.starts_with(&u.replace("{textureId}", "")))
         })
         .map(str::to_owned);
     let slim = skin_entry
@@ -127,9 +110,7 @@ pub fn services_profile_textures(profile: &serde_json::Value) -> Textures {
         .and_then(|t| t.get("url"))
         .and_then(|u| u.as_str())
         .filter(|url| {
-            TEXTURE_URIS
-                .iter()
-                .any(|u| url.starts_with(&u.replace("{textureId}", "")))
+            TEXTURE_URIS.iter().any(|u| url.starts_with(&u.replace("{textureId}", "")))
         })
         .map(str::to_owned);
     Textures {
@@ -140,7 +121,6 @@ pub fn services_profile_textures(profile: &serde_json::Value) -> Textures {
         signed: false,
     }
 }
-
 /// `profile_skin_url` on a block entity's `profile` NBT (`SkullBlockEntity`):
 /// the same `properties` list, held as a compound. A name-only profile (a
 /// string tag) has no properties and no skin URL.
@@ -149,47 +129,45 @@ pub fn profile_skin_url_nbt(profile: &horizon_world::nbt::Tag) -> Option<String>
         horizon_world::nbt::Tag::List(list) => list,
         _ => return None,
     };
-    let value = properties.iter().find_map(|p| {
-        let name = nbt_text(p.get("name"))?;
-        (name == "textures")
-            .then(|| nbt_text(p.get("value")))
-            .flatten()
-    })?;
+    let value = properties
+        .iter()
+        .find_map(|p| {
+            let name = nbt_text(p.get("name"))?;
+            (name == "textures").then(|| nbt_text(p.get("value"))).flatten()
+        })?;
     unpack(&value, Signature::Unsigned, &TEXTURE_URIS).skin
 }
-
 /// `ResolvableProfile.skinPatch().body()` of a skull's `profile` NBT: the
 /// `texture` id that replaces its skin.
 pub fn profile_texture_nbt(profile: &horizon_world::nbt::Tag) -> Option<String> {
     nbt_text(profile.get("texture"))
 }
-
 /// The profile's uuid as u128: `id` as an int array (block entity NBT) or a
 /// uuid string (older and component forms). Used for `DefaultPlayerSkin.get`
 /// when a head's skin is not downloaded yet.
 pub fn profile_uuid_nbt(profile: &horizon_world::nbt::Tag) -> Option<u128> {
     match profile.get("id")? {
-        horizon_world::nbt::Tag::IntArray(v) if v.len() == 4 => Some(
-            v.iter()
-                .fold(0u128, |a, &w| (a << 32) | u128::from(w as u32)),
-        ),
+        horizon_world::nbt::Tag::IntArray(v) if v.len() == 4 => {
+            Some(v.iter().fold(0u128, |a, &w| (a << 32) | u128::from(w as u32)))
+        }
         horizon_world::nbt::Tag::String(s) => {
-            let digits: String = s.to_string_lossy().chars().filter(|c| *c != '-').collect();
+            let digits: String = s
+                .to_string_lossy()
+                .chars()
+                .filter(|c| *c != '-')
+                .collect();
             u128::from_str_radix(&digits, 16).ok()
         }
         _ => None,
     }
 }
-
 pub(crate) fn nbt_text(tag: Option<&horizon_world::nbt::Tag>) -> Option<String> {
     match tag {
         Some(horizon_world::nbt::Tag::String(s)) => Some(s.to_string_lossy()),
         _ => None,
     }
 }
-
 pub use crate::chunk::block_entity::NameOrId;
-
 /// `GameProfile` as `fetchProfile` returns it: the account's id, name and
 /// property map (its `textures` property is the skin).
 #[derive(Clone, Debug)]
@@ -208,16 +186,11 @@ impl ResolvedProfile {
             .map(|(_, v, s)| {
                 (
                     v.clone(),
-                    if s.is_some() {
-                        Signature::Signed
-                    } else {
-                        Signature::Unsigned
-                    },
+                    if s.is_some() { Signature::Signed } else { Signature::Unsigned },
                 )
             })
     }
 }
-
 /// Where a `Dynamic` profile's resolution stands (`resolveProfile`'s future).
 #[derive(Clone, Debug)]
 pub enum Resolve {
@@ -226,7 +199,6 @@ pub enum Resolve {
     /// cache holds like any result (`Optional.empty`).
     Done(Option<ResolvedProfile>),
 }
-
 /// `ProfileResolver.Cached`: resolves a `Dynamic` profile through the
 /// services — `profileCacheByName` asks `profiles`/`getByName` for the id,
 /// `profileCacheById` asks `session`/`getProfileById` for the profile —
@@ -247,12 +219,10 @@ struct Entry {
 /// `ProfileResolver.Cached`'s cache bounds.
 const MAX_PROFILES: usize = 256;
 const PROFILE_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
-
 /// `StringUtil.isValidPlayerName` (the check `fetchByName` makes first).
 fn valid_player_name(name: &str) -> bool {
     name.encode_utf16().count() <= 16 && name.encode_utf16().all(|c| c > 32 && c < 127)
 }
-
 /// `fetchByNameOrId`: `getByName` answers `{id, name}`; `getProfileById`
 /// (`fetchProfile(id, requireSecure)`) answers `{id, name, properties}` —
 /// asked `unsigned=false` so the `textures` property is signed.
@@ -283,15 +253,12 @@ fn resolve_profile(key: &NameOrId, doc: &serde_json::Value) -> Option<ResolvedPr
                 Some((
                     p.get("name")?.as_str()?.to_owned(),
                     p.get("value")?.as_str()?.to_owned(),
-                    p.get("signature")
-                        .and_then(|s| s.as_str())
-                        .map(str::to_owned),
+                    p.get("signature").and_then(|s| s.as_str()).map(str::to_owned),
                 ))
             })
             .collect::<Option<Vec<_>>>()?,
     })
 }
-
 impl Default for Resolver {
     fn default() -> Self {
         Self::new()
@@ -314,8 +281,7 @@ impl Resolver {
             return;
         }
         self.last_sweep = std::time::Instant::now();
-        self.entries
-            .retain(|_, e| e.touched.elapsed() < PROFILE_TTL);
+        self.entries.retain(|_, e| e.touched.elapsed() < PROFILE_TTL);
         while self.entries.len() > MAX_PROFILES
             && let Some(oldest) = self
                 .entries
@@ -329,13 +295,14 @@ impl Resolver {
     /// How the resolution of `key` stands, starting it the first time.
     pub fn state(&mut self, key: &NameOrId) -> Resolve {
         while let Ok((key, resolved)) = self.done.try_recv() {
-            self.entries.insert(
-                key,
-                Entry {
-                    touched: std::time::Instant::now(),
-                    resolved: Some(resolved),
-                },
-            );
+            self.entries
+                .insert(
+                    key,
+                    Entry {
+                        touched: std::time::Instant::now(),
+                        resolved: Some(resolved),
+                    },
+                );
         }
         self.sweep();
         if let Some(entry) = self.entries.get_mut(key) {
@@ -345,16 +312,15 @@ impl Resolver {
                 None => Resolve::Pending,
             };
         }
-        // `fetchByName` refuses an invalid name without a fetch; like every
-        // other empty answer that is the cached result.
-        let resolved = matches!(key, NameOrId::Name(name) if !valid_player_name(name));
-        self.entries.insert(
-            key.clone(),
-            Entry {
-                touched: std::time::Instant::now(),
-                resolved: resolved.then_some(None),
-            },
-        );
+        let resolved = matches!(key, NameOrId::Name(name) if ! valid_player_name(name));
+        self.entries
+            .insert(
+                key.clone(),
+                Entry {
+                    touched: std::time::Instant::now(),
+                    resolved: resolved.then_some(None),
+                },
+            );
         if resolved {
             return Resolve::Done(None);
         }
@@ -368,7 +334,6 @@ impl Resolver {
         Resolve::Pending
     }
 }
-
 /// `ResolvableProfile` (an item's `minecraft:profile` component, a skull's
 /// `profile` tag): the `textures` property it carries, the key a `Dynamic`
 /// profile resolves by, and `partialProfile.id` — the fallback skin's key.
@@ -381,7 +346,6 @@ pub struct ProfileInfo {
     /// `Dynamic` profiles resolve by name or id.
     pub dynamic: Option<NameOrId>,
 }
-
 /// A profile's `id`: `UUIDUtil.CODEC` (an int array of four, or a UUID
 /// string).
 fn profile_id(v: &serde_json::Value) -> Option<u128> {
@@ -389,18 +353,16 @@ fn profile_id(v: &serde_json::Value) -> Option<u128> {
         serde_json::Value::Array(a) => {
             let ints: Option<Vec<i64>> = a.iter().map(|x| x.as_i64()).collect();
             let i = ints?;
-            (i.len() == 4).then(|| {
-                ((i[0] as u32 as u128) << 96)
-                    | ((i[1] as u32 as u128) << 64)
-                    | ((i[2] as u32 as u128) << 32)
-                    | i[3] as u32 as u128
-            })
+            (i.len() == 4)
+                .then(|| {
+                    ((i[0] as u32 as u128) << 96) | ((i[1] as u32 as u128) << 64)
+                        | ((i[2] as u32 as u128) << 32) | i[3] as u32 as u128
+                })
         }
         serde_json::Value::String(s) => crate::auth::parse_uuid(s),
         _ => None,
     }
 }
-
 /// `ResolvableProfile`'s read of a `profile` value: a bare name is
 /// `createUnresolved` (the `PLAYER_NAME` codec's alternative), a compound
 /// `name` + `id` + `properties` (`Partial.MAP_CODEC` or a `GameProfile`).
@@ -429,17 +391,16 @@ pub fn parse_profile(v: &serde_json::Value) -> ProfileInfo {
                 },
             ))
         });
-    // `ResolvableProfile.create`: a Partial is Dynamic with no properties
-    // and exactly one of a name or an id.
-    let dynamic =
-        (properties.is_none_or(|p| p.is_empty()) && name.is_some() != id.is_some()).then(|| {
-            name.as_deref().map_or_else(
-                || NameOrId::Id(id.unwrap()),
-                |n| NameOrId::Name(n.to_owned()),
-            )
+    let dynamic = (properties.is_none_or(|p| p.is_empty())
+        && name.is_some() != id.is_some())
+        .then(|| {
+            name.as_deref()
+                .map_or_else(
+                    || NameOrId::Id(id.unwrap()),
+                    |n| NameOrId::Name(n.to_owned()),
+                )
         });
     ProfileInfo {
-        // `createPartialProfile`: the id, else the name's offline UUID, else nil.
         id: id
             .or_else(|| name.as_deref().map(horizon_protocol::crypto::offline_uuid))
             .unwrap_or(0),
@@ -447,7 +408,6 @@ pub fn parse_profile(v: &serde_json::Value) -> ProfileInfo {
         dynamic,
     }
 }
-
 /// `ResolvableProfile.create`'s `Dynamic` key from a skull's `profile` tag:
 /// a bare name string is `createUnresolved`, and a compound without
 /// properties and with exactly one of a name or an id is `Dynamic`.
@@ -456,8 +416,10 @@ pub fn dynamic_nbt(profile: &horizon_world::nbt::Tag) -> Option<NameOrId> {
         let name = s.to_string_lossy();
         return valid_player_name(&name).then_some(NameOrId::Name(name));
     }
-    if matches!(profile.get("properties"), Some(horizon_world::nbt::Tag::List(l)) if !l.is_empty())
-    {
+    if matches!(
+        profile.get("properties"), Some(horizon_world::nbt::Tag::List(l)) if ! l
+        .is_empty()
+    ) {
         return None;
     }
     match (nbt_text(profile.get("name")), profile_uuid_nbt(profile)) {
@@ -466,32 +428,33 @@ pub fn dynamic_nbt(profile: &horizon_world::nbt::Tag) -> Option<NameOrId> {
         _ => None,
     }
 }
-
 const MAX_HEAD_PROFILES: usize = 4096;
-
 #[derive(Debug, PartialEq)]
 struct HeadProfile {
     info: ProfileInfo,
     skin: Option<(String, String)>,
 }
-
 fn prepare_head(profile: &serde_json::Value) -> HeadProfile {
     let info = parse_profile(profile);
-    let skin = info.textures.as_ref().and_then(|(value, signature)| {
-        let url = unpack(value, *signature, &TEXTURE_URIS).skin?;
-        let location = skin_location(&texture_hash(&url)?);
-        Some((url, location))
-    });
+    let skin = info
+        .textures
+        .as_ref()
+        .and_then(|(value, signature)| {
+            let url = unpack(value, *signature, &TEXTURE_URIS).skin?;
+            let location = skin_location(&texture_hash(&url)?);
+            Some((url, location))
+        });
     HeadProfile { info, skin }
 }
-
 #[derive(Default)]
 struct HeadProfiles {
     entries: std::collections::HashMap<serde_json::Value, std::sync::Arc<HeadProfile>>,
-    nbt: std::collections::HashMap<horizon_world::nbt::Tag, std::sync::Arc<serde_json::Value>>,
+    nbt: std::collections::HashMap<
+        horizon_world::nbt::Tag,
+        std::sync::Arc<serde_json::Value>,
+    >,
     resolved: [std::collections::HashMap<String, std::sync::Arc<HeadProfile>>; 2],
 }
-
 impl HeadProfiles {
     fn get(&mut self, profile: &serde_json::Value) -> std::sync::Arc<HeadProfile> {
         if let Some(parsed) = self.entries.get(profile) {
@@ -505,7 +468,6 @@ impl HeadProfiles {
         parsed
     }
 }
-
 impl Resolver {
     /// Cache by NBT value rather than address: equipment can be replaced or
     /// mutated in place, and neither must leave a stale profile behind.
@@ -524,7 +486,6 @@ impl Resolver {
         json
     }
 }
-
 /// `PlayerSkinRenderCache.getOrDefault` for a head: the resolved skin once
 /// its texture is in the atlas (`atlas`), else `partialProfile`'s default.
 pub fn head_skin(
@@ -539,46 +500,51 @@ pub fn head_skin(
         return sprite;
     }
     let p = resolver.heads.get(profile);
-    // Dynamic resolution is deliberately not cached: pending answers and the
-    // resolver's expiring service results must still advance on every draw.
-    let resolved = p.info.dynamic.as_ref().and_then(|key| {
-        if p.info.textures.is_some() {
-            return None;
-        }
-        match resolver.state(key) {
-            Resolve::Done(Some(profile)) => {
-                let (_, value, signature) = profile
-                    .properties
-                    .iter()
-                    .find(|(n, _, _)| n == "textures")?;
-                let cache = &mut resolver.heads.resolved[usize::from(signature.is_some())];
-                if let Some(parsed) = cache.get(value) {
-                    return Some(parsed.clone());
-                }
-                if cache.len() >= MAX_HEAD_PROFILES {
-                    cache.clear();
-                }
-                let property = if signature.is_some() {
-                    serde_json::json!({"name": "textures", "value": value, "signature": ""})
-                } else {
-                    serde_json::json!({"name": "textures", "value": value})
-                };
-                let parsed = std::sync::Arc::new(prepare_head(
-                    &serde_json::json!({"properties": [property]}),
-                ));
-                cache.insert(value.clone(), parsed.clone());
-                Some(parsed)
+    let resolved = p
+        .info
+        .dynamic
+        .as_ref()
+        .and_then(|key| {
+            if p.info.textures.is_some() {
+                return None;
             }
-            _ => None,
-        }
-    });
+            match resolver.state(key) {
+                Resolve::Done(Some(profile)) => {
+                    let (_, value, signature) = profile
+                        .properties
+                        .iter()
+                        .find(|(n, _, _)| n == "textures")?;
+                    let cache = &mut resolver
+                        .heads
+                        .resolved[usize::from(signature.is_some())];
+                    if let Some(parsed) = cache.get(value) {
+                        return Some(parsed.clone());
+                    }
+                    if cache.len() >= MAX_HEAD_PROFILES {
+                        cache.clear();
+                    }
+                    let property = if signature.is_some() {
+                        serde_json::json!(
+                            { "name" : "textures", "value" : value, "signature" : "" }
+                        )
+                    } else {
+                        serde_json::json!({ "name" : "textures", "value" : value })
+                    };
+                    let parsed = std::sync::Arc::new(
+                        prepare_head(&serde_json::json!({ "properties" : [property] })),
+                    );
+                    cache.insert(value.clone(), parsed.clone());
+                    Some(parsed)
+                }
+                _ => None,
+            }
+        });
     if let Some((url, location)) = resolved.as_deref().unwrap_or(&p).skin.as_ref() {
         match downloads.state(Kind::Skin, url) {
             Download::Ready if atlas(location) => {
                 downloads.drawn(location);
                 return location.clone();
             }
-            // Its slot was evicted: offer the image again.
             Download::Ready => {
                 downloads.again(location);
             }
@@ -587,7 +553,6 @@ pub fn head_skin(
     }
     crate::tab_list::default_skin(p.info.id).to_owned()
 }
-
 /// `PlayerSkin.Patch.apply` for a head: the sprite of a profile's `texture`
 /// override (`ClientAsset.ResourceTexture`, a resource pack's
 /// `<namespace>:textures/<path>.png`), which replaces the downloaded or
@@ -614,7 +579,6 @@ pub fn patch_skin(
     downloads.resource(&location, namespace, path);
     None
 }
-
 /// `Identifier`'s characters (`isValidNamespace`, `isValidPath`), and no
 /// `.`, `..` or empty segment (`FileUtil.decomposePath`, as the packs read
 /// it): a server's `texture` never names a file outside the packs.
@@ -627,10 +591,8 @@ fn valid_texture_id(namespace: &str, path: &str) -> bool {
         && path
             .chars()
             .all(|c| matches!(c, 'a'..='z' | '0'..='9' | '_' | '-' | '.' | '/'))
-        && segment(namespace)
-        && path.split('/').all(segment)
+        && segment(namespace) && path.split('/').all(segment)
 }
-
 /// A `width`x`height` RGBA image as the 64x64 skin it maps onto: each texel
 /// the nearest of the image's at the same normalised UV.
 fn resample_64(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
@@ -649,7 +611,6 @@ fn resample_64(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     }
     Some(out)
 }
-
 /// `MinecraftProfileTexture.getHash`: the base name of the URL's path.
 pub fn texture_hash(url: &str) -> Option<String> {
     let rest = url.split_once("://")?.1;
@@ -658,7 +619,6 @@ pub fn texture_hash(url: &str) -> Option<String> {
     let name = &path[path.rfind(['/', '\\']).map_or(0, |i| i + 1)..];
     Some(name[..name.rfind('.').unwrap_or(name.len())].to_owned())
 }
-
 /// `SkinManager.TextureCache.registerTexture`: the texture id of a skin,
 /// `skins/` and the SHA-1 of its hash's UTF-16 code units.
 pub fn skin_location(hash: &str) -> String {
@@ -677,17 +637,11 @@ fn location(prefix: &str, hash: &str) -> String {
     }
     out
 }
-
 /// `PlayerSkin.cape`: the cape texture of textures whose lookup gave a skin
 /// (every download ready), if they name one.
 pub fn cape(textures: &Textures) -> Option<String> {
-    textures
-        .cape
-        .as_deref()
-        .and_then(texture_hash)
-        .map(|hash| cape_location(&hash))
+    textures.cape.as_deref().and_then(texture_hash).map(|hash| cape_location(&hash))
 }
-
 /// A cape in a 64x64 skin slot: the 64x32 picture (or the older 22x17,
 /// which has the same layout) in its top half. Vanilla draws a cape of any
 /// size; a larger one is scaled down to 64x32 here.
@@ -707,24 +661,29 @@ pub fn process_cape(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     }
     Some(img)
 }
-
 /// The cape the launcher gives an offline name (`HORIZON_OFFLINE_CAPE`, a
 /// PNG's path; launcher/src/skins.rs), read once as `process_cape` lays it out.
 pub fn offline_cape() -> Option<&'static [u8]> {
     static CAPE: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
     CAPE.get_or_init(|| {
-        let path = std::env::var_os("HORIZON_OFFLINE_CAPE").filter(|p| !p.is_empty())?;
-        let image = std::fs::read(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|bytes| crate::hud::decode_bytes(&bytes).map_err(|e| e.to_string()))
-            .and_then(|(w, h, rgba)| process_cape(w, h, &rgba).ok_or("not an image".into()));
-        image
-            .inspect_err(|e| eprintln!("Horizon: no offline cape ({}): {e}", path.display()))
-            .ok()
-    })
-    .as_deref()
+            let path = std::env::var_os("HORIZON_OFFLINE_CAPE")
+                .filter(|p| !p.is_empty())?;
+            let image = std::fs::read(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| {
+                    crate::hud::decode_bytes(&bytes).map_err(|e| e.to_string())
+                })
+                .and_then(|(w, h, rgba)| {
+                    process_cape(w, h, &rgba).ok_or("not an image".into())
+                });
+            image
+                .inspect_err(|e| {
+                    eprintln!("Horizon: no offline cape ({}): {e}", path.display())
+                })
+                .ok()
+        })
+        .as_deref()
 }
-
 /// The skin the launcher gives an offline name (`HORIZON_OFFLINE_SKIN`, a
 /// PNG's path, and `HORIZON_OFFLINE_SKIN_MODEL`, `classic` or `slim`;
 /// launcher/src/skins.rs): its 64x64 RGBA as `process_legacy_skin` lays it
@@ -732,21 +691,26 @@ pub fn offline_cape() -> Option<&'static [u8]> {
 pub fn offline_skin() -> Option<&'static (Vec<u8>, bool)> {
     static SKIN: std::sync::OnceLock<Option<(Vec<u8>, bool)>> = std::sync::OnceLock::new();
     SKIN.get_or_init(|| {
-        let path = std::env::var_os("HORIZON_OFFLINE_SKIN").filter(|p| !p.is_empty())?;
-        let model = std::env::var("HORIZON_OFFLINE_SKIN_MODEL").unwrap_or_default();
-        read_offline_skin(std::path::Path::new(&path), &model)
-            .inspect_err(|e| eprintln!("Horizon: no offline skin ({}): {e}", path.display()))
-            .ok()
-    })
-    .as_ref()
+            let path = std::env::var_os("HORIZON_OFFLINE_SKIN")
+                .filter(|p| !p.is_empty())?;
+            let model = std::env::var("HORIZON_OFFLINE_SKIN_MODEL").unwrap_or_default();
+            read_offline_skin(std::path::Path::new(&path), &model)
+                .inspect_err(|e| {
+                    eprintln!("Horizon: no offline skin ({}): {e}", path.display())
+                })
+                .ok()
+        })
+        .as_ref()
 }
-fn read_offline_skin(path: &std::path::Path, model: &str) -> Result<(Vec<u8>, bool), String> {
+fn read_offline_skin(
+    path: &std::path::Path,
+    model: &str,
+) -> Result<(Vec<u8>, bool), String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let (w, h, rgba) = crate::hud::decode_bytes(&bytes).map_err(|e| e.to_string())?;
     let skin = process_legacy_skin(w, h, &rgba).ok_or("not a 64x64 or 64x32 skin")?;
     Ok((skin, model == "slim"))
 }
-
 /// The signed-in account's own profile properties (`Minecraft.profileFuture`:
 /// `fetchProfile(id, true)`, so its `textures` property is signed), or empty
 /// without an answer. Blocks on the network.
@@ -757,7 +721,6 @@ pub fn fetch_own_properties(id: u128) -> Vec<(String, String, Option<String>)> {
         .map(|p| p.properties)
         .unwrap_or_default()
 }
-
 /// Where a texture download stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Download {
@@ -765,7 +728,6 @@ pub enum Download {
     Pending,
     Failed,
 }
-
 /// `MinecraftProfileTexture.Type`: which texture cache a download is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -773,7 +735,6 @@ pub enum Kind {
     Cape,
     Elytra,
 }
-
 /// `SkinManager.createLookup(profile, requireSecure).get()`: the skin
 /// texture a player shows, or `None` for their default skin. `download`
 /// tells how the skin, cape and elytra texture downloads stand.
@@ -791,16 +752,11 @@ pub fn lookup(
     ];
     for (kind, url) in urls {
         let Some(url) = url else { continue };
-        // registerTexture computes the hash first: a bad URL, even a cape's,
-        // fails the whole lookup.
         let hash = texture_hash(url)?;
         if kind == Kind::Skin {
             skin = Some(skin_location(&hash));
         }
         match download(kind, url) {
-            // `SkinManager.registerTextures` joins the skin, cape and elytra
-            // futures with `allOf`: any one failing fails the profile's
-            // `PlayerSkin`, and `createLookup` then shows the default skin.
             Download::Failed => return None,
             Download::Pending => state = Download::Pending,
             Download::Ready => {}
@@ -811,11 +767,47 @@ pub fn lookup(
     }
     skin
 }
-
 /// `SkinTextureDownloader.processLegacySkin` on RGBA pixels: 64x32 skins
 /// get the 64x64 layout, and the opaque parts lose their alpha. `None` for
 /// any other size (the download fails).
 pub fn process_legacy_skin(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+    if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+        fn skin_alpha(
+            width: u32,
+            height: u32,
+            rgba: &[u8],
+        ) -> std::ops::ControlFlow<Option<Vec<u8>>> {
+            if !crate::mod_list::native_gate("entity_features") {
+                return ::core::ops::ControlFlow::Continue(());
+            }
+            if width != 64 || height != 64 || rgba.len() < 64 * 64 * 4 {
+                return std::ops::ControlFlow::Continue(());
+            }
+            let mut img = rgba[..64 * 64 * 4].to_vec();
+            const DRAWN: [(usize, usize, usize, usize); 9] = [
+                (8, 0, 24, 8),
+                (0, 8, 32, 16),
+                (4, 16, 12, 20),
+                (20, 16, 36, 20),
+                (44, 16, 52, 20),
+                (0, 20, 56, 32),
+                (20, 48, 28, 52),
+                (36, 48, 44, 52),
+                (16, 52, 48, 64),
+            ];
+            for (x0, y0, x1, y1) in DRAWN {
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        img[(y * 64 + x) * 4 + 3] = 255;
+                    }
+                }
+            }
+            std::ops::ControlFlow::Break(Some(img))
+        }
+        skin_alpha(width, height, rgba)
+    } {
+        return __horizon_mixins_return;
+    }
     if width != 64 || height != 32 && height != 64 {
         return None;
     }
@@ -842,7 +834,10 @@ pub fn process_legacy_skin(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u
         for (sx, sy, ox, oy, w, h) in rects {
             for y in 0..h {
                 for x in 0..w {
-                    let (s, d) = (at(sx + x, sy + y), at(sx + ox + w - 1 - x, sy + oy + y));
+                    let (s, d) = (
+                        at(sx + x, sy + y),
+                        at(sx + ox + w - 1 - x, sy + oy + y),
+                    );
                     let p: [u8; 4] = img[s..s + 4].try_into().unwrap();
                     img[d..d + 4].copy_from_slice(&p);
                 }
@@ -858,7 +853,6 @@ pub fn process_legacy_skin(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u
     };
     no_alpha(&mut img, 0, 0, 32, 16);
     if legacy {
-        // doNotchTransparencyHack: a fully opaque hat layer is cleared.
         let opaque = (32..64).all(|x| (0..32).all(|y| img[at(x, y) + 3] >= 128));
         if opaque {
             for x in 32..64 {
@@ -872,7 +866,6 @@ pub fn process_legacy_skin(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u
     no_alpha(&mut img, 16, 48, 48, 64);
     Some(img)
 }
-
 /// `SkinTextureDownloader`: fetches textures on background threads, from
 /// the local cache (`<root>/<2 hex>/<sha1>`) or over HTTP, keeping each one
 /// by kind and hash as vanilla's `TextureCache`s do. A texture that can't
@@ -1076,29 +1069,35 @@ impl Downloader {
         }
         if location.starts_with("patch/") {
             let Some(image) = self.images.get(location).cloned() else {
-                // Dropped from memory: read from the packs again.
                 self.resources.remove(location);
                 return false;
             };
             self.queue(location.to_owned(), image);
             return true;
         }
-        let (digest, process): (_, fn(u32, u32, &[u8]) -> Option<Vec<u8>>) =
-            if let Some(digest) = location.strip_prefix("skins/") {
-                (digest, process_legacy_skin)
-            } else if let Some(digest) = location.strip_prefix("capes/") {
-                (digest, process_cape)
-            } else {
-                return false;
-            };
-        let image = self.images.get(location).cloned().or_else(|| {
-            let file = self
-                .root
-                .join(if digest.len() > 2 { &digest[..2] } else { "xx" })
-                .join(digest);
-            let (w, h, rgba) = crate::hud::decode_bytes(&std::fs::read(&file).ok()?).ok()?;
-            process(w, h, &rgba)
-        });
+        let (digest, process): (_, fn(u32, u32, &[u8]) -> Option<Vec<u8>>) = if let Some(
+            digest,
+        ) = location.strip_prefix("skins/")
+        {
+            (digest, process_legacy_skin)
+        } else if let Some(digest) = location.strip_prefix("capes/") {
+            (digest, process_cape)
+        } else {
+            return false;
+        };
+        let image = self
+            .images
+            .get(location)
+            .cloned()
+            .or_else(|| {
+                let file = self
+                    .root
+                    .join(if digest.len() > 2 { &digest[..2] } else { "xx" })
+                    .join(digest);
+                let (w, h, rgba) = crate::hud::decode_bytes(&std::fs::read(&file).ok()?)
+                    .ok()?;
+                process(w, h, &rgba)
+            });
         let Some(image) = image else {
             return false;
         };
@@ -1123,7 +1122,6 @@ impl Downloader {
         std::mem::take(&mut self.drawn)
     }
 }
-
 /// Which downloaded skins and capes hold the atlas's skin slots
 /// (`hud::SKIN_SLOTS`). Vanilla's `SkinManager.TextureCache.getOrLoad`
 /// registers a texture per skin and keeps it. Here the slots are shared: a
@@ -1178,10 +1176,7 @@ impl SkinSlots {
         let (slot, evicted) = if self.slots.len() < self.capacity {
             (self.slots.len(), None)
         } else {
-            let i = self
-                .slots
-                .iter()
-                .position(|(l, _)| !self.kept.contains(l))?;
+            let i = self.slots.iter().position(|(l, _)| !self.kept.contains(l))?;
             let (old, slot) = self.slots.remove(i);
             (slot, Some(old))
         };
@@ -1190,7 +1185,6 @@ impl SkinSlots {
         Some((slot, evicted))
     }
 }
-
 /// A GET over HTTP or HTTPS (textures.minecraft.net serves both; vanilla
 /// uses https): the body of a 2xx answer, 16 MiB at most, after redirects.
 fn http_get(url: &str) -> Option<Vec<u8>> {
@@ -1203,20 +1197,14 @@ fn http_get(url: &str) -> Option<Vec<u8>> {
         .call()
         .ok()?;
     let mut body = Vec::new();
-    response
-        .into_reader()
-        .take(16 << 20)
-        .read_to_end(&mut body)
-        .ok()?;
+    response.into_reader().take(16 << 20).read_to_end(&mut body).ok()?;
     Some(body)
 }
-
 /// SHA-1 (FIPS 180-4).
 pub fn sha1(data: &[u8]) -> [u8; 20] {
     use sha1::{Digest, Sha1};
     Sha1::digest(data).into()
 }
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1228,19 +1216,23 @@ mod tests {
             ("https://textures.minecraft.net/texture/abc", true),
             ("https://evil.example/texture/abc", false),
         ] {
-            let payload = serde_json::json!({"textures": {
-                "SKIN": {"url": url, "metadata": {"model": if slim { "slim" } else { "classic" }}},
-                "CAPE": {"url": "http://textures.minecraft.net/texture/cape"}
-            }});
-            let value = base64::engine::general_purpose::STANDARD.encode(payload.to_string());
+            let payload = serde_json::json!(
+                { "textures" : { "SKIN" : { "url" : url, "metadata" : { "model" : if slim
+                { "slim" } else { "classic" } } }, "CAPE" : { "url" :
+                "http://textures.minecraft.net/texture/cape" } } }
+            );
+            let value = base64::engine::general_purpose::STANDARD
+                .encode(payload.to_string());
             for signed in [false, true] {
-                let mut property = serde_json::json!({"name": "textures", "value": value});
+                let mut property = serde_json::json!(
+                    { "name" : "textures", "value" : value }
+                );
                 if signed {
                     property["signature"] = serde_json::Value::Null;
                 }
-                let profile = serde_json::json!({"properties": [property]});
+                let profile = serde_json::json!({ "properties" : [property] });
                 let parsed = cache.get(&profile);
-                assert_eq!(*parsed, super::prepare_head(&profile));
+                assert_eq!(* parsed, super::prepare_head(& profile));
                 let textures = super::unpack(
                     &value,
                     if signed {
@@ -1250,49 +1242,46 @@ mod tests {
                     },
                     &super::TEXTURE_URIS,
                 );
-                assert_eq!(textures.slim, slim && !url.contains("evil"));
-                assert_eq!(textures.cape.is_some(), !url.contains("evil"));
-                assert_eq!(parsed.skin.is_some(), !url.contains("evil"));
-                assert!(std::sync::Arc::ptr_eq(&parsed, &cache.get(&profile)));
+                assert_eq!(textures.slim, slim && ! url.contains("evil"));
+                assert_eq!(textures.cape.is_some(), ! url.contains("evil"));
+                assert_eq!(parsed.skin.is_some(), ! url.contains("evil"));
+                assert!(std::sync::Arc::ptr_eq(& parsed, & cache.get(& profile)));
             }
         }
         for profile in [
-            serde_json::json!({"properties": [{"name": "textures", "value": "!bad"}]}),
-            serde_json::json!({"name": "Notch"}),
+            serde_json::json!(
+                { "properties" : [{ "name" : "textures", "value" : "!bad" }] }
+            ),
+            serde_json::json!({ "name" : "Notch" }),
             serde_json::json!({}),
         ] {
             let parsed = cache.get(&profile);
-            assert_eq!(*parsed, super::prepare_head(&profile));
+            assert_eq!(* parsed, super::prepare_head(& profile));
             assert!(parsed.skin.is_none());
-            assert!(std::sync::Arc::ptr_eq(&parsed, &cache.get(&profile)));
+            assert!(std::sync::Arc::ptr_eq(& parsed, & cache.get(& profile)));
         }
         cache.entries.clear();
         for i in 0..super::MAX_HEAD_PROFILES {
-            cache.get(&serde_json::json!({"id": i}));
+            cache.get(&serde_json::json!({ "id" : i }));
         }
         assert_eq!(cache.entries.len(), super::MAX_HEAD_PROFILES);
         cache.get(&serde_json::json!({}));
         assert_eq!(cache.entries.len(), 1);
     }
-
     #[test]
     fn head_profile_nbt_cache_tracks_value_changes() {
         let mut resolver = super::Resolver::new();
         let mut tag = horizon_world::nbt::Tag::String("Notch".into());
         let first = resolver.head_profile_nbt(&tag);
-        assert_eq!(*first, crate::scoreboard::tag_to_json(&tag));
-        assert!(std::sync::Arc::ptr_eq(
-            &first,
-            &resolver.head_profile_nbt(&tag)
-        ));
+        assert_eq!(* first, crate ::scoreboard::tag_to_json(& tag));
+        assert!(std::sync::Arc::ptr_eq(& first, & resolver.head_profile_nbt(& tag)));
         tag = horizon_world::nbt::Tag::String("Alex".into());
-        assert_eq!(*resolver.head_profile_nbt(&tag), serde_json::json!("Alex"));
+        assert_eq!(* resolver.head_profile_nbt(& tag), serde_json::json!("Alex"));
         for i in 0..super::MAX_HEAD_PROFILES {
             resolver.head_profile_nbt(&horizon_world::nbt::Tag::Int(i as i32));
         }
         assert!(resolver.heads.nbt.len() < super::MAX_HEAD_PROFILES);
     }
-
     /// A profile's `texture` names a pack texture, never a file outside the
     /// packs: bad characters and `..` segments draw nothing.
     #[test]
@@ -1300,14 +1289,13 @@ mod tests {
         use super::valid_texture_id;
         assert!(valid_texture_id("ethereal", "entity/plush_blank"));
         assert!(valid_texture_id("minecraft", "entity/player/wide/steve"));
-        assert!(!valid_texture_id("ethereal", "../../../secret"));
-        assert!(!valid_texture_id("..", "entity/x"));
-        assert!(!valid_texture_id("ethereal", "entity//x"));
-        assert!(!valid_texture_id("Ethereal", "entity/x"));
-        assert!(!valid_texture_id("ethereal", "entity\\x"));
-        assert!(!valid_texture_id("", "entity/x"));
+        assert!(! valid_texture_id("ethereal", "../../../secret"));
+        assert!(! valid_texture_id("..", "entity/x"));
+        assert!(! valid_texture_id("ethereal", "entity//x"));
+        assert!(! valid_texture_id("Ethereal", "entity/x"));
+        assert!(! valid_texture_id("ethereal", "entity\\x"));
+        assert!(! valid_texture_id("", "entity/x"));
     }
-
     /// A pack reload swaps the atlas: its skin slots are blank, so a forgotten
     /// table holds nothing and hands out slots from the start again, even for
     /// skins drawn in the last frame.
@@ -1319,12 +1307,11 @@ mod tests {
         assert_eq!(slots.place("skins/b".into()), Some((1, None)));
         assert_eq!(slots.place("skins/c".into()), None);
         slots.forget();
-        assert!(!slots.contains("skins/a"));
-        assert!(!slots.contains("skins/b"));
+        assert!(! slots.contains("skins/a"));
+        assert!(! slots.contains("skins/b"));
         assert_eq!(slots.place("skins/c".into()), Some((0, None)));
         assert_eq!(slots.place("skins/a".into()), Some((1, None)));
     }
-
     /// The launcher's offline skin: a 64x64 or legacy 64x32 PNG laid out as
     /// a downloaded skin, slim only for the `slim` model; anything else is
     /// refused and the player keeps their default skin.
@@ -1336,32 +1323,32 @@ mod tests {
             let mut encoder = png::Encoder::new(&mut out, w, h);
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
-            encoder
-                .write_header()
-                .unwrap()
-                .write_image_data(&rgba)
-                .unwrap();
+            encoder.write_header().unwrap().write_image_data(&rgba).unwrap();
             (out, rgba)
         };
-        let dir = std::env::temp_dir().join(format!("horizon-offline-skin-{}", std::process::id()));
+        let dir = std::env::temp_dir()
+            .join(format!("horizon-offline-skin-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("steve.png");
-        for (h, model, slim) in [(64, "slim", true), (32, "classic", false), (64, "", false)] {
+        for (h, model, slim) in [
+            (64, "slim", true),
+            (32, "classic", false),
+            (64, "", false),
+        ] {
             let (bytes, rgba) = png(64, h);
             std::fs::write(&file, bytes).unwrap();
             let (skin, is_slim) = super::read_offline_skin(&file, model).unwrap();
-            assert_eq!(skin, super::process_legacy_skin(64, h, &rgba).unwrap());
+            assert_eq!(skin, super::process_legacy_skin(64, h, & rgba).unwrap());
             assert_eq!(skin.len(), 64 * 64 * 4);
             assert_eq!(is_slim, slim);
         }
         std::fs::write(&file, png(32, 32).0).unwrap();
-        assert!(super::read_offline_skin(&file, "slim").is_err());
+        assert!(super::read_offline_skin(& file, "slim").is_err());
         std::fs::write(&file, b"not a png").unwrap();
-        assert!(super::read_offline_skin(&file, "slim").is_err());
-        assert!(super::read_offline_skin(&dir.join("missing.png"), "").is_err());
+        assert!(super::read_offline_skin(& file, "slim").is_err());
+        assert!(super::read_offline_skin(& dir.join("missing.png"), "").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
-
     /// `MinecraftProfileTexture.getMetadata("model")`: `slim` marks a slim
     /// skin; no metadata is the wide (classic) model.
     #[test]
@@ -1371,25 +1358,20 @@ mod tests {
         let wide = "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHBzOi8vdGV4dHVyZXMubWluZWNyYWZ0Lm5ldC90ZXh0dXJlL2FiYyJ9fX0=";
         let t = unpack(slim, Signature::Signed, &TEXTURE_URIS);
         assert_eq!(
-            t.skin.as_deref(),
-            Some("https://textures.minecraft.net/texture/abc")
+            t.skin.as_deref(), Some("https://textures.minecraft.net/texture/abc")
         );
         assert!(t.slim);
-        assert!(!unpack(wide, Signature::Signed, &TEXTURE_URIS).slim);
+        assert!(! unpack(wide, Signature::Signed, & TEXTURE_URIS).slim);
     }
     #[test]
     fn profiles_parse_like_resolvable_profiles() {
         use super::{NameOrId, Signature, parse_profile};
-        // A bare name is `createUnresolved`: dynamic by name, and its partial
-        // id is the name's offline UUID.
         let p = parse_profile(&serde_json::json!("Notch"));
         assert_eq!(p.dynamic, Some(NameOrId::Name("Notch".into())));
         assert_eq!(p.id, horizon_protocol::crypto::offline_uuid("Notch"));
         assert!(p.textures.is_none());
-        // A name-only compound resolves the same way.
-        let p = parse_profile(&serde_json::json!({"name": "Notch"}));
+        let p = parse_profile(&serde_json::json!({ "name" : "Notch" }));
         assert_eq!(p.dynamic, Some(NameOrId::Name("Notch".into())));
-        // An id-only compound resolves by id (int array or UUID string).
         let id = 0x0123_4567_89ab_cdef_0123_4567_89ab_cdef_u128;
         let ints: Vec<i64> = [
             (id >> 96) as i32 as i64,
@@ -1397,64 +1379,66 @@ mod tests {
             (id >> 32) as i32 as i64,
             id as i32 as i64,
         ]
-        .into();
-        let p = parse_profile(&serde_json::json!({"id": ints}));
+            .into();
+        let p = parse_profile(&serde_json::json!({ "id" : ints }));
         assert_eq!(p.dynamic, Some(NameOrId::Id(id)));
-        let p = parse_profile(&serde_json::json!({"id": "01234567-89ab-cdef-0123-4567abcdef00"}));
-        assert_eq!(
-            p.dynamic,
-            Some(NameOrId::Id(0x0123_4567_89ab_cdef_0123_4567_abcd_ef00))
+        let p = parse_profile(
+            &serde_json::json!({ "id" : "01234567-89ab-cdef-0123-4567abcdef00" }),
         );
-        // Name and id but no properties is Static: it never resolves, and its
-        // default skin keys off the id.
-        let p = parse_profile(&serde_json::json!({"name": "Notch", "id": ints}));
+        assert_eq!(
+            p.dynamic, Some(NameOrId::Id(0x0123_4567_89ab_cdef_0123_4567_abcd_ef00))
+        );
+        let p = parse_profile(&serde_json::json!({ "name" : "Notch", "id" : ints }));
         assert!(p.dynamic.is_none());
         assert_eq!(p.id, id);
-        // A `textures` property makes it Static (unsigned and signed).
-        let p = parse_profile(&serde_json::json!({
-            "properties": [{"name": "textures", "value": "v"}]
-        }));
+        let p = parse_profile(
+            &serde_json::json!(
+                { "properties" : [{ "name" : "textures", "value" : "v" }] }
+            ),
+        );
         assert!(p.dynamic.is_none());
         assert_eq!(p.textures, Some(("v".into(), Signature::Unsigned)));
-        let p = parse_profile(&serde_json::json!({
-            "properties": [{"name": "textures", "value": "v", "signature": "s"}]
-        }));
+        let p = parse_profile(
+            &serde_json::json!(
+                { "properties" : [{ "name" : "textures", "value" : "v", "signature" : "s"
+                }] }
+            ),
+        );
         assert_eq!(p.textures, Some(("v".into(), Signature::Signed)));
-        // Empty properties leave it dynamic.
-        let p = parse_profile(&serde_json::json!({"name": "Notch", "properties": []}));
+        let p = parse_profile(
+            &serde_json::json!({ "name" : "Notch", "properties" : [] }),
+        );
         assert_eq!(p.dynamic, Some(NameOrId::Name("Notch".into())));
     }
-
     #[test]
     fn services_profile_answers_give_the_active_skin_and_cape() {
-        let profile = serde_json::json!({
-            "skins": [
-                {"state": "INACTIVE", "url": "https://textures.minecraft.net/texture/old"},
-                {"state": "ACTIVE", "url": "https://textures.minecraft.net/texture/skin1", "variant": "CLASSIC"}
-            ],
-            "capes": [{"state": "ACTIVE", "url": "http://textures.minecraft.net/texture/cape1"}]
-        });
+        let profile = serde_json::json!(
+            { "skins" : [{ "state" : "INACTIVE", "url" :
+            "https://textures.minecraft.net/texture/old" }, { "state" : "ACTIVE", "url" :
+            "https://textures.minecraft.net/texture/skin1", "variant" : "CLASSIC" }],
+            "capes" : [{ "state" : "ACTIVE", "url" :
+            "http://textures.minecraft.net/texture/cape1" }] }
+        );
         let t = super::services_profile_textures(&profile);
         assert_eq!(
-            t.skin.as_deref(),
-            Some("https://textures.minecraft.net/texture/skin1")
+            t.skin.as_deref(), Some("https://textures.minecraft.net/texture/skin1")
         );
         assert_eq!(
-            t.cape.as_deref(),
-            Some("http://textures.minecraft.net/texture/cape1")
+            t.cape.as_deref(), Some("http://textures.minecraft.net/texture/cape1")
         );
-        assert!(!t.signed);
-        let elsewhere = serde_json::json!({"skins": [{"state": "ACTIVE", "url": "https://evil.example/texture/x"}]});
-        assert_eq!(
-            super::services_profile_textures(&elsewhere),
-            super::Textures::default()
+        assert!(! t.signed);
+        let elsewhere = serde_json::json!(
+            { "skins" : [{ "state" : "ACTIVE", "url" : "https://evil.example/texture/x"
+            }] }
         );
         assert_eq!(
-            super::services_profile_textures(&serde_json::json!({})),
+            super::services_profile_textures(& elsewhere), super::Textures::default()
+        );
+        assert_eq!(
+            super::services_profile_textures(& serde_json::json!({})),
             super::Textures::default()
         );
     }
-
     /// `getByName` and `getProfileById` answer from the services the
     /// discovery document names; a profile resolves through both.
     #[test]
@@ -1487,38 +1471,44 @@ mod tests {
                 stream.write_all(reply("200 OK", body).as_bytes()).unwrap();
             }
         });
-        let doc = serde_json::json!({"discovery": {
-            "profiles": {"endpoints": {"getByName": {"uri": format!("{base}/users/profiles/minecraft/{{name}}")}}},
-            "session": {"endpoints": {"getProfileById": {"uri": format!("{base}/session/minecraft/profile/{{profileId}}")}}},
-        }});
-        let resolved =
-            super::resolve_profile(&super::NameOrId::Name("Notch".into()), &doc).unwrap();
+        let doc = serde_json::json!(
+            { "discovery" : { "profiles" : { "endpoints" : { "getByName" : { "uri" :
+            format!("{base}/users/profiles/minecraft/{{name}}") } } }, "session" : {
+            "endpoints" : { "getProfileById" : { "uri" :
+            format!("{base}/session/minecraft/profile/{{profileId}}") } } }, } }
+        );
+        let resolved = super::resolve_profile(
+                &super::NameOrId::Name("Notch".into()),
+                &doc,
+            )
+            .unwrap();
         assert_eq!(resolved.id, 0x069a_79f4_44e9_4726_a5be_fca9_0e38_aaf5);
         assert_eq!(resolved.name, "Notch");
         assert_eq!(
-            resolved.properties,
-            vec![(
-                "textures".to_owned(),
-                "dmFsdWU=".to_owned(),
-                Some("c2ln".to_owned())
-            )]
+            resolved.properties, vec![("textures".to_owned(), "dmFsdWU=".to_owned(),
+            Some("c2ln".to_owned()))]
         );
-        let by_id = super::resolve_profile(&super::NameOrId::Id(resolved.id), &doc).unwrap();
+        let by_id = super::resolve_profile(&super::NameOrId::Id(resolved.id), &doc)
+            .unwrap();
         assert_eq!(by_id.name, "Notch");
-        // A discovery without `profiles`/`getByName` resolves no name.
-        let doc = serde_json::json!({"discovery": {
-            "session": {"endpoints": {"getProfileById": {"uri": format!("{base}/session/minecraft/profile/{{profileId}}")}}},
-        }});
-        assert!(super::resolve_profile(&super::NameOrId::Name("Notch".into()), &doc).is_none());
+        let doc = serde_json::json!(
+            { "discovery" : { "session" : { "endpoints" : { "getProfileById" : { "uri" :
+            format!("{base}/session/minecraft/profile/{{profileId}}") } } }, } }
+        );
+        assert!(
+            super::resolve_profile(& super::NameOrId::Name("Notch".into()), & doc)
+            .is_none()
+        );
     }
-
     /// More skins drawn every frame than there are slots (#3829): a frame's
     /// uploads used to push out skins drawn the frame before, which then
     /// uploaded again and pushed out others, so the drawn skins went missing
     /// in turn. Those drawn keep their slots; the rest wait.
     #[test]
     fn skins_drawn_last_frame_keep_their_slots() {
-        let mut d = super::Downloader::new(std::env::temp_dir().join("horizon-test-skin-slots"));
+        let mut d = super::Downloader::new(
+            std::env::temp_dir().join("horizon-test-skin-slots"),
+        );
         let skins: Vec<String> = (0..6).map(|i| format!("skins/{i}")).collect();
         for (i, s) in skins.iter().enumerate() {
             d.remember(s.clone(), vec![i as u8]);
@@ -1526,7 +1516,6 @@ mod tests {
         let mut slots = super::SkinSlots::new(4);
         let mut last: Option<Vec<String>> = None;
         for frame in 0..8 {
-            // draw_tab_list: the downloads that finished go to the atlas.
             slots.next_frame(d.take_drawn());
             let mut uploads = 0;
             for (location, _) in d.take_ready() {
@@ -1534,8 +1523,6 @@ mod tests {
                     uploads += 1;
                 }
             }
-            // update_remote_skins: every skin is drawn, from its slot, or
-            // asked for again while it has none.
             let mut shown = Vec::new();
             for s in &skins {
                 if slots.contains(s) {
@@ -1547,51 +1534,39 @@ mod tests {
             }
             if frame >= 2 {
                 assert_eq!(uploads, 0, "frame {frame} uploaded again");
-                assert_eq!(Some(&shown), last.as_ref(), "frame {frame} lost a skin");
+                assert_eq!(Some(& shown), last.as_ref(), "frame {frame} lost a skin");
             }
-            // The first frame asks for the skins; from the next, four show.
             assert_eq!(shown.len(), if frame == 0 { 0 } else { 4 });
             last = Some(shown);
         }
-        // A skin no longer drawn gives up its slot to a waiting one.
         let mut slots = super::SkinSlots::new(2);
         slots.next_frame(Default::default());
         assert_eq!(slots.place("skins/a".into()), Some((0, None)));
         assert_eq!(slots.place("skins/b".into()), Some((1, None)));
         assert_eq!(slots.place("skins/c".into()), None);
         slots.next_frame(["skins/b".to_owned()].into());
-        assert_eq!(
-            slots.place("skins/c".into()),
-            Some((0, Some("skins/a".into())))
-        );
-        // Stored this frame, kept through it.
+        assert_eq!(slots.place("skins/c".into()), Some((0, Some("skins/a".into()))));
         assert_eq!(slots.place("skins/d".into()), None);
         assert!(slots.contains("skins/b") && slots.contains("skins/c"));
     }
-
     /// A skin evicted from the atlas re-uploads (`again`), once per ask.
     #[test]
     fn evicted_skins_upload_again() {
-        let mut d = super::Downloader::new(std::env::temp_dir().join("horizon-test-skins"));
+        let mut d = super::Downloader::new(
+            std::env::temp_dir().join("horizon-test-skins"),
+        );
         d.remember("skins/abc".into(), vec![1, 2, 3]);
         assert!(d.again("skins/abc"));
-        assert!(!d.again("skins/missing"));
-        // Once queued, more asks do not pile up uploads.
+        assert!(! d.again("skins/missing"));
         assert!(d.again("skins/abc"));
-        assert_eq!(
-            d.take_ready(),
-            vec![("skins/abc".to_owned(), vec![1, 2, 3])]
-        );
+        assert_eq!(d.take_ready(), vec![("skins/abc".to_owned(), vec![1, 2, 3])]);
         assert!(d.take_ready().is_empty());
         assert!(d.again("skins/abc"));
         assert_eq!(d.take_ready().len(), 1);
-        // The first upload marks the location queued too: an `again` before
-        // `take_ready` does not put the same skin in the atlas twice.
         d.queue("skins/def".into(), vec![4]);
         assert!(d.again("skins/def"));
         assert_eq!(d.take_ready(), vec![("skins/def".to_owned(), vec![4])]);
     }
-
     /// A cape fills the top half of a 64x64 slot; a larger one is scaled to 64x32.
     #[test]
     fn capes_fill_the_top_half_of_a_slot() {
@@ -1605,33 +1580,36 @@ mod tests {
         let hd = super::process_cape(128, 64, &hd).unwrap();
         assert_eq!(hd[at(63, 31)], 9);
         assert_eq!(hd[at(0, 32)], 0);
-        assert!(super::process_cape(64, 32, &[0; 4]).is_none());
+        assert!(super::process_cape(64, 32, & [0; 4]).is_none());
         let textures = super::Textures {
             cape: Some("http://textures.minecraft.net/texture/abc".into()),
             ..Default::default()
         };
         let cape = super::cape(&textures).unwrap();
         assert_eq!(
-            cape["capes/".len()..],
-            super::skin_location("abc")["skins/".len()..]
+            cape["capes/".len()..], super::skin_location("abc") ["skins/".len()..]
         );
     }
-
     #[test]
     fn profile_components_supply_unsigned_head_skins() {
         let value = "eyJ0ZXh0dXJlcyI6IHsiU0tJTiI6IHsidXJsIjogImh0dHBzOi8vdGV4dHVyZXMubWluZWNyYWZ0Lm5ldC90ZXh0dXJlL2FiYzEyMyJ9fX0=";
-        let profile = serde_json::json!({"properties": [{"name": "textures", "value": value}]});
+        let profile = serde_json::json!(
+            { "properties" : [{ "name" : "textures", "value" : value }] }
+        );
         assert_eq!(
-            super::profile_skin_url(&profile).as_deref(),
+            super::profile_skin_url(& profile).as_deref(),
             Some("https://textures.minecraft.net/texture/abc123")
         );
-        let other = serde_json::json!({"properties": [{"name": "other", "value": value}]});
-        assert_eq!(super::profile_skin_url(&other), None);
-        let bad = serde_json::json!({"properties": [{"name": "textures", "value": "not base64"}]});
-        assert_eq!(super::profile_skin_url(&bad), None);
-        assert_eq!(super::profile_skin_url(&serde_json::json!({})), None);
+        let other = serde_json::json!(
+            { "properties" : [{ "name" : "other", "value" : value }] }
+        );
+        assert_eq!(super::profile_skin_url(& other), None);
+        let bad = serde_json::json!(
+            { "properties" : [{ "name" : "textures", "value" : "not base64" }] }
+        );
+        assert_eq!(super::profile_skin_url(& bad), None);
+        assert_eq!(super::profile_skin_url(& serde_json::json!({})), None);
     }
-
     /// Textures come over plain HTTP too (a local server here; https is the
     /// same request through rustls), and only 2xx answers count.
     #[test]
@@ -1654,51 +1632,42 @@ mod tests {
                 stream.write_all(reply).unwrap();
             }
         });
-        assert_eq!(
-            http_get(&format!("{base}/texture/abc")),
-            Some(b"PNG!".to_vec())
-        );
-        assert_eq!(http_get(&format!("{base}/texture/missing")), None);
+        assert_eq!(http_get(& format!("{base}/texture/abc")), Some(b"PNG!".to_vec()));
+        assert_eq!(http_get(& format!("{base}/texture/missing")), None);
     }
-
     use super::*;
-
     #[test]
     fn skull_block_entity_profiles_supply_head_skins() {
         let value = "eyJ0ZXh0dXJlcyI6IHsiU0tJTiI6IHsidXJsIjogImh0dHBzOi8vdGV4dHVyZXMubWluZWNyYWZ0Lm5ldC90ZXh0dXJlL2FiYzEyMyJ9fX0=";
-        let profile = horizon_world::nbt::parse_snbt(&format!(
-            r#"{{name:"T",id:[I;-158327916,1572358581,-2125825222,-487948715],properties:[{{name:"textures",value:"{value}"}}]}}"#
-        ))
-        .unwrap()
-        .0;
+        let profile = horizon_world::nbt::parse_snbt(
+                &format!(
+                    r#"{{name:"T",id:[I;-158327916,1572358581,-2125825222,-487948715],properties:[{{name:"textures",value:"{value}"}}]}}"#
+                ),
+            )
+            .unwrap()
+            .0;
         assert_eq!(
-            super::profile_skin_url_nbt(&profile).as_deref(),
+            super::profile_skin_url_nbt(& profile).as_deref(),
             Some("https://textures.minecraft.net/texture/abc123")
         );
         assert_eq!(
-            super::profile_uuid_nbt(&profile),
-            Some(
-                [-158327916, 1572358581, -2125825222, -487948715]
-                    .iter()
-                    .fold(0u128, |a, &w: &i32| (a << 32) | u128::from(w as u32))
-            )
+            super::profile_uuid_nbt(& profile), Some([- 158327916, 1572358581, -
+            2125825222, - 487948715].iter().fold(0u128, | a, & w : & i32 | (a << 32) |
+            u128::from(w as u32)))
         );
-        // A name-only profile (a string tag) has no properties: no url, no id.
         let named = horizon_world::nbt::Tag::String("MHF_Blaze".into());
-        assert_eq!(super::profile_skin_url_nbt(&named), None);
-        assert_eq!(super::profile_uuid_nbt(&named), None);
-        // A uuid in string form decodes too.
+        assert_eq!(super::profile_skin_url_nbt(& named), None);
+        assert_eq!(super::profile_uuid_nbt(& named), None);
         let text_id = horizon_world::nbt::parse_snbt(
-            r#"{name:"T",id:"e843a1f4-0000-0001-0000-000200000003"}"#,
-        )
-        .unwrap()
-        .0;
+                r#"{name:"T",id:"e843a1f4-0000-0001-0000-000200000003"}"#,
+            )
+            .unwrap()
+            .0;
         assert_eq!(
-            super::profile_uuid_nbt(&text_id),
+            super::profile_uuid_nbt(& text_id),
             Some(u128::from_str_radix("e843a1f4000000010000000200000003", 16).unwrap())
         );
     }
-
     #[test]
     fn sha1_and_base64() {
         let hex: String = sha1(b"abc").iter().map(|b| format!("{b:02x}")).collect();
@@ -1712,7 +1681,6 @@ mod tests {
             "abc"
         );
     }
-
     /// `SkinManager.registerTextures` waits on the skin, cape and elytra
     /// together (`CompletableFuture.allOf`): a cape or elytra that cannot be
     /// fetched, or whose URL has no hash, fails the profile, and the player
@@ -1729,13 +1697,17 @@ mod tests {
         let all_ready = super::lookup(&textures, true, |_, _| super::Download::Ready);
         assert_eq!(all_ready, Some(super::skin_location("skin1")));
         for failing in [super::Kind::Skin, super::Kind::Cape, super::Kind::Elytra] {
-            let skin = super::lookup(&textures, true, |kind, _| {
-                if kind == failing {
-                    super::Download::Failed
-                } else {
-                    super::Download::Ready
-                }
-            });
+            let skin = super::lookup(
+                &textures,
+                true,
+                |kind, _| {
+                    if kind == failing {
+                        super::Download::Failed
+                    } else {
+                        super::Download::Ready
+                    }
+                },
+            );
             assert_eq!(skin, None, "{failing:?} failed");
         }
         let bad_cape_url = super::Textures {
@@ -1743,11 +1715,9 @@ mod tests {
             ..textures.clone()
         };
         assert_eq!(
-            super::lookup(&bad_cape_url, true, |_, _| super::Download::Ready),
-            None
+            super::lookup(& bad_cape_url, true, | _, _ | super::Download::Ready), None
         );
     }
-
     /// A 1x1 PNG of `rgba`.
     fn png(rgba: [u8; 4]) -> Vec<u8> {
         let mut out = Vec::new();
@@ -1759,13 +1729,12 @@ mod tests {
         writer.finish().unwrap();
         out
     }
-
     /// A downloaded body reaches the disk cache only if it decodes; a broken
     /// cached file is fetched again and replaced. A failed fetch writes nothing.
     #[test]
     fn the_texture_cache_holds_only_what_decodes() {
-        let root =
-            std::env::temp_dir().join(format!("horizon-test-skin-cache-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-test-skin-cache-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let body = png([7, 8, 9, 255]);
         let file = root.join("ab").join("abcdef");
@@ -1779,20 +1748,16 @@ mod tests {
                 |_| fetched.clone(),
             )
         };
-        assert_eq!(load(Some(&body)), Some(vec![7, 8, 9, 255]));
-        assert_eq!(std::fs::read(&file).unwrap(), body);
-        // From then on the cache answers; no fetch is needed.
+        assert_eq!(load(Some(& body)), Some(vec![7, 8, 9, 255]));
+        assert_eq!(std::fs::read(& file).unwrap(), body);
         assert_eq!(load(None), Some(vec![7, 8, 9, 255]));
-        // A broken file is fetched again and replaced, not kept.
         std::fs::write(&file, b"<html>not a png</html>").unwrap();
-        assert_eq!(load(Some(&body)), Some(vec![7, 8, 9, 255]));
-        assert_eq!(std::fs::read(&file).unwrap(), body);
-        // A body that does not decode is not cached at all.
+        assert_eq!(load(Some(& body)), Some(vec![7, 8, 9, 255]));
+        assert_eq!(std::fs::read(& file).unwrap(), body);
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(load(Some(b"<html>not a png</html>")), None);
-        assert!(!file.exists());
+        assert!(! file.exists());
     }
-
     fn wait_state(
         d: &mut super::Downloader,
         kind: super::Kind,
@@ -1808,7 +1773,6 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
-
     /// A texture download that failed is tried again after the wait, instead of
     /// pinning the player to the default skin for the rest of the session.
     #[test]
@@ -1844,24 +1808,22 @@ mod tests {
                 }
             }
         });
-        let root =
-            std::env::temp_dir().join(format!("horizon-test-skin-retry-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-test-skin-retry-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mut d = super::Downloader::new(root);
         let url = format!("{base}/texture/retry.png");
-        assert_eq!(d.state(super::Kind::Elytra, &url), super::Download::Pending);
+        assert_eq!(d.state(super::Kind::Elytra, & url), super::Download::Pending);
         assert_eq!(
-            wait_state(&mut d, super::Kind::Elytra, &url, super::Download::Failed),
+            wait_state(& mut d, super::Kind::Elytra, & url, super::Download::Failed),
             super::Download::Failed
         );
-        // Within the wait the failure stands: no request goes out.
-        assert_eq!(d.state(super::Kind::Elytra, &url), super::Download::Failed);
+        assert_eq!(d.state(super::Kind::Elytra, & url), super::Download::Failed);
         assert_eq!(served.load(Ordering::SeqCst), 1);
-        // After it, the download is started again and takes the good answer.
         d.retry_after = std::time::Duration::ZERO;
-        assert_eq!(d.state(super::Kind::Elytra, &url), super::Download::Pending);
+        assert_eq!(d.state(super::Kind::Elytra, & url), super::Download::Pending);
         assert_eq!(
-            wait_state(&mut d, super::Kind::Elytra, &url, super::Download::Ready),
+            wait_state(& mut d, super::Kind::Elytra, & url, super::Download::Ready),
             super::Download::Ready
         );
         assert_eq!(served.load(Ordering::SeqCst), 2);

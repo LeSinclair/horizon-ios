@@ -1,7 +1,6 @@
 //! The mouse in play: the look it turns, the pointer grab (`MouseHandler.grabMouse` /
 //! `releaseMouse`), the cursor icon, and pausing a world whose window loses focus.
 use super::*;
-
 impl Game<'_> {
     /// The options `MouseHandler.turnPlayer` reads.
     pub(super) fn look_options(&self) -> LookOptions {
@@ -17,6 +16,32 @@ impl Game<'_> {
     /// An agent moving the mouse (`mouse-move`) counts as a grabbed pointer in
     /// an active window, as it cannot grab the real one.
     pub(super) fn apply_mouse_look(&mut self) {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn freelook_mouse(
+                game: &mut crate::game::Game<'_>,
+            ) -> std::ops::ControlFlow<()> {
+                if !::horizon_client_render::mod_list::native_gate("freelook") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                use crate::game::freelook as m;
+                if !game.native_on(m::ID) || !game.native_window() || !m::begin() {
+                    return std::ops::ControlFlow::Continue(());
+                }
+                let (yaw, pitch) = (game.yaw, game.pitch);
+                let (look_yaw, look_pitch) = m::look(yaw, pitch);
+                game.yaw = look_yaw;
+                game.pitch = look_pitch;
+                game.apply_mouse_look();
+                m::set_look(game.yaw, game.pitch);
+                game.yaw = yaw;
+                game.pitch = pitch;
+                m::end();
+                std::ops::ControlFlow::Break(())
+            }
+            freelook_mouse(&mut *self)
+        } {
+            return __horizon_mixins_return;
+        }
         let look = self.look_options();
         let time = self.started.elapsed().as_secs_f64();
         let pointer = self.captured || self.agent_pointer;
@@ -38,27 +63,15 @@ impl Game<'_> {
     }
     /// `Minecraft.pause`: a single-player game with a pausing screen open.
     pub(super) fn pauses_game(&self) -> bool {
-        self.has_singleplayer_server()
-            && !self.is_published()
-            && !self.has_split_players()
-            && self.title.is_none()
+        self.has_singleplayer_server() && !self.is_published()
+            && !self.has_split_players() && self.title.is_none()
             && (matches!(
-                self.screen,
-                Screen::Paused
-                    | Screen::Options
-                    | Screen::Stats
-                    | Screen::Advancements
-                    | Screen::WorldOptions
-                    | Screen::Friends
-                    | Screen::Social
-                    | Screen::ServerLinks
-                    | Screen::ConfirmLink
-                    | Screen::DialogWarning
-                    | Screen::CommandBlock
-                    | Screen::DebugOptions
-                    | Screen::HudEditor
-            ) || self.book.is_some()
-                || self.win_screen_pauses())
+                self.screen, Screen::Paused | Screen::Options | Screen::Stats |
+                Screen::Advancements | Screen::WorldOptions | Screen::Friends |
+                Screen::Social | Screen::ServerLinks | Screen::ConfirmLink |
+                Screen::DialogWarning | Screen::CommandBlock | Screen::DebugOptions |
+                Screen::HudEditor
+            ) || self.book.is_some() || self.win_screen_pauses())
     }
     /// A screen open over gameplay while `screen` stays `Playing`: a book or
     /// lectern, a sign, a server dialog, the code of conduct, a link or
@@ -69,28 +82,20 @@ impl Game<'_> {
     /// A prompt is up: over the world or over another open screen, it takes the input and is
     /// answered first, in the order of `handle_window_event`'s arms and of what draws on top.
     pub(super) fn prompt_open(&self) -> bool {
-        self.dialog_open()
-            || self.code_of_conduct.is_some()
-            || self.link_prompt.is_some()
-            || self.command_prompt.is_some()
+        self.dialog_open() || self.code_of_conduct.is_some()
+            || self.link_prompt.is_some() || self.command_prompt.is_some()
             || self.server_packs.prompt.is_some()
     }
     /// `Minecraft.pauseIfInactive`: a window without focus for more than 500 ms
     /// pauses the game. An open screen (books, signs, the pack prompt, a server
     /// dialog) stays instead of pausing (`Gui.setPauseScreen`).
     pub(super) fn pause_if_inactive(&mut self) {
-        if self
-            .focus_lost
-            .is_some_and(|t| t.elapsed() > Duration::from_millis(500))
-            && self.control.is_none()
-            && self.screen == Screen::Playing
-            && self.player.is_some()
-            && !self.options.no_pause
+        if self.focus_lost.is_some_and(|t| t.elapsed() > Duration::from_millis(500))
+            && self.control.is_none() && self.screen == Screen::Playing
+            && self.player.is_some() && !self.options.no_pause
             && self.settings.file.bool("pauseOnLostFocus")
-            && !self.pad_keeps_playing_unfocused()
-            && self.book.is_none()
-            && self.sign_edit.is_none()
-            && self.server_packs.prompt.is_none()
+            && !self.pad_keeps_playing_unfocused() && self.book.is_none()
+            && self.sign_edit.is_none() && self.server_packs.prompt.is_none()
             && !self.dialog_open()
         {
             self.pause_focus = None;
@@ -130,49 +135,36 @@ impl Game<'_> {
     /// the cursor where it is. Like GLFW's `glfwSetCursorPos`, nothing warps
     /// while the window is unfocused (losing focus releases the pointer).
     pub(super) fn capture(&mut self, capture: bool) {
-        // A guest's action (`as_guest`) opens and closes screens on the
-        // guest's own client: the window's pointer stays the host's (#687).
         if self.lan_acting.is_some() {
             return;
         }
-        // MouseHandler.grabMouse never captures an inactive window, and vanilla
-        // grabs only on `setScreen(null)`: the pack prompt and server dialogs
-        // are screens over the world that keep the pointer.
         if capture
-            && (!self.focused
-                || self.server_packs.prompt.is_some()
-                || self.dialog_open()
+            && (!self.focused || self.server_packs.prompt.is_some() || self.dialog_open()
                 || self.command_prompt.is_some())
         {
             return;
         }
-        // The container screen's press state belongs to the screen: a screen
-        // that takes the pointer over starts with its own state, as
-        // `AbstractContainerScreen` does, so a press whose release never
-        // arrived (the pointer left the window) cannot wedge the next
-        // screen's quick move and clicks.
         self.reset_inventory_clicks();
         if !capture {
             self.stop_mining();
         }
-        // The real pointer takes over from an agent's.
         self.agent_pointer = false;
-        // Splitscreen: another player has the pointer; this one's menus leave it alone.
         if !self.keyboard_mouse {
             self.captured = false;
             self.capture_mode = None;
             return;
         }
         if capture && !self.captured && !cfg!(target_os = "macos") {
-            // MouseHandler.grabMouse: KeyMapping.setAll unless
-            // InputQuirks.RESTORE_KEY_STATE_AFTER_MOUSE_GRAB is off (macOS).
             self.restore_held_keys();
         }
         let Some(window) = &self.window else { return };
-        let size = self.renderer.as_ref().map_or_else(
-            || window.inner_size().into(),
-            |r| [r.config.width, r.config.height],
-        );
+        let size = self
+            .renderer
+            .as_ref()
+            .map_or_else(
+                || window.inner_size().into(),
+                |r| [r.config.width, r.config.height],
+            );
         let [vx, vy] = self.view_at.map(f64::from);
         let centre = winit::dpi::PhysicalPosition::new(
             vx + f64::from(size[0]) / 2.0,
@@ -184,9 +176,6 @@ impl Game<'_> {
         let scale = HudBatch::new(size).scale;
         let was_grabbed = self.captured;
         if self.options.offscreen && !self.split_window {
-            // A genuinely hidden `--offscreen` run leaves the system pointer where
-            // the person at the computer has it. Its grab is internal (an
-            // agent turns the view with `mouse-move`).
             if capture {
                 self.mouse.set_ignore_first_move();
             }
@@ -194,20 +183,13 @@ impl Game<'_> {
             self.capture_mode = None;
         } else if capture {
             self.mouse.set_ignore_first_move();
-            // macOS warps by re-associating the mouse with the pointer,
-            // which undoes a Locked grab and leaves the pointer free: warp
-            // first there. Wayland moves a pointer only while it is locked,
-            // so everywhere else warp after grabbing (Windows does both).
-            #[cfg(target_os = "macos")]
-            warp(window);
-            // Windows clips a Locked pointer to a 1x1 rectangle where it is, and `SetCursorPos`
-            // stays inside that clip: warp first, or the pointer stays frozen wherever it was
-            // (over another window, on another monitor) instead of the window's centre (#6076).
+            #[cfg(target_os = "macos")] warp(window);
             #[cfg(windows)]
             if self.focused {
                 warp(window);
             }
-            self.capture_mode = if window.set_cursor_grab(CursorGrabMode::Locked).is_ok() {
+            self.capture_mode = if window.set_cursor_grab(CursorGrabMode::Locked).is_ok()
+            {
                 Some(CursorGrabMode::Locked)
             } else if window.set_cursor_grab(CursorGrabMode::Confined).is_ok() {
                 Some(CursorGrabMode::Confined)
@@ -215,18 +197,12 @@ impl Game<'_> {
                 None
             };
             self.captured = self.capture_mode.is_some();
-            // Windows already warped above, inside the clip's own position.
             #[cfg(not(any(target_os = "macos", target_os = "windows")))]
             if self.captured && self.focused {
                 warp(window);
             }
         } else {
             if self.captured {
-                // Wayland moves a pointer only as the locked pointer's
-                // position hint, which the compositor applies as the lock
-                // goes (sway and Hyprland do): set it before ungrabbing.
-                // X11, Windows and macOS warp, so warp again once free
-                // (Wayland refuses that one).
                 if self.focused {
                     warp(window);
                 }
@@ -240,10 +216,6 @@ impl Game<'_> {
             self.captured = false;
             self.capture_mode = None;
         }
-        // MouseHandler.grabMouse and releaseMouse: the mouse position is
-        // the window's centre whenever the pointer's grab state changes, so
-        // a screen opened from gameplay starts with the cursor in the middle
-        // and the game starts with it away from the screen's last spot.
         if let Some(pos) = horizon_client::mouse::mouse_position_after_grab_change(
             capture,
             was_grabbed,
@@ -261,9 +233,7 @@ impl Game<'_> {
     /// click or wheel event, without warping the pointer or consuming input.
     pub(super) fn reassert_pointer_capture(&mut self) {
         #[cfg(target_os = "linux")]
-        if self.screen == Screen::Playing
-            && self.focused
-            && self.captured
+        if self.screen == Screen::Playing && self.focused && self.captured
             && !self.options.offscreen
             && let (Some(window), Some(mode)) = (&self.window, self.capture_mode)
         {
@@ -289,9 +259,9 @@ impl Game<'_> {
     pub(super) fn apply_cursor_icon(&mut self) {
         use horizon_client::widgets::Cursor;
         let wanted = horizon_client::widgets::take_cursor();
-        // The widgets under the keyboard's hidden pointer aren't under the
-        // mouse (`handleCursor` asks only for a hovered widget).
-        let effective = if self.settings.allow_cursor_changes && !self.key_focus_driving() {
+        let effective = if self.settings.allow_cursor_changes
+            && !self.key_focus_driving()
+        {
             wanted
         } else {
             Cursor::Arrow
@@ -300,17 +270,19 @@ impl Game<'_> {
             return;
         }
         if let Some(window) = &self.window {
-            window.set_cursor(match effective {
-                Cursor::Arrow => winit::window::CursorIcon::Default,
-                Cursor::PointingHand => winit::window::CursorIcon::Pointer,
-                Cursor::NotAllowed => winit::window::CursorIcon::NotAllowed,
-            });
+            window
+                .set_cursor(
+                    match effective {
+                        Cursor::Arrow => winit::window::CursorIcon::Default,
+                        Cursor::PointingHand => winit::window::CursorIcon::Pointer,
+                        Cursor::NotAllowed => winit::window::CursorIcon::NotAllowed,
+                    },
+                );
         }
         self.cursor_icon = effective;
     }
     /// LevelLoadingScreen.onClose -> Gui.setScreen(null) -> grabMouse.
     pub(super) fn capture_loaded_world(&mut self) {
-        // Loading may finish after focus was lost or another screen opened.
         if self.title.is_none() && self.screen == Screen::Playing {
             self.capture(true);
         }
@@ -322,7 +294,8 @@ impl Game<'_> {
     /// click. A screen that is open keeps it free, as releasing the pointer
     /// for that screen did: it is the screen, not the focus, that shows it.
     pub(super) fn regrab_on_refocus(&mut self) {
-        if std::mem::take(&mut self.regrab_on_refocus) && self.screen == Screen::Playing {
+        if std::mem::take(&mut self.regrab_on_refocus) && self.screen == Screen::Playing
+        {
             self.capture(true);
         }
     }

@@ -1,14 +1,18 @@
 use crate::Result;
 use horizon_world::{
-    DATA_VERSION,
-    heightmap::HeightmapState,
-    registry::{BlockRegistry, BlockStateId},
+    DATA_VERSION, heightmap::HeightmapState, registry::{BlockRegistry, BlockStateId},
     worldgen::{tags::TagDefinitions, terrain::TerrainBlockStates},
 };
 use serde_json::Value;
 use std::{collections::BTreeSet, io, path::Path, sync::Arc};
-
-pub const MATERIALS: [&str; 6] = ["bedrock", "dirt", "stone", "sand", "oak_planks", "bricks"];
+pub const MATERIALS: [&str; 6] = [
+    "bedrock",
+    "dirt",
+    "stone",
+    "sand",
+    "oak_planks",
+    "bricks",
+];
 #[derive(Clone, Copy)]
 pub struct StateFacts {
     air: bool,
@@ -41,19 +45,21 @@ impl Properties {
     /// Heightmap facts for tests, per state: (air, has a fluid, blocks
     /// motion, blocks motion but is not leaves). State 0 is minecraft:air.
     pub fn for_tests(states: &[(bool, bool, bool, bool)]) -> Self {
-        Self(Arc::new(
-            states
-                .iter()
-                .enumerate()
-                .map(|(i, &(air, fluid, motion, no_leaves))| StateFacts {
-                    air,
-                    fluid,
-                    air_block: i == 0,
-                    motion,
-                    no_leaves,
-                })
-                .collect(),
-        ))
+        Self(
+            Arc::new(
+                states
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(air, fluid, motion, no_leaves))| StateFacts {
+                        air,
+                        fluid,
+                        air_block: i == 0,
+                        motion,
+                        no_leaves,
+                    })
+                    .collect(),
+            ),
+        )
     }
 }
 impl TerrainBlockStates for Properties {
@@ -84,7 +90,10 @@ pub struct RenderAssets {
     pub texture_layers: u32,
     pub model_catalog: crate::models::StateModels,
     /// Shared parsed resources; item-only validation errors surface at item preparation.
-    pub model_library: std::result::Result<Arc<horizon_assets::resolve::ModelLibrary>, String>,
+    pub model_library: std::result::Result<
+        Arc<horizon_assets::resolve::ModelLibrary>,
+        String,
+    >,
     pub model_placements: Vec<(horizon_core::position::BlockPos, BlockStateId)>,
     pub model_gallery: Vec<Value>,
     pub animations: Vec<crate::sprites::SpriteAnimation>,
@@ -124,12 +133,14 @@ struct PixelStore {
 }
 impl SpritePixels {
     pub fn new(pixels: Vec<u8>) -> Self {
-        Self(Arc::new(PixelStore {
-            len: pixels.len(),
-            packing: std::sync::atomic::AtomicBool::new(false),
-            raw: std::sync::Mutex::new(Some(Arc::new(pixels))),
-            packed: std::sync::OnceLock::new(),
-        }))
+        Self(
+            Arc::new(PixelStore {
+                len: pixels.len(),
+                packing: std::sync::atomic::AtomicBool::new(false),
+                raw: std::sync::Mutex::new(Some(Arc::new(pixels))),
+                packed: std::sync::OnceLock::new(),
+            }),
+        )
     }
     /// Their size in bytes, uncompressed.
     pub fn len(&self) -> usize {
@@ -163,15 +174,11 @@ impl SpritePixels {
             let raw = store.raw.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if let Some(raw) = raw {
                 let _ = store.packed.set(lz4_flex::compress_prepend_size(&raw));
-                // `get` reads the compressed copy from here on.
                 *store.raw.lock().unwrap_or_else(|e| e.into_inner()) = None;
             }
         };
         let fallback = job.clone();
-        if std::thread::Builder::new()
-            .name("Sprite packing".into())
-            .spawn(job)
-            .is_err()
+        if std::thread::Builder::new().name("Sprite packing".into()).spawn(job).is_err()
         {
             fallback();
         }
@@ -184,26 +191,34 @@ fn invalid(message: &str) -> io::Error {
 }
 impl Assets {
     pub fn load(root: &Path) -> Result<Self> {
-        let manifest: Value = horizon_world::json_file::read(&root.join("horizon-resources.json"))?;
+        let manifest: Value = horizon_world::json_file::read(
+            &root.join("horizon-resources.json"),
+        )?;
         if manifest["data_version"].as_i64() != Some(i64::from(DATA_VERSION)) {
-            return Err(invalid("resources do not match Horizon's pinned data version").into());
+            return Err(
+                invalid("resources do not match Horizon's pinned data version").into(),
+            );
         }
-        let (registry, flags) = horizon_world::level::data::load_registry_with_flags(root)?;
-        let bundle: Value = horizon_world::json_file::read(&root.join("block-tags.json"))?;
+        let (registry, flags) = horizon_world::level::data::load_registry_with_flags(
+            root,
+        )?;
+        let bundle: Value = horizon_world::json_file::read(
+            &root.join("block-tags.json"),
+        )?;
         let mut definitions = TagDefinitions::default();
         for (name, text) in bundle
             .as_object()
             .ok_or_else(|| invalid("invalid block tag bundle"))?
         {
-            definitions.apply_json(
-                name,
-                "vanilla",
-                text.as_str()
-                    .ok_or_else(|| invalid("invalid block tag text"))?,
-            )?;
+            definitions
+                .apply_json(
+                    name,
+                    "vanilla",
+                    text.as_str().ok_or_else(|| invalid("invalid block tag text"))?,
+                )?;
         }
-        let built =
-            definitions.build(|name, _| registry.default_state(name).map(|_| name.to_owned()))?;
+        let built = definitions
+            .build(|name, _| registry.default_state(name).map(|_| name.to_owned()))?;
         if !built.missing.is_empty() {
             return Err(invalid("unresolved block tags").into());
         }
@@ -228,33 +243,33 @@ impl Assets {
             .iter()
             .cloned()
             .collect();
-        let properties = Properties(Arc::new(
-            flags
-                .iter()
-                .enumerate()
-                .map(|(i, &(air, fluid))| {
-                    let name = &registry
-                        .state(BlockStateId(i as u32))
-                        .ok_or_else(|| invalid("missing registry state"))?
-                        .name;
-                    Ok(StateFacts {
-                        air,
-                        fluid,
-                        air_block: name == "minecraft:air",
-                        motion: motion.contains(name.as_str()),
-                        no_leaves: no_leaves.contains(name.as_str()),
+        let properties = Properties(
+            Arc::new(
+                flags
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(air, fluid))| {
+                        let name = &registry
+                            .state(BlockStateId(i as u32))
+                            .ok_or_else(|| invalid("missing registry state"))?
+                            .name;
+                        Ok(StateFacts {
+                            air,
+                            fluid,
+                            air_block: name == "minecraft:air",
+                            motion: motion.contains(name.as_str()),
+                            no_leaves: no_leaves.contains(name.as_str()),
+                        })
                     })
-                })
-                .collect::<Result<_>>()?,
-        ));
+                    .collect::<Result<_>>()?,
+            ),
+        );
         let mut material_states = [BlockStateId(0); 6];
         for (layer, name) in MATERIALS.iter().enumerate() {
             material_states[layer] = registry
                 .default_state(&format!("minecraft:{name}"))
                 .ok_or_else(|| invalid("missing test-scene material"))?;
         }
-        // Chunks hold every state of this registry: content mods can take it
-        // past vanilla's 16-bit global palette.
         crate::chunk::set_block_states(registry.len());
         let registry: &'static BlockRegistry = Box::leak(Box::new(registry));
         Ok(Self {
@@ -305,13 +320,67 @@ impl RenderAssets {
         draws: bool,
         parsed: Option<crate::model_library::ParsedModels>,
     ) -> Result<Self> {
+        {
+            fn forget() {
+                crate::sprites::hz_animatica::forget();
+            }
+            forget()
+        };
+        {
+            fn scan_blocks(root: &Path) {
+                if !crate::mod_list::native_gate("animatica") {
+                    return;
+                }
+                crate::sprites::hz_animatica::scan(root);
+            }
+            scan_blocks(root)
+        };
+        {
+            fn athena_off() {
+                horizon_optifine::ctm::hz_athena::switch(false);
+            }
+            athena_off()
+        };
+        {
+            fn athena_on() {
+                if !crate::mod_list::native_gate("athena") {
+                    return;
+                }
+                horizon_optifine::ctm::hz_athena::switch(true);
+            }
+            athena_on()
+        };
+        {
+            fn forget() {
+                crate::sprites::hz_moremcmeta::forget();
+            }
+            forget()
+        };
+        {
+            fn scan_blocks(root: &Path) {
+                if !crate::mod_list::native_gate("more_mcmeta") {
+                    return;
+                }
+                crate::sprites::hz_moremcmeta::scan(root);
+            }
+            scan_blocks(root)
+        };
+        {
+            fn settings(root: &Path, draws: bool) {
+                if !crate::mod_list::native_gate("natural_textures") {
+                    return;
+                }
+                if draws {
+                    crate::mesher::hz_natural::load(root);
+                }
+            }
+            settings(root, draws)
+        };
         let registry = assets.registry;
         let mut sprites = crate::sprites::Sprites::with_disk_cache(root);
         for name in MATERIALS {
             sprites.insert(root, &format!("minecraft:block/{name}"))?;
         }
-        // A server draws no block and no item: its block models (about 24 MB
-        // baked) and item model library (7 MB) stay empty.
         let parsed = match parsed {
             Some(parsed) => parsed,
             None if draws => {
@@ -330,8 +399,6 @@ impl RenderAssets {
             let _step = crate::spans::startup::step("core.item_library");
             parsed.into_item_library()
         };
-        // Fluids are drawn by the fluid renderer, not block models; breaking
-        // progress uses the destroy-stage overlays.
         for name in [
             "water_still",
             "water_flow",
@@ -347,14 +414,18 @@ impl RenderAssets {
         }
         let fusion = if draws {
             let _step = crate::spans::startup::step("core.fusion");
-            crate::fusion::FusionTextures::load(root, registry, &mut sprites, &mut models.catalog)
+            crate::fusion::FusionTextures::load(
+                root,
+                registry,
+                &mut sprites,
+                &mut models.catalog,
+            )
         } else {
             Default::default()
         };
         let mut emissive = Vec::new();
         let connected = if draws {
             crate::native_emissive::load(root, &mut sprites);
-            // A side's sprite, for rules that connect by tile: the first quad facing it.
             let catalog = &models.catalog;
             let mut found = Vec::new();
             crate::connected::ConnectedTextures::load(
@@ -380,8 +451,6 @@ impl RenderAssets {
         } else {
             Default::default()
         };
-        // After the connected tiles: a tile identical to a block shares its layer, and the
-        // overlays skip shared layers.
         if draws {
             emissive = crate::native_emissive::load_optifine(root, &mut sprites);
         }
@@ -391,7 +460,6 @@ impl RenderAssets {
         } else {
             sprites.finish_without_pixels();
         }
-        // `finish` grows the buffer by doubling: keep only the bytes in use.
         sprites.pixels.shrink_to_fit();
         Ok(Self {
             sprite_size: sprites.size,
@@ -416,12 +484,10 @@ impl RenderAssets {
         })
     }
 }
-
 #[cfg(test)]
 mod tests {
     use crate::items::ConsumeEffect;
     use horizon_world::loot::PackOverlay;
-
     #[test]
     fn always_edible_and_consume_effects_loaded() {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -431,26 +497,26 @@ mod tests {
         }
         let assets = crate::assets::Assets::load(&root).unwrap();
         let facts = crate::blocks::BlockFacts::load(&root, assets.registry).unwrap();
-        let items =
-            crate::items::Items::load(&root, assets.registry, &facts, &PackOverlay::NONE).unwrap();
-
+        let items = crate::items::Items::load(
+                &root,
+                assets.registry,
+                &facts,
+                &PackOverlay::NONE,
+            )
+            .unwrap();
         let apple = items.get("minecraft:golden_apple").expect("golden apple");
         assert!(apple.can_always_eat);
         assert!(apple.food.is_some());
-        assert!(!apple.consumable.as_ref().unwrap().effects.is_empty());
-
+        assert!(! apple.consumable.as_ref().unwrap().effects.is_empty());
         let enchanted = items
             .get("minecraft:enchanted_golden_apple")
             .expect("enchanted golden apple");
         assert!(enchanted.can_always_eat);
         assert!(enchanted.food.is_some());
-        assert!(!enchanted.consumable.as_ref().unwrap().effects.is_empty());
-
+        assert!(! enchanted.consumable.as_ref().unwrap().effects.is_empty());
         let beef = items.get("minecraft:cooked_beef").expect("cooked beef");
-        assert!(!beef.can_always_eat);
+        assert!(! beef.can_always_eat);
         assert!(beef.food.is_some());
-
-        // Consumables without food, their style and their remainders.
         use horizon_world::consumable::UseAnimation;
         let milk = items.get("minecraft:milk_bucket").expect("milk bucket");
         let drink = milk.consumable.as_ref().unwrap();
@@ -458,22 +524,16 @@ mod tests {
         assert_eq!(drink.effects, [ConsumeEffect::ClearAllEffects]);
         assert_eq!((drink.ticks(), drink.animation), (32, UseAnimation::Drink));
         assert_eq!(drink.sound, "minecraft:entity.generic.drink");
-        assert!(!drink.particles);
+        assert!(! drink.particles);
         assert_eq!(milk.use_remainder.as_deref(), Some("minecraft:bucket"));
         let honey = items.get("minecraft:honey_bottle").expect("honey bottle");
         let sip = honey.consumable.as_ref().unwrap();
         assert_eq!(sip.ticks(), 40);
         assert_eq!(sip.sound, "minecraft:item.honey_bottle.drink");
         assert_eq!(
-            sip.effects,
-            [ConsumeEffect::RemoveEffects(vec![
-                "minecraft:poison".into()
-            ])]
+            sip.effects, [ConsumeEffect::RemoveEffects(vec!["minecraft:poison".into()])]
         );
-        assert_eq!(
-            honey.use_remainder.as_deref(),
-            Some("minecraft:glass_bottle")
-        );
+        assert_eq!(honey.use_remainder.as_deref(), Some("minecraft:glass_bottle"));
         let kelp = items.get("minecraft:dried_kelp").unwrap();
         let bite = kelp.consumable.as_ref().unwrap();
         assert_eq!((bite.ticks(), bite.animation), (16, UseAnimation::Eat));
@@ -482,42 +542,31 @@ mod tests {
         let chorus = items.get("minecraft:chorus_fruit").unwrap();
         assert_eq!(
             chorus.consumable.as_ref().unwrap().effects,
-            [ConsumeEffect::TeleportRandomly(
-                horizon_world::teleport_consume::TeleportConsume {
-                    diameter: 16.0,
-                    directional_particles: true,
-                }
-            )]
+            [ConsumeEffect::TeleportRandomly(horizon_world::teleport_consume::TeleportConsume
+            { diameter : 16.0, directional_particles : true, })]
         );
         let chicken = items.get("minecraft:chicken").unwrap();
-        assert!(matches!(
-            chicken.consumable.as_ref().unwrap().effects[..],
-            [ConsumeEffect::ApplyEffects { probability, .. }] if probability == 0.3
-        ));
+        assert!(
+            matches!(chicken.consumable.as_ref().unwrap().effects[..],
+            [ConsumeEffect::ApplyEffects { probability, .. }] if probability == 0.3)
+        );
     }
-
     #[test]
     fn sprite_pixels_come_back_the_same_once_packed() {
-        // Two layers of 16x16 RGBA with some structure, as sprites have.
-        let pixels: Vec<u8> = (0..2 * 16 * 16 * 4).map(|i| (i * 7 % 251) as u8).collect();
+        let pixels: Vec<u8> = (0..2 * 16 * 16 * 4)
+            .map(|i| (i * 7 % 251) as u8)
+            .collect();
         let stored = super::SpritePixels::new(pixels.clone());
-        assert_eq!(*stored.get(), pixels);
+        assert_eq!(* stored.get(), pixels);
         stored.pack();
         stored.pack();
-        // The packing thread drops the raw copy once the compressed one is set.
         let started = std::time::Instant::now();
         while stored.0.raw.lock().unwrap().is_some() {
             assert!(started.elapsed().as_secs() < 10, "packing never finished");
             std::thread::yield_now();
         }
-        assert!(
-            stored
-                .0
-                .packed
-                .get()
-                .is_some_and(|p| p.len() < pixels.len())
-        );
-        assert_eq!(*stored.get(), pixels);
+        assert!(stored.0.packed.get().is_some_and(| p | p.len() < pixels.len()));
+        assert_eq!(* stored.get(), pixels);
         assert_eq!(stored.len(), pixels.len());
     }
 }

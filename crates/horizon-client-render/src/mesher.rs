@@ -14,8 +14,7 @@ use crate::{
     biome::{Biomes, GrassModifier},
     blocks::{BlockFacts, RenderShape},
     chunk::{Chunk, MIN_Y},
-    graphics::LeafCullingMode,
-    models::catalog::BakedFace,
+    graphics::LeafCullingMode, models::catalog::BakedFace,
 };
 use horizon_assets::model::Direction as ModelDirection;
 use horizon_core::{
@@ -23,15 +22,13 @@ use horizon_core::{
 };
 use horizon_optifine::ctm::connect::{Axes as CtmAxes, Face as CtmFace};
 use horizon_world::{
-    block_render::FaceVisibility,
-    fluid::{FluidKind, FluidState},
+    block_render::FaceVisibility, fluid::{FluidKind, FluidState},
     registry::BlockStateId,
 };
 #[cfg(test)]
 pub(crate) use sides::sort_tinted;
 pub use sides::{Part, Sides, group_parts};
 use std::sync::Arc;
-
 /// An entity, item and effect vertex (the entity pipelines), with a face
 /// normal for `entity.wgsl`'s directional light.
 #[repr(C)]
@@ -127,7 +124,13 @@ impl TerrainVertex {
     }
     /// A vertex of a merged distant-terrain face, its UV in blocks from the
     /// face's corner. Drawn with an instance UV scale of `1 / TILED_UV_STEPS`.
-    pub fn tiled(pos: [f32; 3], uv: [f32; 2], layer: u16, color: u32, light: u16) -> Self {
+    pub fn tiled(
+        pos: [f32; 3],
+        uv: [f32; 2],
+        layer: u16,
+        color: u32,
+        light: u16,
+    ) -> Self {
         Self {
             pos,
             uv: uv.map(|v| round_to_u16(v * TILED_UV_STEPS)),
@@ -144,15 +147,10 @@ impl TerrainVertex {
 #[cfg(test)]
 mod vertex_tests {
     use super::TerrainVertex;
-
     #[test]
     fn baked_face_keeps_shape_bounds_and_fixed_point_uvs() {
         use crate::models::catalog::BakedFace;
-        use horizon_assets::{
-            bake::ModelQuad,
-            model::{Direction, Material},
-        };
-
+        use horizon_assets::{bake::ModelQuad, model::{Direction, Material}};
         let face = BakedFace::new(
             ModelQuad {
                 positions: [
@@ -187,20 +185,28 @@ mod vertex_tests {
             false,
             None,
         );
-        // Literal expectations: axis-ordered extrema and complements, plus
-        // clamping and half-step rounding in 1/32768 UV units.
         let bounds: [f32; 12] = [
-            0.5, 0.5, 0.125, 0.875, -0.25, 0.625, 0.5, 0.5, 0.875, 0.125, 1.25, 0.375,
+            0.5,
+            0.5,
+            0.125,
+            0.875,
+            -0.25,
+            0.625,
+            0.5,
+            0.5,
+            0.875,
+            0.125,
+            1.25,
+            0.375,
         ];
         for shape in face.shapes {
             assert_eq!(shape.bounds.map(f32::to_bits), bounds.map(f32::to_bits));
             assert!(shape.partial);
         }
-        assert!(!face.shapes[0].cubic);
+        assert!(! face.shapes[0].cubic);
         assert!(face.shapes[1].cubic);
         assert_eq!(face.uv_fixed, [[0, 0], [1, 2], [49152, 65535], [65535, 0]]);
     }
-
     #[test]
     fn model_uvs_pack_exactly() {
         for i in 0..=32 {
@@ -213,14 +219,7 @@ mod vertex_tests {
     fn uv_rounding_matches_f32_round() {
         let reference = |v: f32| v.round().clamp(0.0, f32::from(u16::MAX)) as u16;
         let mut values = vec![
-            f32::NAN,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-            -0.0,
-            0.5,
-            1.5,
-            65534.5,
-            1e9,
+            f32::NAN, f32::INFINITY, f32::NEG_INFINITY, - 0.0, 0.5, 1.5, 65534.5, 1e9,
         ];
         for bits in (0..u32::MAX).step_by(9973) {
             values.push(f32::from_bits(bits));
@@ -235,7 +234,6 @@ mod vertex_tests {
     }
     #[test]
     fn other_uvs_round_within_a_step() {
-        // A flowing fluid's rotated UV.
         let uv = [0.5 + 0.25 * 0.3f32.sin(), 0.5 - 0.25 * 0.3f32.cos()];
         let packed = TerrainVertex::new([0.0; 3], uv, 0, 0, 0).uv();
         for (a, b) in packed.iter().zip(uv) {
@@ -250,16 +248,12 @@ mod vertex_tests {
         assert_eq!(super::emitting(rgb, super::VERY_BRIGHT), 0xFB56_3412);
         assert_eq!(super::emitting(rgb, super::LOW | super::WHOLE), 0xFA56_3412);
         assert_eq!(super::emitting(rgb, super::WHOLE), rgb);
-        assert_eq!(
-            super::emitting(rgb, super::VERY_BRIGHT) | super::EMISSION_BITS,
-            rgb
-        );
+        assert_eq!(super::emitting(rgb, super::VERY_BRIGHT) | super::EMISSION_BITS, rgb);
     }
     #[test]
     fn light_sources_shine_by_kind_not_light_level() {
         use super::{BRIGHT, INCANDESCENT, LOW, WHOLE, hdr_tier};
         assert_eq!(hdr_tier("glowstone", 15), BRIGHT);
-        // A candle's flame is a particle: the block keeps only its wick.
         assert_eq!(hdr_tier("torch", 14), INCANDESCENT);
         assert_eq!(hdr_tier("red_candle", 3), LOW);
         assert_eq!(hdr_tier("glow_lichen", 7), 0);
@@ -270,16 +264,17 @@ mod vertex_tests {
         assert_eq!(hdr_tier("respawn_anchor", 3), INCANDESCENT);
         assert_eq!(hdr_tier("waxed_copper_bulb", 15), LOW);
         assert_eq!(hdr_tier("sea_pickle", 15), 0);
-        // Unlisted ones by their light level.
         assert_eq!(hdr_tier("vault", 12), INCANDESCENT);
         assert_eq!(hdr_tier("sculk_sensor", 1), LOW);
     }
     #[test]
     fn fluid_faces_keep_the_colour_and_the_emission() {
-        let lit = super::emitting(super::pack_rgb([0x12, 0x34, 0x56]), super::INCANDESCENT);
+        let lit = super::emitting(
+            super::pack_rgb([0x12, 0x34, 0x56]),
+            super::INCANDESCENT,
+        );
         assert_eq!(super::fluid_face(lit, 0), 0x8D56_3412);
         assert_eq!(super::fluid_face(lit, 5), 0xDD56_3412);
-        // Another face replaces the first.
         assert_eq!(super::fluid_face(super::fluid_face(lit, 5), 1), 0x9D56_3412);
     }
     /// What `gfx/native_material.rs` reads back from the colour's alpha byte: the face of a
@@ -298,45 +293,34 @@ mod vertex_tests {
             assert_eq!(decoded(lit), (None, u32::from(tier)));
             for face in 0..6 {
                 assert_eq!(
-                    decoded(super::fluid_face(lit, face)),
-                    (Some(face as u32), u32::from(tier))
+                    decoded(super::fluid_face(lit, face)), (Some(face as u32),
+                    u32::from(tier))
                 );
             }
         }
     }
 }
-
 #[cfg(test)]
 mod section_mesh_tests {
     use super::*;
-
     #[test]
     fn compute_bounds_empty_solid_and_translucent() {
         let mut mesh = SectionMesh::default();
         assert_eq!(mesh.compute_bounds(), None);
-
         let v1 = TerrainVertex::new([1.0, 2.0, 3.0], [0.0, 0.0], 0, 0, 0);
         let v2 = TerrainVertex::new([4.0, 5.0, 6.0], [0.0, 0.0], 0, 0, 0);
         mesh.solid.push(v1);
         mesh.solid.push(v2);
-
         let pad = glam::Vec3::splat(SectionMesh::BOUNDS_PAD);
         assert_eq!(
-            mesh.compute_bounds(),
-            Some([
-                glam::Vec3::new(1.0, 2.0, 3.0) - pad,
-                glam::Vec3::new(4.0, 5.0, 6.0) + pad,
-            ])
+            mesh.compute_bounds(), Some([glam::Vec3::new(1.0, 2.0, 3.0) - pad,
+            glam::Vec3::new(4.0, 5.0, 6.0) + pad,])
         );
-
         let v3 = TerrainVertex::new([0.5, 7.0, 8.0], [0.0, 0.0], 0, 0, 0);
         mesh.translucent.push(v3);
         assert_eq!(
-            mesh.compute_bounds(),
-            Some([
-                glam::Vec3::new(0.5, 2.0, 3.0) - pad,
-                glam::Vec3::new(4.0, 7.0, 8.0) + pad,
-            ])
+            mesh.compute_bounds(), Some([glam::Vec3::new(0.5, 2.0, 3.0) - pad,
+            glam::Vec3::new(4.0, 7.0, 8.0) + pad,])
         );
     }
 }
@@ -403,11 +387,9 @@ impl SectionMesh {
         self.sprite_layers.sort_unstable();
         self.sprite_layers.dedup();
     }
-
     /// Padding applied to mesh vertex bounds to prevent clipping at the frustum
     /// boundary when shader packs with vertex displacement (e.g. waving foliage, water) are active.
     pub const BOUNDS_PAD: f32 = 0.5;
-
     /// Retain geometry capacity after an upload, but none of its old contents.
     pub fn clear(&mut self) {
         self.solid.clear();
@@ -447,7 +429,6 @@ impl SectionMesh {
         }
         self.solid_tints.clear();
     }
-
     /// Computes the tight axis-aligned bounding box [min, max] of actual terrain geometry vertices.
     pub fn compute_bounds(&self) -> Option<[glam::Vec3; 2]> {
         if self.solid.is_empty() && self.translucent.is_empty() {
@@ -556,15 +537,11 @@ fn visibility_rows(open: &[u16; 256]) -> u64 {
                 }
                 unvisited[r] &= !row;
                 let (y, z) = (r >> 4, r & 15);
-                faces |= u8::from(y == 0)
-                    | u8::from(y == 15) << 1
-                    | u8::from(z == 0) << 2
-                    | u8::from(z == 15) << 3
-                    | u8::from(row & 1 != 0) << 4
-                    | u8::from(row & 0x8000 != 0) << 5;
+                faces
+                    |= u8::from(y == 0) | u8::from(y == 15) << 1 | u8::from(z == 0) << 2
+                        | u8::from(z == 15) << 3 | u8::from(row & 1 != 0) << 4
+                        | u8::from(row & 0x8000 != 0) << 5;
             }
-            // A single connected region touching all six faces sets every
-            // pair (including the diagonal); unvisited cavities cannot add more.
             if faces == 0b11_1111 {
                 return ALL_VISIBLE;
             }
@@ -695,7 +672,6 @@ fn stem_color(age: u8) -> u32 {
     (a * 32) << 16 | (255 - a * 8) << 8 | (a * 4)
 }
 fn redstone_color(power: u8) -> u32 {
-    // RedstoneWireBlock.COLORS
     let f = f32::from(power) / 15.0;
     let r = f * 0.6 + if f > 0.0 { 0.4 } else { 0.3 };
     let g = (f * f * 0.7 - 0.5).clamp(0.0, 1.0);
@@ -709,11 +685,20 @@ impl MeshTables {
         facts: &BlockFacts,
         visibility: FaceVisibility,
     ) -> crate::Result<Self> {
-        // Terrain vertices keep the sprite layer below `OPAQUE_LAYER`.
+        {
+            fn xtoxray_tables(facts: &BlockFacts) {
+                if !crate::mod_list::native_gate("xtoxray") {
+                    return;
+                }
+                xtoxray::set_states(facts.states.iter().map(|s| &*s.name));
+            }
+            xtoxray_tables(facts)
+        };
         let layers = render.sprite_layers.values().max().map_or(0, |l| l + 1);
         if layers > u32::from(OPAQUE_LAYER) {
             return Err(
-                format!("{layers} block sprites, terrain vertices index {OPAQUE_LAYER}").into(),
+                format!("{layers} block sprites, terrain vertices index {OPAQUE_LAYER}")
+                    .into(),
             );
         }
         let layer = |name: &str| -> crate::Result<u16> {
@@ -736,9 +721,10 @@ impl MeshTables {
                 .state(BlockStateId(id as u32))
                 .ok_or("missing registry state")?;
             let props = &state.properties;
-            let prop = |k: &str| -> u8 { props.get(k).and_then(|v| v.parse().ok()).unwrap_or(0) };
+            let prop = |k: &str| -> u8 {
+                props.get(k).and_then(|v| v.parse().ok()).unwrap_or(0)
+            };
             let name = s.name.strip_prefix("minecraft:").unwrap_or(&s.name);
-            // BlockColors.createDefault: tint sources by block.
             let (tints, tint_count) = match name {
                 "large_fern" | "tall_grass" => {
                     if props.get("half").map(String::as_str) == Some("upper") {
@@ -753,11 +739,10 @@ impl MeshTables {
                 "pink_petals" | "wildflowers" => ([Tint::None, Tint::Grass], 2),
                 "spruce_leaves" => ([Tint::Constant(0x61_9961); 2], 1),
                 "birch_leaves" => ([Tint::Constant(0x80_A755); 2], 1),
-                "oak_leaves" | "jungle_leaves" | "acacia_leaves" | "dark_oak_leaves" | "vine"
-                | "mangrove_leaves" => ([Tint::Foliage; 2], 1),
+                "oak_leaves" | "jungle_leaves" | "acacia_leaves" | "dark_oak_leaves"
+                | "vine" | "mangrove_leaves" => ([Tint::Foliage; 2], 1),
                 "leaf_litter" => ([Tint::DryFoliage; 2], 1),
                 "water_cauldron" => ([Tint::Water; 2], 1),
-                // Their in-world colour is the particle-only source's -1.
                 "water" | "bubble_column" => ([Tint::None; 2], 1),
                 "redstone_wire" => ([Tint::Redstone(prop("power")); 2], 1),
                 "attached_melon_stem" | "attached_pumpkin_stem" => {
@@ -767,7 +752,6 @@ impl MeshTables {
                 "lily_pad" => ([Tint::LilyPad; 2], 1),
                 _ => ([Tint::None; 2], 0),
             };
-            // getShadeBrightness overrides; the default is 0.2 for full collision shapes.
             let overrides = [
                 "TransparentBlock",
                 "BarrierBlock",
@@ -787,29 +771,28 @@ impl MeshTables {
             };
             let emissive = name == "magma_block"
                 || (matches!(name, "sculk_sensor" | "calibrated_sculk_sensor")
-                    && props.get("sculk_sensor_phase").map(String::as_str) == Some("active"));
-            // OffsetType.XZ/XYZ with getMaxHorizontalOffset/getMaxVerticalOffset.
-            let offset = s.random_offset.then(|| {
-                let horizontal = if s.has_class("SpeleothemBlock") {
-                    0.125
-                } else {
-                    0.25
-                };
-                let vertical = match name {
-                    "small_dripleaf" => 0.1,
-                    "short_grass" | "fern" | "short_dry_grass" | "tall_dry_grass" => 0.2,
-                    _ => 0.0,
-                };
-                (horizontal, vertical)
-            });
+                    && props.get("sculk_sensor_phase").map(String::as_str)
+                        == Some("active"));
+            let offset = s
+                .random_offset
+                .then(|| {
+                    let horizontal = if s.has_class("SpeleothemBlock") {
+                        0.125
+                    } else {
+                        0.25
+                    };
+                    let vertical = match name {
+                        "small_dripleaf" => 0.1,
+                        "short_grass" | "fern" | "short_dry_grass" | "tall_dry_grass" => {
+                            0.2
+                        }
+                        _ => 0.0,
+                    };
+                    (horizontal, vertical)
+                });
             let mut face = [0u8; 6];
             let mut cover = [0f32; 6];
-            // A server's visibility knows no state (`FaceVisibility::empty`):
-            // it meshes no fluid, so these stay unset.
-            for d in Direction::ALL
-                .into_iter()
-                .filter(|_| !visibility.is_empty())
-            {
+            for d in Direction::ALL.into_iter().filter(|_| !visibility.is_empty()) {
                 let (face_id, shape) = visibility
                     .occlusion_face(BlockStateId(id as u32), d)
                     .ok_or("missing occlusion face")?;
@@ -833,7 +816,8 @@ impl MeshTables {
                 tint_count,
                 offset,
                 legacy_solid: s.legacy_solid,
-                overlay: s.has_class("HalfTransparentBlock") || s.has_class("LeavesBlock"),
+                overlay: s.has_class("HalfTransparentBlock")
+                    || s.has_class("LeavesBlock"),
                 leaves: s.has_class("LeavesBlock"),
                 pane: s.has_class("IronBarsBlock") && name.ends_with("glass_pane"),
                 opaque_cube: leaf_culling::opaque_cube(
@@ -867,10 +851,7 @@ impl MeshTables {
     }
     /// Whether a terrain sprite layer has an animated clip.
     pub fn is_animated(&self, layer: u16) -> bool {
-        self.animated_layers
-            .get(layer as usize)
-            .copied()
-            .unwrap_or(false)
+        self.animated_layers.get(layer as usize).copied().unwrap_or(false)
     }
     /// HDR output's tier of a state (`hdr_tier`), for what meshes it elsewhere (the LOD tiles).
     pub fn hdr_tier(&self, state: BlockStateId) -> u8 {
@@ -894,28 +875,35 @@ impl MeshTables {
     /// treats as a solid neighbour. Glass, fluids, slabs, stairs and models
     /// that only partly fill their block are not.
     pub fn opaque_cube(&self, state: BlockStateId) -> bool {
-        self.info
-            .get(state.0 as usize)
-            .is_some_and(|i| i.opaque_cube)
+        self.info.get(state.0 as usize).is_some_and(|i| i.opaque_cube)
     }
     /// `BlockTintSource.color(state)`: block-model colour without a level.
     /// `grass` is `GrassColor.getDefaultColor()` from the active pack's colormap.
     /// Untinted faces, blank sources and invalid tint indices return `None`.
-    pub fn default_tint(&self, state: BlockStateId, index: i32, grass: u32) -> Option<u32> {
+    pub fn default_tint(
+        &self,
+        state: BlockStateId,
+        index: i32,
+        grass: u32,
+    ) -> Option<u32> {
         let info = self.info.get(state.0 as usize)?;
         if index < 0 || index >= i32::from(info.tint_count) {
             return None;
         }
-        Some(match info.tints[index as usize] {
-            Tint::None | Tint::SugarCane | Tint::Water => return None,
-            Tint::Grass | Tint::GrassBlock | Tint::TallGrassUpper => grass & 0xFF_FFFF,
-            Tint::Foliage => 0x48_B518,
-            Tint::DryFoliage => 0x5C_3C32,
-            Tint::LilyPad => 0x71_C35C,
-            Tint::Constant(c) => c,
-            Tint::Redstone(p) => redstone_color(p),
-            Tint::Stem(age) => stem_color(age),
-        })
+        Some(
+            match info.tints[index as usize] {
+                Tint::None | Tint::SugarCane | Tint::Water => return None,
+                Tint::Grass | Tint::GrassBlock | Tint::TallGrassUpper => {
+                    grass & 0xFF_FFFF
+                }
+                Tint::Foliage => 0x48_B518,
+                Tint::DryFoliage => 0x5C_3C32,
+                Tint::LilyPad => 0x71_C35C,
+                Tint::Constant(c) => c,
+                Tint::Redstone(p) => redstone_color(p),
+                Tint::Stem(age) => stem_color(age),
+            },
+        )
     }
     /// What tint source `index` (a face's `tintindex`) of `state` colours a face with in the
     /// world, for drawing the block elsewhere ([`crate::block_sprites`]): `None` for an untinted
@@ -926,19 +914,22 @@ impl MeshTables {
         if index < 0 || index >= i32::from(info.tint_count) {
             return None;
         }
-        Some(match info.tints[index as usize] {
-            Tint::None => return None,
-            Tint::Grass | Tint::GrassBlock | Tint::TallGrassUpper | Tint::SugarCane => {
-                TintSource::Grass
-            }
-            Tint::Foliage => TintSource::Foliage,
-            Tint::DryFoliage => TintSource::DryFoliage,
-            Tint::Water => TintSource::Water,
-            Tint::LilyPad => TintSource::Fixed(0x20_8030),
-            Tint::Constant(c) => TintSource::Fixed(c),
-            Tint::Redstone(p) => TintSource::Fixed(redstone_color(p)),
-            Tint::Stem(age) => TintSource::Fixed(stem_color(age)),
-        })
+        Some(
+            match info.tints[index as usize] {
+                Tint::None => return None,
+                Tint::Grass
+                | Tint::GrassBlock
+                | Tint::TallGrassUpper
+                | Tint::SugarCane => TintSource::Grass,
+                Tint::Foliage => TintSource::Foliage,
+                Tint::DryFoliage => TintSource::DryFoliage,
+                Tint::Water => TintSource::Water,
+                Tint::LilyPad => TintSource::Fixed(0x20_8030),
+                Tint::Constant(c) => TintSource::Fixed(c),
+                Tint::Redstone(p) => TintSource::Fixed(redstone_color(p)),
+                Tint::Stem(age) => TintSource::Fixed(stem_color(age)),
+            },
+        )
     }
     /// `TerrainParticle`'s colour: tint source 0's `colorAsTerrainParticle`,
     /// which is the in-world (biome-blended) colour except on grass blocks,
@@ -974,14 +965,17 @@ impl MeshTables {
         zoom: BiomeZoom,
         blend_radius: i32,
     ) -> impl Fn(i32) -> Option<u32> + use<> {
-        let sources = self.info.get(state.0 as usize).map(|info| {
-            let [x, y, z] = pos;
-            let origin = [x >> 4, z >> 4, y & !15];
-            let mut tints = Tints::new(region, biomes, zoom, blend_radius, origin);
-            let local = [x & 15, y & 15, z & 15];
-            let colors = [0, 1].map(|i| Mesher::tint(info, i, &mut tints, local));
-            (colors, i32::from(info.tint_count))
-        });
+        let sources = self
+            .info
+            .get(state.0 as usize)
+            .map(|info| {
+                let [x, y, z] = pos;
+                let origin = [x >> 4, z >> 4, y & !15];
+                let mut tints = Tints::new(region, biomes, zoom, blend_radius, origin);
+                let local = [x & 15, y & 15, z & 15];
+                let colors = [0, 1].map(|i| Mesher::tint(info, i, &mut tints, local));
+                (colors, i32::from(info.tint_count))
+            });
         move |index| {
             let (colors, count) = sources?;
             if index < 0 || index >= count {
@@ -1004,7 +998,13 @@ impl MeshTables {
     ) -> u32 {
         let own = self.info.get(state.0 as usize);
         let full = own.is_some_and(|i| i.full);
-        let at = lighting::flat_position(pos, &quad.positions, quad.facing, quad.cull, full);
+        let at = lighting::flat_position(
+            pos,
+            &quad.positions,
+            quad.facing,
+            quad.cull,
+            full,
+        );
         let packed = light(at);
         let coords = match own {
             Some(own) => lighting::packed_coords(own, packed),
@@ -1055,14 +1055,16 @@ impl Padded {
         pad.fill(region, sy, &mut Box::new([0; 4096]));
         pad
     }
-    fn fill(&mut self, region: &[[Option<&Chunk>; 3]; 3], sy: i32, own: &mut [u32; 4096]) {
+    fn fill(
+        &mut self,
+        region: &[[Option<&Chunk>; 3]; 3],
+        sy: i32,
+        own: &mut [u32; 4096],
+    ) {
         self.blocks.resize(P * P * P, 0);
         self.light.resize(P * P * P, 0);
         let (blocks, light) = (&mut self.blocks, &mut self.light);
         let base_y = region[1][1].map_or(MIN_Y, Chunk::min_y) + sy * 16;
-        // The section itself is unpacked in one pass and copied row by row;
-        // the border cells of the neighbouring sections are read in runs, from
-        // sections found once per layer.
         let center = region[1][1];
         if let Some(c) = center {
             c.sections[sy as usize].unpack(own);
@@ -1071,14 +1073,15 @@ impl Padded {
         }
         for y in -B..16 + B {
             let wy = base_y + y;
-            // Where each chunk column's cells of this layer come from, found once.
             let sources: [[Source; 3]; 3] = std::array::from_fn(|rz| {
                 std::array::from_fn(|rx| match region[rz][rx] {
                     None => Source::Missing,
-                    Some(c) => match c.section_at(wy) {
-                        Ok(section) => Source::Section(section),
-                        Err(light) => Source::Outside(light),
-                    },
+                    Some(c) => {
+                        match c.section_at(wy) {
+                            Ok(section) => Source::Section(section),
+                            Err(light) => Source::Outside(light),
+                        }
+                    }
                 })
             });
             for z in -B..16 + B {
@@ -1132,27 +1135,28 @@ fn fill_run(
             blocks.fill(0);
             light.fill(*v);
         }
-        // A neighbour not loaded continues this chunk's edge column. As lit
-        // air, the outermost chunks' water drew a wall toward it (fluids show
-        // both sides), a light sheet in the water where far terrain carries
-        // on. Vanilla draws no chunk without its neighbours.
-        Source::Missing => match center {
-            Some(c) => {
-                let ez = z.clamp(0, 15);
-                for (k, (block, light)) in blocks.iter_mut().zip(light.iter_mut()).enumerate() {
-                    let ex = (x0 + k as i32).clamp(0, 15);
-                    *block = c.get(ex, wy, ez);
-                    *light = c.light(ex, wy, ez);
+        Source::Missing => {
+            match center {
+                Some(c) => {
+                    let ez = z.clamp(0, 15);
+                    for (k, (block, light)) in blocks
+                        .iter_mut()
+                        .zip(light.iter_mut())
+                        .enumerate()
+                    {
+                        let ex = (x0 + k as i32).clamp(0, 15);
+                        *block = c.get(ex, wy, ez);
+                        *light = c.light(ex, wy, ez);
+                    }
+                }
+                None => {
+                    blocks.fill(0);
+                    light.fill(0xF0);
                 }
             }
-            None => {
-                blocks.fill(0);
-                light.fill(0xF0);
-            }
-        },
+        }
     }
 }
-// Direction order is the same as Direction::ALL; all values are evaluated at compile time.
 const DIRECTIONS: [(Direction, [i32; 3], u8); 6] = [
     direction_info(Direction::Down),
     direction_info(Direction::Up),
@@ -1206,8 +1210,8 @@ fn row_masks(rows: &[u32]) -> ([u16; 256], [u16; 256]) {
         for z in 0..16 {
             let i = (y + B as usize) * P + z + B as usize;
             let r = rows[i];
-            let around =
-                r & r << 1 & r >> 1 & rows[i - P] & rows[i + P] & rows[i - 1] & rows[i + 1];
+            let around = r & r << 1 & r >> 1 & rows[i - P] & rows[i + P] & rows[i - 1]
+                & rows[i + 1];
             open[y * 16 + z] = !(r >> B) as u16;
             hidden[y * 16 + z] = (around >> B) as u16;
         }
@@ -1230,19 +1234,21 @@ fn row_masks_match_cell_definition() {
         let (open, hidden) = row_masks(&rows);
         for y in 0..16 {
             for z in 0..16 {
-                let cell = |x: usize, y: usize, z: usize| (rows[y * P + z] >> x) & 1 != 0;
+                let cell = |x: usize, y: usize, z: usize| {
+                    (rows[y * P + z] >> x) & 1 != 0
+                };
                 for x in 0..16 {
                     let (x, py, pz) = (x + B as usize, y + B as usize, z + B as usize);
                     let occupied = cell(x, py, pz);
-                    let enclosed = occupied
-                        && cell(x - 1, py, pz)
-                        && cell(x + 1, py, pz)
-                        && cell(x, py - 1, pz)
-                        && cell(x, py + 1, pz)
-                        && cell(x, py, pz - 1)
-                        && cell(x, py, pz + 1);
-                    assert_eq!((open[y * 16 + z] >> (x - B as usize)) & 1 != 0, !occupied);
-                    assert_eq!((hidden[y * 16 + z] >> (x - B as usize)) & 1 != 0, enclosed);
+                    let enclosed = occupied && cell(x - 1, py, pz) && cell(x + 1, py, pz)
+                        && cell(x, py - 1, pz) && cell(x, py + 1, pz)
+                        && cell(x, py, pz - 1) && cell(x, py, pz + 1);
+                    assert_eq!(
+                        (open[y * 16 + z] >> (x - B as usize)) & 1 != 0, ! occupied
+                    );
+                    assert_eq!(
+                        (hidden[y * 16 + z] >> (x - B as usize)) & 1 != 0, enclosed
+                    );
                 }
             }
         }
@@ -1275,11 +1281,7 @@ pub const WHOLE: u8 = 8;
 /// `color` marked as shining at `tier` (0 to `VERY_BRIGHT`, plus `WHOLE`).
 pub fn emitting(color: u32, tier: u8) -> u32 {
     let level = (tier & !WHOLE).min(VERY_BRIGHT);
-    let code = if level > 0 && tier & WHOLE != 0 {
-        level + 4
-    } else {
-        level
-    };
+    let code = if level > 0 && tier & WHOLE != 0 { level + 4 } else { level };
     color & !EMISSION_BITS | u32::from(15 - code) << 24
 }
 /// The high nibble of `TerrainVertex::color`'s alpha byte: 8 plus the face (`Direction`
@@ -1297,36 +1299,22 @@ pub fn fluid_face(color: u32, face: usize) -> u32 {
 pub fn hdr_tier(name: &str, level: u8) -> u8 {
     match name {
         _ if level == 0 => 0,
-        "glowstone"
-        | "soul_lantern"
-        | "soul_torch"
-        | "soul_wall_torch"
-        | "beacon"
-        | "end_rod"
-        | "furnace"
-        | "redstone_lamp"
-        | "brewing_stand"
-        | "enchanting_table"
-        | "medium_amethyst_bud"
-        | "small_amethyst_bud" => BRIGHT,
+        "glowstone" | "soul_lantern" | "soul_torch" | "soul_wall_torch" | "beacon"
+        | "end_rod" | "furnace" | "redstone_lamp" | "brewing_stand" | "enchanting_table"
+        | "medium_amethyst_bud" | "small_amethyst_bud" => BRIGHT,
         "campfire" | "soul_campfire" | "soul_fire" | "lava_cauldron" | "crying_obsidian"
         | "amethyst_cluster" | "large_amethyst_bud" => BRIGHT | WHOLE,
         "torch" | "wall_torch" | "lantern" | "sea_lantern" => INCANDESCENT,
         "fire" | "lava" => INCANDESCENT | WHOLE,
-        // Glowing at every charge, not only the brighter ones.
         "respawn_anchor" => INCANDESCENT,
-        "ochre_froglight" | "verdant_froglight" | "pearlescent_froglight" | "jack_o_lantern" => {
-            LOW | WHOLE
-        }
+        "ochre_froglight" | "verdant_froglight" | "pearlescent_froglight"
+        | "jack_o_lantern" => LOW | WHOLE,
         "redstone_torch" | "redstone_wall_torch" | "magma_block" | "shroomlight" => LOW,
-        // Its flame is a particle; the cake's frosting must not shine in daylight.
         _ if name.ends_with("candle_cake") => 0,
         _ if name.ends_with("candle") => LOW,
-        // One tier at every oxidation stage, waxed or not.
         _ if name.ends_with("copper_bulb") => LOW,
-        // A faint glow in the dark, as in SDR.
-        "glow_lichen" | "sea_pickle" | "brown_mushroom" | "dragon_egg" | "end_portal_frame"
-        | "ender_chest" => 0,
+        "glow_lichen" | "sea_pickle" | "brown_mushroom" | "dragon_egg"
+        | "end_portal_frame" | "ender_chest" => 0,
         _ if level >= 10 => INCANDESCENT,
         _ => LOW,
     }
@@ -1391,7 +1379,13 @@ impl<'a> Tints<'a> {
     /// The biome of block `(x, y, z)` (section-local x/z, y in 0..16), as `BiomeManager.getBiome`
     /// picks it.
     fn biome(&self, x: i32, y: i32, z: i32) -> &'a str {
-        let id = Self::biome_id(&self.zoom, self.region, self.plains, self.origin, [x, y, z]);
+        let id = Self::biome_id(
+            &self.zoom,
+            self.region,
+            self.plains,
+            self.origin,
+            [x, y, z],
+        );
         &self.biomes.get(id).name
     }
     /// `BiomeManager.getBiome` over the loaded chunks (plains where there is none), for block
@@ -1401,8 +1395,14 @@ impl<'a> Tints<'a> {
         zoom: &BiomeZoom,
         region: &[[Option<&Chunk>; 3]; 3],
         plains: u16,
-        [cx, cz, base_y]: [i32; 3],
-        [x, y, z]: [i32; 3],
+        [cx,
+        cz,
+        base_y,
+        ]: [i32; 3],
+        [x,
+        y,
+        z,
+        ]: [i32; 3],
     ) -> u16 {
         let q = zoom.quart_at_block(BlockPos::new(cx * 16 + x, base_y + y, cz * 16 + z));
         Self::quart_biome(region, plains, [cx, cz], q)
@@ -1412,14 +1412,18 @@ impl<'a> Tints<'a> {
     fn quart_biome(
         region: &[[Option<&Chunk>; 3]; 3],
         plains: u16,
-        [cx, cz]: [i32; 2],
+        [cx,
+        cz,
+        ]: [i32; 2],
         q: [i32; 3],
     ) -> u16 {
         let (rx, rz) = ((q[0] >> 2) - cx + 1, (q[2] >> 2) - cz + 1);
         if (0..3).contains(&rx) && (0..3).contains(&rz) {
-            region[rz as usize][rx as usize].map_or(plains, |c| {
-                c.biome((q[0] & 3) * 4, q[1] * 4, (q[2] & 3) * 4)
-            })
+            region[rz as usize][rx as usize]
+                .map_or(
+                    plains,
+                    |c| { c.biome((q[0] & 3) * 4, q[1] * 4, (q[2] & 3) * 4) },
+                )
         } else {
             plains
         }
@@ -1433,8 +1437,9 @@ impl<'a> Tints<'a> {
             return uniform;
         }
         let (r, [cx, cz, base_y]) = (self.radius, self.origin);
-        // The base cells of blocks lo..=hi, and the cell past the last.
-        let span = |lo: i32, hi: i32| (lo.wrapping_sub(2) >> 2)..=(hi.wrapping_sub(2) >> 2) + 1;
+        let span = |lo: i32, hi: i32| {
+            (lo.wrapping_sub(2) >> 2)..=(hi.wrapping_sub(2) >> 2) + 1
+        };
         let (xs, ys, zs) = (
             span(cx * 16 - r, cx * 16 + 15 + r),
             span(base_y, base_y + 15),
@@ -1456,8 +1461,6 @@ impl<'a> Tints<'a> {
     }
     /// The blended tint of block `(x, y, z)` (section-local x/z, y in 0..16).
     fn get(&mut self, resolver: Resolver, x: i32, y: i32, z: i32) -> u32 {
-        // One biome over every blend square: the mean of (2r+1)^2 equal
-        // colours is that colour, unless it varies by position (swamp grass).
         if let Some(biome) = self.uniform_biome() {
             let info = self.biomes.get(biome);
             match resolver {
@@ -1472,14 +1475,16 @@ impl<'a> Tints<'a> {
         }
         let r = self.radius;
         let dim = (16 + 2 * r) as usize;
-        let layer = self.layers[y as usize].get_or_insert_with(|| {
-            Box::new(Layer {
-                zoomed: vec![NO_BIOME; dim * dim],
-                cells: Default::default(),
-                jitter: Vec::new(),
-                colors: [[UNSET; 256]; 4],
-            })
-        });
+        let layer = self
+            .layers[y as usize]
+            .get_or_insert_with(|| {
+                Box::new(Layer {
+                    zoomed: vec![NO_BIOME; dim * dim],
+                    cells: Default::default(),
+                    jitter: Vec::new(),
+                    colors: [[UNSET; 256]; 4],
+                })
+            });
         let slot = (z * 16 + x) as usize;
         let cached = layer.colors[resolver as usize][slot];
         if cached != UNSET {
@@ -1504,19 +1509,19 @@ impl<'a> Tints<'a> {
                 }
                 let mut biome = layer.zoomed[cell];
                 if biome == NO_BIOME {
-                    // BiomeManager.getBiome over the loaded chunks (plains
-                    // where there is none): `quart_at_block`, its cell's
-                    // corner jitter mixed once per layer.
                     let block = BlockPos::new(bx + x + dx, by, bz + z + dz);
-                    let base = [block.x, block.y, block.z].map(|v| v.wrapping_sub(2) >> 2);
+                    let base = [block.x, block.y, block.z]
+                        .map(|v| v.wrapping_sub(2) >> 2);
                     let first = [bx - r, bz - r].map(|v| v.wrapping_sub(2) >> 2);
                     let span = dim / 4 + 2;
-                    let at = (base[2] - first[1]) as usize * span + (base[0] - first[0]) as usize;
+                    let at = (base[2] - first[1]) as usize * span
+                        + (base[0] - first[0]) as usize;
                     if layer.jitter.is_empty() {
                         layer.jitter.resize(span * span, None);
                     }
-                    let jitter =
-                        layer.jitter[at].get_or_insert_with(|| self.zoom.corner_jitter(base));
+                    let jitter = layer
+                        .jitter[at]
+                        .get_or_insert_with(|| self.zoom.corner_jitter(base));
                     let corner = BiomeZoom::select_corner(block, jitter);
                     let q = [
                         base[0].wrapping_add((corner >> 2 & 1) as i32),
@@ -1588,6 +1593,61 @@ pub struct Mesher<'a> {
 impl Mesher<'_> {
     /// `region[dz][dx]` are the chunks around the meshed column (centre 1,1).
     pub fn mesh(&mut self, region: &[[Option<&Chunk>; 3]; 3], sy: i32) -> SectionMesh {
+        {
+            fn xtoxray_mesh(mesher: &mut Mesher<'_>) {
+                if !crate::mod_list::native_gate("xtoxray") {
+                    return;
+                }
+                static FILTERED: std::sync::RwLock<
+                    Option<(usize, &'static MeshTables)>,
+                > = std::sync::RwLock::new(None);
+                if !xtoxray::active() {
+                    return;
+                }
+                let source = mesher.tables as *const MeshTables as usize;
+                let known = *FILTERED.read().unwrap();
+                if let Some((from, tables)) = known && from == source {
+                    mesher.tables = tables;
+                    return;
+                }
+                let from = mesher.tables;
+                let air = from.info[0];
+                let mut info = Vec::with_capacity(from.info.len());
+                for (id, state) in from.info.iter().enumerate() {
+                    if xtoxray::state_visible(id) {
+                        let mut state = *state;
+                        state.emissive = true;
+                        info.push(state);
+                    } else {
+                        info.push(air);
+                    }
+                }
+                let solid = info.iter().map(|i| i.solid).collect();
+                let full_faces = info
+                    .iter()
+                    .map(|i| {
+                        (0..6).fold(0, |bits, d| bits | u8::from(i.face[d] == 1) << d)
+                    })
+                    .collect();
+                let tables: &'static MeshTables = Box::leak(
+                    Box::new(MeshTables {
+                        info,
+                        solid,
+                        full_faces,
+                        visibility: from.visibility.clone(),
+                        water_still: from.water_still,
+                        water_flow: from.water_flow,
+                        water_overlay: from.water_overlay,
+                        lava_still: from.lava_still,
+                        lava_flow: from.lava_flow,
+                        animated_layers: from.animated_layers.clone(),
+                    }),
+                );
+                *FILTERED.write().unwrap() = Some((source, tables));
+                mesher.tables = tables;
+            }
+            xtoxray_mesh(&mut *self)
+        };
         self.mesh_reusing(
             region,
             sy,
@@ -1604,6 +1664,22 @@ impl Mesher<'_> {
         mut out: SectionMesh,
         scratch: &mut MeshScratch,
     ) -> SectionMesh {
+        {
+            fn section(mesher: &Mesher<'_>, region: &[[Option<&Chunk>; 3]; 3], sy: i32) {
+                if !crate::mod_list::native_gate("natural_textures") {
+                    return;
+                }
+                if let Some(center) = region[1][1] {
+                    let origin = [
+                        center.x * 16,
+                        center.min_y() + sy * 16,
+                        center.z * 16,
+                    ];
+                    crate::mesher::hz_natural::section(mesher.render, origin);
+                }
+            }
+            section(&*self, region, sy)
+        };
         out.clear();
         let center = region[1][1].expect("centre chunk");
         let section = &center.sections[sy as usize];
@@ -1636,8 +1712,6 @@ impl Mesher<'_> {
         let mut models = Vec::new();
         for y in 0..16 {
             for z in 0..16 {
-                // The padded index of the row's x = 0 cell: `pi(x, y, z)` is
-                // `row + x` and a neighbour adds `OFFSETS[d]`.
                 let row = pi(0, y, z);
                 for x in 0..16 {
                     let cell = row + x as usize;
@@ -1648,11 +1722,17 @@ impl Mesher<'_> {
                     let state = &info[id as usize];
                     if state.block_entity {
                         out.block_entities
-                            .push(([center.x * 16 + x, base_y + y, center.z * 16 + z], id));
+                            .push((
+                                [center.x * 16 + x, base_y + y, center.z * 16 + z],
+                                id,
+                            ));
                     }
                     if state.emission > 0 {
                         out.lights
-                            .push(([center.x * 16 + x, base_y + y, center.z * 16 + z], id));
+                            .push((
+                                [center.x * 16 + x, base_y + y, center.z * 16 + z],
+                                id,
+                            ));
                     }
                     if hidden[(y * 16 + z) as usize] >> x & 1 != 0 {
                         continue;
@@ -1665,50 +1745,56 @@ impl Mesher<'_> {
                             self.separate_ao,
                             self.shader_pack,
                         );
-                        fluid::tesselate(self.tables, shade, pad, water, &mut out, [x, y, z]);
+                        fluid::tesselate(
+                            self.tables,
+                            shade,
+                            pad,
+                            water,
+                            &mut out,
+                            [x, y, z],
+                        );
                     }
                     if !state.model {
                         continue;
                     }
-                    let world = BlockPos::new(center.x * 16 + x, base_y + y, center.z * 16 + z);
-                    if catalog
-                        .models_at(BlockStateId(id), world, &mut models)
-                        .is_err()
-                    {
+                    let world = BlockPos::new(
+                        center.x * 16 + x,
+                        base_y + y,
+                        center.z * 16 + z,
+                    );
+                    if catalog.models_at(BlockStateId(id), world, &mut models).is_err() {
                         continue;
                     }
-                    // ModelBlockRenderer: the first part decides smooth lighting
-                    // for all; light-emitting blocks are always lit flat.
                     let Some(first) = models.first() else {
                         continue;
                     };
-                    let ao = self.smooth_lighting && state.emission == 0 && first.ambient_occlusion;
+                    let ao = self.smooth_lighting && state.emission == 0
+                        && first.ambient_occlusion;
                     let origin = match offset(state, world.x, world.z) {
-                        Some(o) => [
-                            x as f32 + o[0] as f32,
-                            y as f32 + o[1] as f32,
-                            z as f32 + o[2] as f32,
-                        ],
+                        Some(o) => {
+                            [
+                                x as f32 + o[0] as f32,
+                                y as f32 + o[1] as f32,
+                                z as f32 + o[2] as f32,
+                            ]
+                        }
                         None => [x as f32, y as f32, z as f32],
                     };
                     let mut visible = [false; 6];
-                    let interior_leaf = state.leaves
-                        && self.leaf_culling.is_interior()
+                    let interior_leaf = state.leaves && self.leaf_culling.is_interior()
                         && scratch.leaf.interior(self.leaf_culling, x, y, z);
                     for (d, [dx, dy, dz], opposite) in DIRECTIONS {
-                        let neighbor = pad.blocks[(cell as isize + OFFSETS[d as usize]) as usize];
-                        // `should_render_face`'s first test, without its lookups: a
-                        // full occlusion face toward this block hides the face.
+                        let neighbor = pad
+                            .blocks[(cell as isize + OFFSETS[d as usize]) as usize];
                         if full_faces[neighbor as usize] >> opposite & 1 != 0 {
                             continue;
                         }
                         let other = &info[neighbor as usize];
-                        // LeavesBlock.skipRendering with opaque leaves.
-                        let opaque_leaves = !self.cutout_leaves && state.leaves && other.leaves;
+                        let opaque_leaves = !self.cutout_leaves && state.leaves
+                            && other.leaves;
                         let culled_leaf = match self.leaf_culling {
                             LeafCullingMode::Hollow | LeafCullingMode::Hidden => {
-                                state.leaves
-                                    && other.leaves
+                                state.leaves && other.leaves
                                     && leaf_culling::in_section(x + dx, y + dy, z + dz)
                                     && (self.leaf_culling == LeafCullingMode::Hollow
                                         || leaf_culling::backed(
@@ -1721,8 +1807,7 @@ impl Mesher<'_> {
                             }
                             _ => false,
                         };
-                        visible[d as usize] = !opaque_leaves
-                            && !culled_leaf
+                        visible[d as usize] = !opaque_leaves && !culled_leaf
                             && self
                                 .visibility
                                 .should_render_face(
@@ -1739,10 +1824,7 @@ impl Mesher<'_> {
                             if face.quad.cull.is_some_and(|d| !visible[d as usize]) {
                                 continue;
                             }
-                            // A pane's top and bottom strips between stacked panes, with
-                            // connected textures.
-                            if state.pane
-                                && !connected.is_empty()
+                            if state.pane && !connected.is_empty()
                                 && let Some(dy) = match face.quad.facing {
                                     ModelDirection::Up => Some(1),
                                     ModelDirection::Down => Some(-1),
@@ -1750,15 +1832,15 @@ impl Mesher<'_> {
                                 }
                             {
                                 let p = &face.quad.positions;
-                                // Only on the block's top or bottom plane: a pack's own pane
-                                // model may have ledges between.
                                 let plane = if dy > 0 { 1.0 } else { 0.0 };
                                 let on_edge = p.iter().all(|v| (v[1] - plane).abs() < 1e-4);
-                                let centre =
-                                    [0, 2].map(|k| p.iter().map(|v| v[k]).sum::<f32>() / 4.0);
-                                let other =
-                                    pad.blocks[(cell as isize + step_index([0, dy, 0])) as usize];
-                                if on_edge && connected.stacked_pane_hides(id, other, centre) {
+                                let centre = [0, 2]
+                                    .map(|k| p.iter().map(|v| v[k]).sum::<f32>() / 4.0);
+                                let other = pad
+                                    .blocks[(cell as isize + step_index([0, dy, 0])) as usize];
+                                if on_edge
+                                    && connected.stacked_pane_hides(id, other, centre)
+                                {
                                     continue;
                                 }
                             }
@@ -1784,22 +1866,34 @@ impl Mesher<'_> {
         out
     }
     /// `BlockColors` tint source `index`, or `None` for an untinted (-1) layer.
-    fn tint(state: &Info, index: i32, tints: &mut Tints, [x, y, z]: [i32; 3]) -> Option<u32> {
+    fn tint(
+        state: &Info,
+        index: i32,
+        tints: &mut Tints,
+        [x,
+        y,
+        z,
+        ]: [i32; 3],
+    ) -> Option<u32> {
         if index < 0 || index >= i32::from(state.tint_count) {
             return None;
         }
-        Some(match state.tints[(index as usize).min(1)] {
-            Tint::None => return None,
-            Tint::Grass | Tint::GrassBlock | Tint::SugarCane => tints.get(Resolver::Grass, x, y, z),
-            Tint::TallGrassUpper => tints.get(Resolver::Grass, x, y, z),
-            Tint::Foliage => tints.get(Resolver::Foliage, x, y, z),
-            Tint::DryFoliage => tints.get(Resolver::Dry, x, y, z),
-            Tint::Water => tints.get(Resolver::Water, x, y, z),
-            Tint::Constant(c) => c,
-            Tint::LilyPad => 0x20_8030,
-            Tint::Redstone(p) => redstone_color(p),
-            Tint::Stem(age) => stem_color(age),
-        })
+        Some(
+            match state.tints[(index as usize).min(1)] {
+                Tint::None => return None,
+                Tint::Grass | Tint::GrassBlock | Tint::SugarCane => {
+                    tints.get(Resolver::Grass, x, y, z)
+                }
+                Tint::TallGrassUpper => tints.get(Resolver::Grass, x, y, z),
+                Tint::Foliage => tints.get(Resolver::Foliage, x, y, z),
+                Tint::DryFoliage => tints.get(Resolver::Dry, x, y, z),
+                Tint::Water => tints.get(Resolver::Water, x, y, z),
+                Tint::Constant(c) => c,
+                Tint::LilyPad => 0x20_8030,
+                Tint::Redstone(p) => redstone_color(p),
+                Tint::Stem(age) => stem_color(age),
+            },
+        )
     }
     #[allow(clippy::too_many_arguments)]
     fn face(
@@ -1817,10 +1911,8 @@ impl Mesher<'_> {
         interior_leaf: bool,
     ) {
         let q = &face.quad;
-        // A quad's own light (a model's glowing part) may raise the tier; whether it
-        // shines all over stays the block's.
-        let tier = (state.tier & !WHOLE).max(hdr_tier("", q.light[0])) | state.tier & WHOLE;
-        // A quad's `neoforge_data` ambient occlusion replaces the model's; glowing blocks stay flat.
+        let tier = (state.tier & !WHOLE).max(hdr_tier("", q.light[0]))
+            | state.tier & WHOLE;
         let ao = match q.ambient_occlusion {
             Some(on) => on && self.smooth_lighting && state.emission == 0,
             None => ao,
@@ -1833,14 +1925,17 @@ impl Mesher<'_> {
         } else {
             lighting::cardinal(self.nether_shading, shade_face)
         };
-        // The quad's shape (bounds, partial, cubic), baked per face for full and
-        // non-full blocks: a pure function of the quad and the block's `full`.
         let shape = &face.shapes[usize::from(state.full)];
-        // Grey level per vertex before tinting, vanilla light coords, and ambient occlusion factor.
         let (gray, coords, ao_factor) = if ao {
             let info = &self.tables.info;
-            let (brightness, coords) =
-                lighting::ambient_occlusion(pad, info, state, pos, shape, q.facing);
+            let (brightness, coords) = lighting::ambient_occlusion(
+                pad,
+                info,
+                state,
+                pos,
+                shape,
+                q.facing,
+            );
             let gray = if self.separate_ao {
                 [lighting::gray(directional); 4]
             } else {
@@ -1863,8 +1958,6 @@ impl Mesher<'_> {
             }
             None => tint,
         };
-        // Fusion's and then OptiFine's connected textures: another sprite, or one per quarter,
-        // and the overlays drawn over it (a few per face at most; more are dropped).
         let (fusion, connected) = (&self.render.fusion, &self.render.connected);
         let mut overlays = [None; 8];
         let mut count = 0;
@@ -1874,46 +1967,51 @@ impl Mesher<'_> {
                 count += 1;
             }
         };
-        let neighbour = |n: [i32; 3]| pad.blocks[(cell as isize + step_index(n)) as usize];
-        let fused = face.fusion.and_then(|rule| {
-            fusion.pick(
-                rule,
-                id,
-                CtmFace::ALL[q.facing as usize],
-                q.tint_index,
-                neighbour,
-                |s| {
-                    self.tables
-                        .info
-                        .get(s as usize)
-                        .is_some_and(|i| i.opaque_cube)
-                },
-                &mut push,
-            )
-        });
+        let neighbour = |n: [i32; 3]| {
+            pad.blocks[(cell as isize + step_index(n)) as usize]
+        };
+        let fused = face
+            .fusion
+            .and_then(|rule| {
+                fusion
+                    .pick(
+                        rule,
+                        id,
+                        CtmFace::ALL[q.facing as usize],
+                        q.tint_index,
+                        neighbour,
+                        |s| {
+                            self.tables
+                                .info
+                                .get(s as usize)
+                                .is_some_and(|i| i.opaque_cube)
+                        },
+                        &mut push,
+                    )
+            });
         let pick = if let Some(pick) = fused {
             pick
         } else if connected.is_empty() {
             Pick::Keep
         } else {
             let tints = &*tints;
-            connected.pick(
-                id,
-                face.layer as u16,
-                CtmFace::ALL[q.facing as usize],
-                [world.x, world.y, world.z],
-                neighbour,
-                || Some(tints.biome(pos[0], pos[1], pos[2])),
-                // A pane's tiles are drawn with the cube's UVs (below), so that is its texture.
-                || {
-                    if state.pane {
-                        Some(CtmAxes::cube(CtmFace::ALL[q.facing as usize]))
-                    } else {
-                        CtmAxes::texture(&q.positions, &q.uv)
-                    }
-                },
-                &mut push,
-            )
+            connected
+                .pick(
+                    id,
+                    face.layer as u16,
+                    CtmFace::ALL[q.facing as usize],
+                    [world.x, world.y, world.z],
+                    neighbour,
+                    || Some(tints.biome(pos[0], pos[1], pos[2])),
+                    || {
+                        if state.pane {
+                            Some(CtmAxes::cube(CtmFace::ALL[q.facing as usize]))
+                        } else {
+                            CtmAxes::texture(&q.positions, &q.uv)
+                        }
+                    },
+                    &mut push,
+                )
         };
         let vertex = |tint: Option<u32>, i: usize, uv: [u16; 2]| {
             let g = gray[i] as u32;
@@ -1940,45 +2038,45 @@ impl Mesher<'_> {
             let fixed = uv.map(|uv| uv.map(|v| round_to_u16(v * UV_STEPS)));
             std::array::from_fn::<_, 4, _>(|i| (vertex(tint, i, fixed[i]), uv[i]))
         };
-        // Vanilla's pane models mirror some faces' textures; OptiFine's don't, so a tile's borders
-        // land where the neighbours are: on a pane, tiles take the cube's own UVs.
         let standard = || q.positions.map(|p| standard_uv(q.facing, p));
         let tiled = !matches!(pick, Pick::Keep);
         let corners = if state.pane && tiled {
             vertices(tint, standard())
         } else {
-            // The face's own UVs, already packed: no per-vertex rounding.
             std::array::from_fn(|i| (vertex(tint, i, face.uv_fixed[i]), q.uv[i]))
         };
-        // Opaque leaves (forceOpaque) and leaves a leaf-culling mode proved internal draw in the
-        // solid layer whatever their sprite.
         let solid_leaves = !self.cutout_leaves && state.leaves || interior_leaf;
         let own = TileLayer::Layer {
             layer: face.layer as u16,
             translucent: face.translucent,
             opaque: face.opaque,
         };
-        // A tile keeps the quad's forced translucency; `<skip>` and `<default>` are its own.
         let tile = |t: TileLayer| match t {
-            TileLayer::Layer {
-                layer,
-                translucent,
-                opaque,
-            } => TileLayer::Layer {
-                layer,
-                translucent: translucent || q.render_type.is_none() && q.material.force_translucent,
-                opaque,
-            },
+            TileLayer::Layer { layer, translucent, opaque } => {
+                TileLayer::Layer {
+                    layer,
+                    translucent: translucent
+                        || q.render_type.is_none() && q.material.force_translucent,
+                    opaque,
+                }
+            }
             TileLayer::Skip | TileLayer::Default => own,
         };
         match pick {
             Pick::Keep => self.quad(out, solid_leaves, own, corners.map(|c| c.0), tint),
-            Pick::Tile(t) => self.quad(out, solid_leaves, tile(t), corners.map(|c| c.0), tint),
+            Pick::Tile(t) => {
+                self.quad(out, solid_leaves, tile(t), corners.map(|c| c.0), tint)
+            }
             Pick::Quarters(tiles) => {
                 let cuts = cuts(&corners);
                 for s in cuts.windows(2) {
                     for t in cuts.windows(2) {
-                        let piece = [(s[0], t[0]), (s[1], t[0]), (s[1], t[1]), (s[0], t[1])]
+                        let piece = [
+                            (s[0], t[0]),
+                            (s[1], t[0]),
+                            (s[1], t[1]),
+                            (s[0], t[1]),
+                        ]
                             .map(|(s, t)| bilinear(&corners, s, t));
                         let quarter = quarter_of(&piece);
                         let piece = piece.map(|c| c.0);
@@ -1988,10 +2086,6 @@ impl Mesher<'_> {
             }
             Pick::Nothing => {}
         }
-        // Overlays: the face again, after it (equal depth passes), tinted as their rule says.
-        // `layer=cutout` is an alpha cutout whatever the tile's alpha, but over a translucent
-        // face it must be in the translucent pass too, or the face would draw over it.
-        // Most faces have none: nothing below runs for them.
         if count == 0 {
             return;
         }
@@ -2001,21 +2095,19 @@ impl Mesher<'_> {
             Pick::Quarters(tiles) => tiles.into_iter().any(|t| self.translucent(tile(t))),
             Pick::Nothing => false,
         };
-        // Overlay tiles face the standard way too (Continuity: "overlay textures always have the
-        // standard orientation"), whatever turns the model's own UVs (dirt's and sand's random
-        // rotations).
-        // Over a `ctm_compact` face, the same pieces: the same depths and sort centres.
         let cuts = match pick {
             Pick::Quarters(_) => cuts(&corners),
             _ => Cuts([0.0, 1.0, 1.0, 1.0], 2),
         };
         for overlay in overlays[..count].iter().flatten().copied() {
-            let tint = overlay.tint.and_then(|(index, block)| {
-                let info = block
-                    .and_then(|b| self.tables.info.get(b as usize))
-                    .unwrap_or(state);
-                Self::tint(info, index, tints, pos)
-            });
+            let tint = overlay
+                .tint
+                .and_then(|(index, block)| {
+                    let info = block
+                        .and_then(|b| self.tables.info.get(b as usize))
+                        .unwrap_or(state);
+                    Self::tint(info, index, tints, pos)
+                });
             let tile = TileLayer::Layer {
                 layer: overlay.layer,
                 translucent: overlay.translucent || face_translucent,
@@ -2046,9 +2138,7 @@ impl Mesher<'_> {
     /// Whether [`Mesher::quad`] draws `tile` in the translucent pass.
     fn translucent(&self, tile: TileLayer) -> bool {
         match tile {
-            TileLayer::Layer {
-                layer, translucent, ..
-            } => {
+            TileLayer::Layer { layer, translucent, .. } => {
                 translucent
                     || self
                         .translucent_layers
@@ -2071,40 +2161,50 @@ impl Mesher<'_> {
         by_sprite: bool,
         tint: Option<u32>,
     ) {
-        let TileLayer::Layer {
-            layer,
-            translucent,
-            opaque,
-        } = tile
-        else {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn quad(
+                mesher: &Mesher<'_>,
+                out: &mut SectionMesh,
+                solid_leaves: bool,
+                tile: TileLayer,
+                v: &mut [TerrainVertex; 4],
+                by_sprite: bool,
+                tint: Option<u32>,
+            ) -> std::ops::ControlFlow<()> {
+                if !crate::mod_list::native_gate("natural_textures") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                match crate::mesher::hz_natural::quad(tile, v, by_sprite) {
+                    Some(Some(other)) => {
+                        mesher.quad_as(out, solid_leaves, other, *v, by_sprite, tint);
+                        std::ops::ControlFlow::Break(())
+                    }
+                    Some(None) => std::ops::ControlFlow::Break(()),
+                    None => std::ops::ControlFlow::Continue(()),
+                }
+            }
+            quad(self, out, solid_leaves, tile, &mut v, by_sprite, tint)
+        } {
+            return __horizon_mixins_return;
+        }
+        let TileLayer::Layer { layer, translucent, opaque } = tile else {
             return;
         };
         if self.tables.is_animated(layer) {
             out.note_sprite_layer(layer);
         }
-        let translucent = if by_sprite {
-            self.translucent(tile)
-        } else {
-            translucent
-        };
-        // Quads over opaque texels draw in the solid layer: no alpha cutout (a dirt path's side
-        // skips its clear top row). All four vertices share the layer.
+        let translucent = if by_sprite { self.translucent(tile) } else { translucent };
         let layer = if opaque && !translucent || solid_leaves {
             layer | OPAQUE_LAYER
         } else {
             layer
         };
-        let target = if translucent {
-            &mut out.translucent
-        } else {
-            &mut out.solid
-        };
+        let target = if translucent { &mut out.translucent } else { &mut out.solid };
         for vertex in &mut v {
             vertex.layer = layer;
         }
         target.extend(v);
         if !translucent {
-            // Quads other code put in `solid` (lava) have no tint known.
             let quad = out.solid.len() / 4 - 1;
             out.solid_tints.resize(quad, packed::UNKNOWN_TINT);
             out.solid_tints.push(tint.unwrap_or(packed::WHITE));
@@ -2125,7 +2225,6 @@ impl std::ops::Deref for Cuts {
 /// slab's side).
 fn crossing(c: &[(TerrainVertex, [f32; 2]); 4], to: usize) -> Option<f32> {
     let (a, b) = (c[0].1, c[to].1);
-    // The UV the edge runs along.
     let k = usize::from((b[1] - a[1]).abs() > (b[0] - a[0]).abs());
     let at = (0.5 - a[k]) / (b[k] - a[k]);
     (at > 0.0 && at < 1.0).then_some(at)
@@ -2149,7 +2248,13 @@ fn cuts(c: &[(TerrainVertex, [f32; 2]); 4]) -> Cuts {
 }
 /// The UV a vanilla cube's face gives the block-local point `p` (`BlockElement`'s default UVs),
 /// in sprite units: up is north on the top face, south on the bottom one, and up on the sides.
-fn standard_uv(facing: horizon_assets::model::Direction, [x, y, z]: [f32; 3]) -> [f32; 2] {
+fn standard_uv(
+    facing: horizon_assets::model::Direction,
+    [x,
+    y,
+    z,
+    ]: [f32; 3],
+) -> [f32; 2] {
     use horizon_assets::model::Direction as D;
     match facing {
         D::Down => [x, 1.0 - z],
@@ -2170,19 +2275,21 @@ fn quarter_of(piece: &[(TerrainVertex, [f32; 2]); 4]) -> usize {
 /// with its UV in sprite units: a quarter of a `ctm_compact` face. Blended within the quad's
 /// two triangles (0-1-2 and 0-2-3), as the GPU blends the whole quad, so a split face shades
 /// like an unsplit one.
-fn bilinear(c: &[(TerrainVertex, [f32; 2]); 4], s: f32, t: f32) -> (TerrainVertex, [f32; 2]) {
-    let w = if s >= t {
-        [1.0 - s, s - t, t, 0.0]
-    } else {
-        [1.0 - t, 0.0, s, t - s]
-    };
+fn bilinear(
+    c: &[(TerrainVertex, [f32; 2]); 4],
+    s: f32,
+    t: f32,
+) -> (TerrainVertex, [f32; 2]) {
+    let w = if s >= t { [1.0 - s, s - t, t, 0.0] } else { [1.0 - t, 0.0, s, t - s] };
     let mix = |f: &dyn Fn(&(TerrainVertex, [f32; 2])) -> f32| {
         (0..4).map(|i| w[i] * f(&c[i])).sum::<f32>()
     };
-    // Packed bytes (colour, light) blend one by one.
     let bytes = |field: fn(&TerrainVertex) -> u32, count: u32| {
         (0..count)
-            .map(|k| (mix(&|c| (field(&c.0) >> (8 * k) & 255) as f32).round() as u32) << (8 * k))
+            .map(|k| {
+                (mix(&|c| (field(&c.0) >> (8 * k) & 255) as f32).round() as u32)
+                    << (8 * k)
+            })
             .sum::<u32>()
     };
     let color = bytes(|v| v.color, 4);
@@ -2199,15 +2306,16 @@ pub fn borrow(region: &Region) -> [[Option<&Chunk>; 3]; 3] {
 #[cfg(test)]
 mod quarter_tests {
     use super::*;
-
-    fn corner(pos: [f32; 3], uv: [f32; 2], red: u32, light: u16) -> (TerrainVertex, [f32; 2]) {
+    fn corner(
+        pos: [f32; 3],
+        uv: [f32; 2],
+        red: u32,
+        light: u16,
+    ) -> (TerrainVertex, [f32; 2]) {
         (TerrainVertex::new(pos, uv, 0, 0xFF00_0000 | red, light), uv)
     }
-
     #[test]
     fn quarters_blend_the_corners_by_triangle() {
-        // Only corner 2 is lit: the GPU's triangles (0-1-2, 0-2-3) put half of it in the
-        // middle, where a bilinear blend would put a quarter and the other diagonal none.
         let c = [
             corner([0.0, 0.0, 0.0], [0.0, 0.0], 0, 0),
             corner([1.0, 0.0, 0.0], [1.0, 0.0], 0, 0),
@@ -2219,68 +2327,360 @@ mod quarter_tests {
         assert_eq!(uv, [0.5, 0.5]);
         assert_eq!(centre.color, 0xFF00_0000 | 100);
         assert_eq!(centre.light, 0x1008, "sky and block light blend apart");
-        // Off the diagonal, on the 0-1-2 triangle: corner 2 weighs t.
-        assert_eq!(bilinear(&c, 0.75, 0.25).0.color & 255, 50);
-        assert_eq!(bilinear(&c, 0.5, 0.0).0.pos, [0.5, 0.0, 0.0]);
+        assert_eq!(bilinear(& c, 0.75, 0.25).0.color & 255, 50);
+        assert_eq!(bilinear(& c, 0.5, 0.0).0.pos, [0.5, 0.0, 0.0]);
     }
-
     #[test]
     fn compact_faces_cut_where_the_sprite_does() {
-        // A full face: cut in the middle both ways.
         let full = [
             corner([0.0, 1.0, 0.0], [0.0, 0.0], 0, 0),
             corner([1.0, 1.0, 0.0], [1.0, 0.0], 0, 0),
             corner([1.0, 0.0, 0.0], [1.0, 1.0], 0, 0),
             corner([0.0, 0.0, 0.0], [0.0, 1.0], 0, 0),
         ];
-        assert_eq!(*cuts(&full), [0.0, 0.5, 1.0]);
-        // A dirt path's side, v from 1/16: the sprite's middle is 7/15 of the way down; both
-        // directions are cut there and at the middle of u.
+        assert_eq!(* cuts(& full), [0.0, 0.5, 1.0]);
         let mut path = full;
         path[0].1 = [0.0, 1.0 / 16.0];
         path[1].1 = [1.0, 1.0 / 16.0];
-        assert_eq!(
-            *cuts(&path),
-            [0.0, (0.5 - 1.0 / 16.0) / (15.0 / 16.0), 0.5, 1.0]
-        );
-        // A slab's lower side (v 0.5..1) crosses the middle only along u.
+        assert_eq!(* cuts(& path), [0.0, (0.5 - 1.0 / 16.0) / (15.0 / 16.0), 0.5, 1.0]);
         let mut slab = full;
         slab[0].1 = [0.0, 0.5];
         slab[1].1 = [1.0, 0.5];
-        assert_eq!(crossing(&slab, 3), None);
-        assert_eq!(*cuts(&slab), [0.0, 0.5, 1.0]);
-        // Quarters by UV centre: top-left, top-right, bottom-left, bottom-right.
+        assert_eq!(crossing(& slab, 3), None);
+        assert_eq!(* cuts(& slab), [0.0, 0.5, 1.0]);
         let piece = |s0: f32, t0: f32| {
-            [
-                (s0, t0),
-                (s0 + 0.5, t0),
-                (s0 + 0.5, t0 + 0.5),
-                (s0, t0 + 0.5),
-            ]
-            .map(|(s, t)| bilinear(&full, s, t))
+            [(s0, t0), (s0 + 0.5, t0), (s0 + 0.5, t0 + 0.5), (s0, t0 + 0.5)]
+                .map(|(s, t)| bilinear(&full, s, t))
         };
         assert_eq!(
-            [
-                piece(0.0, 0.0),
-                piece(0.5, 0.0),
-                piece(0.0, 0.5),
-                piece(0.5, 0.5)
-            ]
-            .map(|p| quarter_of(&p)),
-            [0, 1, 2, 3]
+            [piece(0.0, 0.0), piece(0.5, 0.0), piece(0.0, 0.5), piece(0.5, 0.5)].map(| p
+            | quarter_of(& p)), [0, 1, 2, 3]
         );
     }
-
     #[test]
     fn overlays_take_the_cubes_own_uvs() {
         use horizon_assets::model::Direction as D;
-        // A top face: the north-west corner is the sprite's top-left, so a tile's top edge is
-        // north whatever the model's turn.
         assert_eq!(standard_uv(D::Up, [0.0, 1.0, 0.0]), [0.0, 0.0]);
         assert_eq!(standard_uv(D::Up, [1.0, 1.0, 1.0]), [1.0, 1.0]);
-        // A north face seen from the north: its top-left is the east top corner.
         assert_eq!(standard_uv(D::North, [1.0, 1.0, 0.0]), [0.0, 0.0]);
         assert_eq!(standard_uv(D::East, [1.0, 0.0, 1.0]), [0.0, 1.0]);
         assert_eq!(standard_uv(D::Down, [0.0, 0.0, 1.0]), [0.0, 0.0]);
+    }
+}
+pub mod hz_natural {
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
+    use std::path::Path;
+    use std::sync::{Arc, Mutex};
+    use super::{RenderAssets, TerrainVertex, TileLayer, UV_STEPS};
+    const DEFAULTS: &str = "grass_block_side = F\ngrass_block_side_overlay = F\ngrass_block_snow = F\n\
+mycelium_side = F\nmycelium_top = 4F\ndirt_path_top = 4\ndirt_path_side = F\nsnow = 4F\n\
+coarse_dirt = 4F\npodzol_top = 4F\npodzol_side = F\nfarmland = 2F\nfarmland_moist = 2F\n\
+granite = 2F\ndiorite = 2F\nandesite = 2F\nsandstone_top = 4\nsandstone_bottom = 4F\n\
+stone_slab_top = F\nend_stone = 4\ngravel = 2\nclay = 4F\noak_log = 2F\nspruce_log = 2F\n\
+birch_log = F\njungle_log = 2F\nacacia_log = 2F\ndark_oak_log = 2F\noak_log_top = 4F\n\
+spruce_log_top = 4F\nbirch_log_top = 4F\njungle_log_top = 4F\nacacia_log_top = 4F\n\
+dark_oak_log_top = 4F\noak_leaves = 2F\nspruce_leaves = 2F\nbirch_leaves = 2F\njungle_leaves = 2\n\
+dark_oak_leaves = 2F\nacacia_leaves = 2F\ngold_ore = 2F\niron_ore = 2F\ncoal_ore = 2F\n\
+diamond_ore = 2F\nredstone_ore = 2F\nlapis_ore = 2F\nnetherrack = 4F\nnether_quartz_ore = 2\n\
+soul_sand = 4F\nglowstone = 4\nredstone_lamp_on = 4F\nredstone_lamp = 4F\nprismarine = 4F\n\
+obsidian = 4F\ncactus_side = 2F\n";
+    /// The pack's settings, by sprite name (`minecraft:block/x`).
+    #[derive(Default)]
+    struct Settings {
+        /// Sprite -> (turns: 1, 2 or 4; mirrored too).
+        natural: HashMap<String, (u8, bool)>,
+        /// Side sprite -> what it becomes (`None`: dropped).
+        sides: Vec<(String, Option<String>)>,
+    }
+    /// By sprite layer, for one load of the block sprites.
+    struct Tables {
+        generation: u64,
+        natural: HashMap<u32, (u8, bool)>,
+        sides: HashMap<u32, Option<u32>>,
+    }
+    static SETTINGS: Mutex<Option<Arc<Settings>>> = Mutex::new(None);
+    static TABLES: Mutex<Option<Arc<Tables>>> = Mutex::new(None);
+    thread_local! {
+        static LOCAL : RefCell < Option < Arc < Tables >>> = const { RefCell::new(None)
+        }; #[doc = " The face being meshed continues down its slope (Better Grass)."]
+        static SLOPE : Cell < bool > = const { Cell::new(false) }; #[doc =
+        " The section being meshed: its first block."] static ORIGIN : Cell < [i32; 3] >
+        = const { Cell::new([0; 3]) };
+    }
+    fn sprite(name: &str) -> String {
+        let name = name.trim().trim_end_matches(".png");
+        let name = name.strip_prefix("textures/").unwrap_or(name);
+        if name.contains(':') {
+            name.replacen(":textures/", ":", 1)
+        } else if name.contains('/') {
+            format!("minecraft:{name}")
+        } else {
+            format!("minecraft:block/{name}")
+        }
+    }
+    fn read(root: &Path, file: &str) -> Option<horizon_optifine::Properties> {
+        ["optifine", "mcpatcher"]
+            .iter()
+            .find_map(|top| {
+                let bytes = std::fs::read(
+                        root.join(format!("assets/minecraft/{top}/{file}")),
+                    )
+                    .ok()?;
+                let text = String::from_utf8(bytes)
+                    .unwrap_or_else(|e| {
+                        e.into_bytes().iter().map(|&b| char::from(b)).collect()
+                    });
+                Some(horizon_optifine::Properties::parse(&text))
+            })
+    }
+    /// Reads the pack at `root`'s files (the block sprites are loading from it).
+    pub fn load(root: &Path) {
+        let mut settings = Settings::default();
+        let natural = read(root, "natural.properties")
+            .unwrap_or_else(|| horizon_optifine::Properties::parse(DEFAULTS));
+        for (name, code) in &natural.entries {
+            let code = code.trim().to_ascii_uppercase();
+            let flip = code.contains('F');
+            let turns = match code.trim_end_matches('F') {
+                "4" => 4,
+                "2" => 2,
+                "" => 1,
+                _ => continue,
+            };
+            if turns > 1 || flip {
+                settings.natural.insert(sprite(name), (turns, flip));
+            }
+        }
+        let grass = read(root, "bettergrass.properties").unwrap_or_default();
+        let on = |key: &str| {
+            grass.get(key).map_or(true, |v| !v.trim().eq_ignore_ascii_case("false"))
+        };
+        let tex = |key: &str, default: &str| sprite(grass.get(key).unwrap_or(default));
+        if on("grass") {
+            let side = tex("texture.grass_side", "block/grass_block_side");
+            settings.sides.push((side, None));
+            settings
+                .sides
+                .push((
+                    sprite("block/grass_block_side_overlay"),
+                    Some(tex("texture.grass", "block/grass_block_top")),
+                ));
+        }
+        for (key, side, top) in [
+            ("dirt_path", "texture.dirt_path_side", "block/dirt_path_top"),
+            ("mycelium", "", "block/mycelium_top"),
+            ("podzol", "", "block/podzol_top"),
+            ("crimson_nylium", "", "block/crimson_nylium"),
+            ("warped_nylium", "", "block/warped_nylium"),
+        ] {
+            if !on(key) {
+                continue;
+            }
+            let side = match side {
+                "" => sprite(&format!("block/{key}_side")),
+                k => tex(k, "block/dirt_path_side"),
+            };
+            settings.sides.push((side, Some(tex(&format!("texture.{key}"), top))));
+        }
+        *SETTINGS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(settings));
+    }
+    fn tables(render: &RenderAssets) -> Option<Arc<Tables>> {
+        LOCAL
+            .with(|local| {
+                let mut local = local.borrow_mut();
+                if let Some(t) = local
+                    .as_ref()
+                    .filter(|t| t.generation == render.generation)
+                {
+                    return Some(t.clone());
+                }
+                let mut shared = TABLES.lock().unwrap_or_else(|e| e.into_inner());
+                let fresh = match shared
+                    .as_ref()
+                    .filter(|t| t.generation == render.generation)
+                {
+                    Some(t) => t.clone(),
+                    None => {
+                        let settings = SETTINGS
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clone()?;
+                        let layer = |name: &str| render.sprite_layers.get(name).copied();
+                        let t = Arc::new(Tables {
+                            generation: render.generation,
+                            natural: settings
+                                .natural
+                                .iter()
+                                .filter_map(|(name, code)| Some((layer(name)?, *code)))
+                                .collect(),
+                            sides: settings
+                                .sides
+                                .iter()
+                                .filter_map(|(side, top)| {
+                                    let top = match top {
+                                        Some(top) => Some(layer(top)?),
+                                        None => None,
+                                    };
+                                    Some((layer(side)?, top))
+                                })
+                                .collect(),
+                        });
+                        *shared = Some(t.clone());
+                        t
+                    }
+                };
+                *local = Some(fresh.clone());
+                Some(fresh)
+            })
+    }
+    /// Before a section is meshed: where it is, and the tables for its sprites.
+    pub fn section(render: &RenderAssets, origin: [i32; 3]) {
+        ORIGIN.with(|o| o.set(origin));
+        let _ = tables(render);
+    }
+    /// Before a face's smooth light: whether the block at `pos` (in the section) has the same block
+    /// beside it, one lower, on the side `facing` (down, up, north, south, west, east).
+    pub fn slope(blocks: &[u32], pos: [i32; 3], facing: usize) {
+        let side = match facing {
+            2 => Some([0, 0, -1]),
+            3 => Some([0, 0, 1]),
+            4 => Some([-1, 0, 0]),
+            5 => Some([1, 0, 0]),
+            _ => None,
+        };
+        let at = |p: [i32; 3]| blocks.get(super::pi(p[0], p[1], p[2])).copied();
+        let slope = side
+            .is_some_and(|[x, _, z]| {
+                let own = at(pos);
+                own.is_some_and(|b| b != 0)
+                    && own == at([pos[0] + x, pos[1] - 1, pos[2] + z])
+            });
+        SLOPE.with(|s| s.set(slope));
+    }
+    /// A quad of that face: `None` to draw it as it is (`v` maybe turned), `Some(None)` to drop it,
+    /// `Some(Some(tile))` to draw it with another sprite.
+    pub fn quad(
+        tile: TileLayer,
+        v: &mut [TerrainVertex; 4],
+        by_sprite: bool,
+    ) -> Option<Option<TileLayer>> {
+        let TileLayer::Layer { layer, .. } = tile else { return None };
+        if !by_sprite {
+            return None;
+        }
+        let better = SLOPE.with(|s| s.replace(false));
+        let tables = LOCAL.with(|l| l.borrow().clone())?;
+        if better && let Some(top) = tables.sides.get(&u32::from(layer)) {
+            return Some(
+                top
+                    .map(|top| TileLayer::Layer {
+                        layer: top as u16,
+                        translucent: false,
+                        opaque: true,
+                    }),
+            );
+        }
+        let &(turns, flip) = tables.natural.get(&u32::from(layer))?;
+        let full = UV_STEPS as u16;
+        let span = |i: usize| {
+            let (lo, hi) = v
+                .iter()
+                .fold((u16::MAX, 0), |(lo, hi), x| (lo.min(x.uv[i]), hi.max(x.uv[i])));
+            lo == 0 && hi == full
+        };
+        if !span(0) || !span(1) {
+            return None;
+        }
+        let origin = ORIGIN.with(Cell::get);
+        let centre = |k: usize| {
+            let sum: f32 = v.iter().map(|x| x.pos[k]).sum();
+            (sum * 0.5).round() as i32 + origin[k] * 2
+        };
+        let seed = (centre(0) as u32).wrapping_mul(0x9E37_79B1)
+            ^ (centre(1) as u32).wrapping_mul(0x85EB_CA77)
+            ^ (centre(2) as u32).wrapping_mul(0xC2B2_AE3D);
+        let seed = (seed ^ seed >> 15).wrapping_mul(0x2C1B_3C6D);
+        let seed = seed ^ seed >> 13;
+        let pick = seed % (u32::from(turns) * if flip { 2 } else { 1 });
+        let (turn, mirror) = (pick % u32::from(turns), pick >= u32::from(turns));
+        let quarters = if turns == 2 { turn * 2 } else { turn };
+        for vertex in v.iter_mut() {
+            let [mut u, mut w] = vertex.uv;
+            if mirror {
+                u = full - u;
+            }
+            for _ in 0..quarters {
+                (u, w) = (full - w, u);
+            }
+            vertex.uv = [u, w];
+        }
+        None
+    }
+}
+pub mod xtoxray {
+    use std::sync::RwLock;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    pub const ID: &str = "xtoxray";
+    pub const VERSION: &str = "2026.29.0";
+    pub const DESCRIPTION: &str = "Press X to see ores through the world. Single player only.";
+    pub const KEY: &str = "toggle";
+    pub const DEFAULT_KEY: &str = "key.keyboard.x";
+    const VISIBLE: [&str; 24] = [
+        "coal_ore",
+        "deepslate_coal_ore",
+        "iron_ore",
+        "deepslate_iron_ore",
+        "copper_ore",
+        "deepslate_copper_ore",
+        "gold_ore",
+        "deepslate_gold_ore",
+        "redstone_ore",
+        "deepslate_redstone_ore",
+        "emerald_ore",
+        "deepslate_emerald_ore",
+        "lapis_ore",
+        "deepslate_lapis_ore",
+        "diamond_ore",
+        "deepslate_diamond_ore",
+        "nether_gold_ore",
+        "nether_quartz_ore",
+        "ancient_debris",
+        "chest",
+        "trapped_chest",
+        "spawner",
+        "water",
+        "lava",
+    ];
+    static ACTIVE: AtomicBool = AtomicBool::new(false);
+    /// Per block state: whether it stays visible.
+    static MASK: RwLock<Vec<bool>> = RwLock::new(Vec::new());
+    pub fn active() -> bool {
+        ACTIVE.load(Ordering::Relaxed)
+    }
+    pub fn set_active(on: bool) {
+        ACTIVE.store(on, Ordering::Relaxed);
+    }
+    /// Whether a registry name (`minecraft:diamond_ore`) stays visible.
+    pub fn visible(name: &str) -> bool {
+        VISIBLE.contains(&name.strip_prefix("minecraft:").unwrap_or(name))
+    }
+    pub fn set_states<'a>(names: impl Iterator<Item = &'a str>) {
+        *MASK.write().unwrap() = names.map(visible).collect();
+    }
+    /// Whether a block state stays visible. A state outside the table stays: never
+    /// hide what we can't name.
+    pub fn state_visible(state: usize) -> bool {
+        MASK.read().unwrap().get(state).copied().unwrap_or(true)
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn only_listed_blocks_are_visible() {
+            assert!(visible("minecraft:diamond_ore"));
+            assert!(visible("water"));
+            assert!(! visible("minecraft:stone"));
+        }
     }
 }

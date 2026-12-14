@@ -2,7 +2,6 @@
 use crate::Result;
 use horizon_assets::animation::{AnimationClip, AnimationMetadata};
 use std::{collections::BTreeMap, path::Path, sync::Arc};
-
 #[derive(Clone)]
 pub struct SpriteAnimation {
     pub layer: u32,
@@ -57,7 +56,8 @@ impl SpriteAnimation {
         let mut out = Vec::with_capacity((width * height * 4) as usize);
         for y in 0..height {
             for x in 0..width {
-                let offset = ((y * side / height * side + x * side / width) * 4) as usize;
+                let offset = ((y * side / height * side + x * side / width) * 4)
+                    as usize;
                 out.extend_from_slice(&source[offset..offset + 4]);
             }
         }
@@ -70,7 +70,6 @@ impl SpriteAnimation {
         self.frames.len()
     }
 }
-
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct StillKey {
     frame: u64,
@@ -79,7 +78,6 @@ struct StillKey {
     settings: [u32; 2],
     flags: [bool; 4],
 }
-
 #[derive(Default)]
 pub struct Sprites {
     /// Edge length of every array layer and the layers' current frames, set
@@ -121,8 +119,9 @@ pub const SPRITE_SIZE: u32 = 16;
 /// Horizon: resource packs with bigger textures are sampled down to fit.
 pub const DEFAULT_TEXTURE_BUDGET: u64 = 256 << 20;
 /// The budget in bytes the next resource load keeps to (`set_texture_budget`).
-static TEXTURE_BUDGET: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(DEFAULT_TEXTURE_BUDGET);
+static TEXTURE_BUDGET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
+    DEFAULT_TEXTURE_BUDGET,
+);
 /// The block textures' budget from the `textureBudgetMiB` setting (0 for the default), for
 /// resources loaded from now on.
 pub fn set_texture_budget(mib: u32) {
@@ -133,7 +132,9 @@ pub fn set_texture_budget(mib: u32) {
     TEXTURE_BUDGET.store(bytes, std::sync::atomic::Ordering::Relaxed);
 }
 /// Whether resource loads read the resource packs' LabPBR maps (`set_labpbr_maps`).
-static LABPBR_MAPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static LABPBR_MAPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
+    false,
+);
 /// Whether resource loads from now on read the resource packs' LabPBR maps beside their block
 /// textures. Native material stages and terrain shader packs read them; without a pack they cost
 /// neither loading time nor video memory.
@@ -225,13 +226,14 @@ impl Sprites {
             clamp((lo * side as f32).floor())..clamp((hi * side as f32).ceil())
         };
         let (columns, rows) = (range(0), range(1));
-        frames.iter().all(|frame| {
-            rows.clone().all(|y| {
-                columns
-                    .clone()
-                    .all(|x| frame[(y * side + x) * 4 + 3] == 255)
+        frames
+            .iter()
+            .all(|frame| {
+                rows.clone()
+                    .all(|y| {
+                        columns.clone().all(|x| frame[(y * side + x) * 4 + 3] == 255)
+                    })
             })
-        })
     }
     /// Lay every layer out at one size: the largest texture's (resource packs
     /// may ship 32x, 64x... textures, like vanilla's stitched atlas), rounded
@@ -246,7 +248,6 @@ impl Sprites {
         self.lay_out(false);
     }
     fn lay_out(&mut self, pixels: bool) {
-        // Prefetched textures nothing inserted.
         self.ready = Default::default();
         let layers = self.native.len().max(1) as u64;
         let largest = self.native.iter().map(|n| n.0).max().unwrap_or(SPRITE_SIZE);
@@ -269,8 +270,9 @@ impl Sprites {
         let mut resized = Vec::with_capacity(self.native.len());
         self.pixels.clear();
         for (from, frames, initial) in &self.native {
-            let frames: Arc<Vec<Vec<u8>>> =
-                Arc::new(frames.iter().map(|f| resample(f, *from, size)).collect());
+            let frames: Arc<Vec<Vec<u8>>> = Arc::new(
+                frames.iter().map(|f| resample(f, *from, size)).collect(),
+            );
             self.pixels.extend_from_slice(&frames[*initial]);
             resized.push(frames);
         }
@@ -281,34 +283,46 @@ impl Sprites {
         self.normals.clear();
         self.specular.clear();
         let largest_map = self.pbr.iter().flatten().flatten().map(|m| m.0).max();
-        self.pbr_size = largest_map.map_or(SPRITE_SIZE, |l| {
-            side_within(l.min(size), layers, max_map_bytes())
-        });
+        self.pbr_size = largest_map
+            .map_or(
+                SPRITE_SIZE,
+                |l| { side_within(l.min(size), layers, max_map_bytes()) },
+            );
         if largest_map.is_some() {
             let pbr_size = self.pbr_size;
             log::info!("Horizon: LabPBR maps at {pbr_size} px, {layers} layers");
             for animation in &mut self.animations {
-                animation.materials = self.pbr[animation.layer as usize].each_ref().map(|map| {
-                    map.as_ref().map(|(from, frames)| {
-                        Arc::new(
-                            frames
-                                .iter()
-                                .map(|frame| resample(frame, *from, pbr_size))
-                                .collect(),
-                        )
-                    })
-                });
+                animation.materials = self
+                    .pbr[animation.layer as usize]
+                    .each_ref()
+                    .map(|map| {
+                        map.as_ref()
+                            .map(|(from, frames)| {
+                                Arc::new(
+                                    frames
+                                        .iter()
+                                        .map(|frame| resample(frame, *from, pbr_size))
+                                        .collect(),
+                                )
+                            })
+                    });
             }
             for (layer, maps) in std::mem::take(&mut self.pbr).into_iter().enumerate() {
-                for (map, (out, none)) in maps.into_iter().zip([
-                    (&mut self.normals, FLAT_NORMAL),
-                    (&mut self.specular, NO_SPECULAR),
-                ]) {
+                for (map, (out, none)) in maps
+                    .into_iter()
+                    .zip([
+                        (&mut self.normals, FLAT_NORMAL),
+                        (&mut self.specular, NO_SPECULAR),
+                    ])
+                {
                     match map {
                         Some((from, frames)) => {
                             let initial = self.native[layer].2 % frames.len();
-                            let (from, pixels) =
-                                shrink_map(frames[initial].clone(), from, pbr_size);
+                            let (from, pixels) = shrink_map(
+                                frames[initial].clone(),
+                                from,
+                                pbr_size,
+                            );
                             out.extend(resample(&pixels, from, pbr_size));
                         }
                         None => out.extend(none.repeat((pbr_size * pbr_size) as usize)),
@@ -335,13 +349,9 @@ impl Sprites {
         match self.load(root, name) {
             Ok(layer) => Ok(layer),
             Err(e) => {
-                // `MissingTextureAtlasSprite.getLocation()`: vanilla models name the
-                // missing texture on purpose (block/air.json's particle), #853.
                 if name != "minecraft:missingno" {
                     log::warn!("Horizon: using the missing texture for {name}: {e}");
                 }
-                // MissingTextureAtlasSprite.generateMissingImage: 16x16,
-                // magenta and black quarters.
                 let frame: Vec<u8> = (0..SPRITE_SIZE * SPRITE_SIZE)
                     .flat_map(|i| {
                         let (x, y) = (i % SPRITE_SIZE, i / SPRITE_SIZE);
@@ -369,24 +379,30 @@ impl Sprites {
     /// them in its own order, so the layers are the same as without it. What is already a
     /// layer or in the disk cache is skipped; what fails to decode is left for the insert,
     /// which reports it.
-    pub fn prefetch<'a>(&mut self, root: &Path, names: impl IntoIterator<Item = &'a str>) {
+    pub fn prefetch<'a>(
+        &mut self,
+        root: &Path,
+        names: impl IntoIterator<Item = &'a str>,
+    ) {
         let names: Vec<&str> = names
             .into_iter()
             .filter(|name| {
-                !self.layers.contains_key(*name)
-                    && !self.ready.contains_key(*name)
+                !self.layers.contains_key(*name) && !self.ready.contains_key(*name)
                     && self.disk.as_ref().is_none_or(|d| d.get(name).is_none())
             })
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect();
-        let decoded = crate::par::par_map(&names, |name| {
-            if name.contains(':') {
-                Self::decode(root, name).ok()
-            } else {
-                Self::decode_file(&root.join(name), name).ok()
-            }
-        });
+        let decoded = crate::par::par_map(
+            &names,
+            |name| {
+                if name.contains(':') {
+                    Self::decode(root, name).ok()
+                } else {
+                    Self::decode_file(&root.join(name), name).ok()
+                }
+            },
+        );
         for (name, decoded) in names.into_iter().zip(decoded) {
             if let Some(decoded) = decoded {
                 self.ready.insert(name.to_owned(), decoded);
@@ -394,8 +410,30 @@ impl Sprites {
         }
     }
     fn load(&mut self, root: &Path, name: &str) -> Result<u32> {
-        // Custom Item Textures' files are outside `textures/`, which the disk cache's
-        // fingerprint covers: like `insert_file`'s, they skip it.
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn uncached(
+                sprites: &mut Sprites,
+                root: &Path,
+                name: &str,
+            ) -> std::ops::ControlFlow<Result<u32>> {
+                if !crate::mod_list::native_gate("animatica") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                if !hz_animatica::animates(name) {
+                    return std::ops::ControlFlow::Continue(());
+                }
+                let decoded = match sprites.ready.remove(name) {
+                    Some(decoded) => Ok(decoded),
+                    None => Sprites::decode(root, name),
+                };
+                std::ops::ControlFlow::Break(
+                    decoded.and_then(|d| sprites.register(root, name, d)),
+                )
+            }
+            uncached(&mut *self, root, name)
+        } {
+            return __horizon_mixins_return;
+        }
         let cit = name.starts_with("horizon_cit:");
         let disk = self.disk.as_mut().filter(|_| !cit);
         let cached = disk.as_ref().and_then(|d| d.get(name)).cloned();
@@ -445,9 +483,13 @@ impl Sprites {
         let metadata = match horizon_core::prepared_files::read_to_string(
             &path.with_extension("png.mcmeta"),
         ) {
-            Ok(text) => Some(serde_json::from_str::<
-                BTreeMap<String, Box<serde_json::value::RawValue>>,
-            >(&text)?),
+            Ok(text) => {
+                Some(
+                    serde_json::from_str::<
+                        BTreeMap<String, Box<serde_json::value::RawValue>>,
+                    >(&text)?,
+                )
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.into()),
         };
@@ -455,7 +497,6 @@ impl Sprites {
             .as_ref()
             .and_then(|m| m.get("animation"))
             .map(|v| v.get().to_owned());
-        // The sheet's `texture` section is each tile's.
         let texture = texture_section(metadata.as_ref());
         let strategy = texture
             .as_ref()
@@ -468,7 +509,6 @@ impl Sprites {
             .unwrap_or(0.0) as f32;
         let (width, height, pixels) = read_rgba(&path)?;
         let side = width / columns.max(1);
-        // How far down the next frame of a tile is, and the next row of tiles.
         let (frame_step, row_step) = match per_tile {
             true => (side, height / rows.max(1)),
             false => (rows * side, side),
@@ -482,7 +522,9 @@ impl Sprites {
             false => height % frame_step.max(1) == 0,
         };
         if side == 0 || frames == 0 || width % columns.max(1) != 0 || !whole {
-            return Err(format!("{name} isn't a {columns} x {rows} grid of square tiles").into());
+            return Err(
+                format!("{name} isn't a {columns} x {rows} grid of square tiles").into(),
+            );
         }
         let tiles = (0..columns * rows)
             .map(|tile| {
@@ -518,9 +560,10 @@ impl Sprites {
                 self.register(root, &tile_name, decoded).map(Some)
             })
             .collect::<Result<Vec<_>>>()?;
-        // Where Fusion doesn't draw the sheet (items, other models), the lone tile rather than
-        // the whole sheet squeezed square, whose size would set every layer's.
-        if let (Some(&own), Some(&first)) = (self.layers.get(name), tiles.iter().flatten().next()) {
+        if let (Some(&own), Some(&first)) = (
+            self.layers.get(name),
+            tiles.iter().flatten().next(),
+        ) {
             self.show_as(own, first);
         }
         Ok(tiles)
@@ -548,17 +591,50 @@ impl Sprites {
         if !name.contains(':') {
             return Err("invalid sprite identifier".into());
         }
-        // `texture_path`, so Custom Item Textures' `horizon_cit:` sprites find their file.
         let path = crate::atlas_sources::texture_path(root, name, "textures");
         Self::decode_file(&path, name)
     }
     fn decode_file(path: &Path, name: &str) -> Result<crate::sprite_cache::Decoded> {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn decode(
+                path: &Path,
+                name: &str,
+            ) -> std::ops::ControlFlow<Result<crate::sprite_cache::Decoded>> {
+                if !crate::mod_list::native_gate("animatica") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                use std::cell::Cell;
+                thread_local! {
+                    static INSIDE : Cell < bool > = const { Cell::new(false) };
+                }
+                if INSIDE.with(Cell::get) || !hz_animatica::animates(name) {
+                    return std::ops::ControlFlow::Continue(());
+                }
+                INSIDE.with(|i| i.set(true));
+                let base = Sprites::decode_file(path, name);
+                INSIDE.with(|i| i.set(false));
+                match base {
+                    Ok(mut decoded) => {
+                        hz_animatica::animate(path, name, &mut decoded);
+                        std::ops::ControlFlow::Break(Ok(decoded))
+                    }
+                    Err(e) => std::ops::ControlFlow::Break(Err(e)),
+                }
+            }
+            decode(path, name)
+        } {
+            return __horizon_mixins_return;
+        }
         let metadata = match horizon_core::prepared_files::read_to_string(
             &path.with_extension("png.mcmeta"),
         ) {
-            Ok(text) => Some(serde_json::from_str::<
-                BTreeMap<String, Box<serde_json::value::RawValue>>,
-            >(&text)?),
+            Ok(text) => {
+                Some(
+                    serde_json::from_str::<
+                        BTreeMap<String, Box<serde_json::value::RawValue>>,
+                    >(&text)?,
+                )
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.into()),
         };
@@ -572,19 +648,19 @@ impl Sprites {
             .transpose()?;
         let (png_width, png_height, pixels) = read_rgba(path)?;
         let (width, height) = if let Some(animation) = &animation {
-            let [width, height] =
-                animation.frame_size(i32::try_from(png_width)?, i32::try_from(png_height)?);
+            let [width, height] = animation
+                .frame_size(i32::try_from(png_width)?, i32::try_from(png_height)?);
             (u32::try_from(width)?, u32::try_from(height)?)
         } else {
             (png_width, png_height)
         };
-        if width == 0 || height == 0 || png_width % width != 0 || png_height % height != 0 {
+        if width == 0 || height == 0 || png_width % width != 0
+            || png_height % height != 0
+        {
             return Err(format!("sprite {name} has invalid frame dimensions").into());
         }
         let columns = png_width / width;
         let count = columns * (png_height / height);
-        // Layers are square; a frame of another shape is nearest-resampled to
-        // its longer side so UVs (normalized per layer) are unchanged.
         let side = width.max(height);
         let mut frames = Vec::new();
         for index in 0..count {
@@ -594,8 +670,8 @@ impl Sprites {
             for row in 0..side {
                 let source_row = y + row * height / side;
                 for column in 0..side {
-                    let offset =
-                        ((source_row * png_width + x + column * width / side) * 4) as usize;
+                    let offset = ((source_row * png_width + x + column * width / side)
+                        * 4) as usize;
                     frame.extend_from_slice(&pixels[offset..offset + 4]);
                 }
             }
@@ -650,10 +726,18 @@ impl Sprites {
         let pbr = match name.split_once(':') {
             Some(_) if labpbr_maps() => {
                 let path = crate::atlas_sources::texture_path(root, name, "textures");
-                ["_n", "_s"].map(|suffix| pbr_map(&path, suffix, count, animation.as_ref()))
+                ["_n", "_s"]
+                    .map(|suffix| pbr_map(&path, suffix, count, animation.as_ref()))
             }
-            None if labpbr_maps() && !name.starts_with("fusion/") => ["_n", "_s"]
-                .map(|suffix| pbr_map(&root.join(name), suffix, count, animation.as_ref())),
+            None if labpbr_maps() && !name.starts_with("fusion/") => {
+                ["_n", "_s"]
+                    .map(|suffix| pbr_map(
+                        &root.join(name),
+                        suffix,
+                        count,
+                        animation.as_ref(),
+                    ))
+            }
             _ => [None, None],
         };
         let settings = crate::mipmap::Settings {
@@ -661,30 +745,28 @@ impl Sprites {
             strategy,
             alpha_cutoff_bias,
             has_transparent,
-            // Custom Item Textures' ids are all item textures.
             item: name.starts_with("horizon_cit:")
-                || name
-                    .split_once(':')
-                    .is_some_and(|(_, p)| p.starts_with("item/")),
+                || name.split_once(':').is_some_and(|(_, p)| p.starts_with("item/")),
             dither_cutouts: crate::mipmap::dither_cutouts(),
         };
-        let still = (animation.is_none() && frames.len() == 1).then(|| {
-            use std::hash::{Hash, Hasher};
-            let mut frame = std::collections::hash_map::DefaultHasher::new();
-            frames[0].hash(&mut frame);
-            let mut maps = std::collections::hash_map::DefaultHasher::new();
-            pbr.hash(&mut maps);
-            StillKey {
-                frame: frame.finish(),
-                pbr: maps.finish(),
-                side,
-                settings: [
-                    settings.strategy as u32,
-                    settings.alpha_cutoff_bias.to_bits(),
-                ],
-                flags: [settings.has_transparent, settings.item, opaque, translucent],
-            }
-        });
+        let still = (animation.is_none() && frames.len() == 1)
+            .then(|| {
+                use std::hash::{Hash, Hasher};
+                let mut frame = std::collections::hash_map::DefaultHasher::new();
+                frames[0].hash(&mut frame);
+                let mut maps = std::collections::hash_map::DefaultHasher::new();
+                pbr.hash(&mut maps);
+                StillKey {
+                    frame: frame.finish(),
+                    pbr: maps.finish(),
+                    side,
+                    settings: [
+                        settings.strategy as u32,
+                        settings.alpha_cutoff_bias.to_bits(),
+                    ],
+                    flags: [settings.has_transparent, settings.item, opaque, translucent],
+                }
+            });
         if let Some(&same) = still.as_ref().and_then(|k| self.still.get(k)) {
             self.layers.insert(name.to_owned(), same);
             return Ok(same);
@@ -701,12 +783,13 @@ impl Sprites {
             .flatten()
         {
             initial = clip.sample(0).frame as usize;
-            self.animations.push(SpriteAnimation {
-                layer,
-                frames: frames.clone(),
-                clip: Arc::new(clip),
-                materials: [None, None],
-            });
+            self.animations
+                .push(SpriteAnimation {
+                    layer,
+                    frames: frames.clone(),
+                    clip: Arc::new(clip),
+                    materials: [None, None],
+                });
         }
         self.mips.push(settings);
         self.opaque.push(opaque);
@@ -717,7 +800,6 @@ impl Sprites {
         Ok(layer)
     }
 }
-
 /// A PNG's width, height and pixels as RGBA. From the prepared data file
 /// when it holds the texture: no file opened per texture, nor for its absent
 /// LabPBR maps.
@@ -725,13 +807,13 @@ fn read_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
     let bytes = horizon_core::prepared_files::read(path)?;
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.ignore_checksums(true);
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    decoder
+        .set_transformations(
+            png::Transformations::EXPAND | png::Transformations::STRIP_16,
+        );
     let mut reader = decoder.read_info()?;
     let mut bytes = vec![
-        0;
-        reader
-            .output_buffer_size()
-            .ok_or("sprite exceeds decoder limits")?
+        0; reader.output_buffer_size().ok_or("sprite exceeds decoder limits") ?
     ];
     let info = reader.next_frame(&mut bytes)?;
     let channels = info.color_type.samples();
@@ -748,7 +830,6 @@ fn read_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
     }
     Ok((info.width, info.height, pixels))
 }
-
 /// Companion frames use the colour image's grid; a single-frame map stays static.
 fn pbr_map(
     path: &Path,
@@ -760,9 +841,11 @@ fn pbr_map(
     let map = path.with_file_name(format!("{stem}{suffix}.png"));
     let (map_width, map_height, pixels) = read_rgba(&map).ok()?;
     let (width, height, _) = read_rgba(path).ok()?;
-    let [frame_width, frame_height] = animation.map_or([width as i32, height as i32], |a| {
-        a.frame_size(width as i32, height as i32)
-    });
+    let [frame_width, frame_height] = animation
+        .map_or(
+            [width as i32, height as i32],
+            |a| { a.frame_size(width as i32, height as i32) },
+        );
     let (frame_width, frame_height) = (
         u32::try_from(frame_width).ok()?,
         u32::try_from(frame_height).ok()?,
@@ -770,10 +853,13 @@ fn pbr_map(
     if frame_width == 0 || frame_height == 0 {
         return None;
     }
-    let (columns, rows) = if count <= 1 || (map_width == frame_width && map_height == frame_height)
+    let (columns, rows) = if count <= 1
+        || (map_width == frame_width && map_height == frame_height)
     {
         (1, 1)
-    } else if u64::from(map_width) * u64::from(height) == u64::from(map_height) * u64::from(width) {
+    } else if u64::from(map_width) * u64::from(height)
+        == u64::from(map_height) * u64::from(width)
+    {
         (width / frame_width, height / frame_height)
     } else if u64::from(map_width) * u64::from(frame_height)
         == u64::from(map_height) * u64::from(frame_width)
@@ -797,8 +883,8 @@ fn pbr_map(
             let mut frame = Vec::with_capacity((side * side * 4) as usize);
             for row in 0..side {
                 for column in 0..side {
-                    let offset =
-                        (((y + row * h / side) * map_width + x + column * w / side) * 4) as usize;
+                    let offset = (((y + row * h / side) * map_width + x
+                        + column * w / side) * 4) as usize;
                     frame.extend_from_slice(&pixels[offset..offset + 4]);
                 }
             }
@@ -816,7 +902,6 @@ fn texture_section(
         .and_then(|v| v.get("texture"))
         .and_then(|v| serde_json::from_str(v.get()).ok())
 }
-
 #[cfg(test)]
 pub(crate) fn test_animation(size: u32, layer: u32) -> SpriteAnimation {
     test_clip(size, layer, r#"{"frametime":1,"frames":[0,1]}"#)
@@ -831,7 +916,11 @@ pub(crate) fn test_clip(size: u32, layer: u32, metadata: &str) -> SpriteAnimatio
     test_frames(layer, vec![frame(0), frame(99)], metadata)
 }
 #[cfg(test)]
-pub(crate) fn test_frames(layer: u32, frames: Vec<Vec<u8>>, metadata: &str) -> SpriteAnimation {
+pub(crate) fn test_frames(
+    layer: u32,
+    frames: Vec<Vec<u8>>,
+    metadata: &str,
+) -> SpriteAnimation {
     let metadata = AnimationMetadata::from_json(metadata).unwrap();
     SpriteAnimation {
         layer,
@@ -840,81 +929,69 @@ pub(crate) fn test_frames(layer: u32, frames: Vec<Vec<u8>>, metadata: &str) -> S
         materials: [None, None],
     }
 }
-
 /// How many reduced copies a sprite atlas keeps: the Mipmap Levels option plus the
 /// resampling-only levels an upscaled pack needs, within what the atlas holds.
-pub(crate) fn sprite_mipmap_limit(requested: u32, size: u32, minimum: u32, available: u32) -> u32 {
-    // Only the atlas native minimum determines how many resampling-only mips to skip.
+pub(crate) fn sprite_mipmap_limit(
+    requested: u32,
+    size: u32,
+    minimum: u32,
+    available: u32,
+) -> u32 {
     let upscale = (size / minimum.max(1)).max(1).ilog2();
     requested.saturating_add(upscale).min(available - 1)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs::{self, File};
     #[test]
     fn the_texture_budget_picks_the_largest_side_that_fits() {
-        // 1300 layers: vanilla's count, about.
         assert_eq!(side_within(512, 1300, DEFAULT_TEXTURE_BUDGET), 128);
         assert_eq!(side_within(512, 1300, 1536 << 20), 512);
         assert_eq!(side_within(64, 1300, 1536 << 20), 64);
-        // Never under vanilla's size, whatever the budget.
         assert_eq!(side_within(512, 1300, 1), SPRITE_SIZE);
     }
     #[test]
     fn labpbr_maps_follow_the_texture_budget() {
-        // 1300 layers of 1024 px maps: 64 px at the default budget, 256 px at 1536 MiB.
-        assert_eq!(
-            side_within(1024, 1300, map_bytes(DEFAULT_TEXTURE_BUDGET)),
-            64
-        );
+        assert_eq!(side_within(1024, 1300, map_bytes(DEFAULT_TEXTURE_BUDGET)), 64);
         assert_eq!(side_within(1024, 1300, map_bytes(1536 << 20)), 256);
     }
     #[test]
     fn a_labpbr_map_selects_whole_texels_and_missing_layers_get_defaults() {
-        // Selecting a texel preserves encoded channels, including categorical values.
-        let frame = [
-            [200, 100, 0, 255],
-            [0, 0, 0, 0],
-            [200, 100, 0, 255],
-            [0, 0, 0, 0],
-        ]
-        .concat();
+        let frame = [[200, 100, 0, 255], [0, 0, 0, 0], [200, 100, 0, 255], [0, 0, 0, 0]]
+            .concat();
         assert_eq!(shrink_map(frame, 2, 1), (1, vec![200, 100, 0, 255]));
         let mut sprites = Sprites {
             native: vec![
-                (SPRITE_SIZE, Arc::new(vec![vec![0; 16 * 16 * 4]]), 0),
-                (SPRITE_SIZE, Arc::new(vec![vec![0; 16 * 16 * 4]]), 0),
+                (SPRITE_SIZE, Arc::new(vec![vec![0; 16 * 16 * 4]]), 0), (SPRITE_SIZE,
+                Arc::new(vec![vec![0; 16 * 16 * 4]]), 0),
             ],
             pbr: vec![
-                [Some((16, vec![[9, 8, 7, 6].repeat(16 * 16)])), None],
-                [None, None],
+                [Some((16, vec![[9, 8, 7, 6].repeat(16 * 16)])), None], [None, None],
             ],
             ..Default::default()
         };
         sprites.finish();
         assert_eq!(sprites.pbr_size, 16);
         assert_eq!(sprites.normals[..4], [9, 8, 7, 6]);
-        assert_eq!(sprites.normals[16 * 16 * 4..][..4], FLAT_NORMAL);
+        assert_eq!(sprites.normals[16 * 16 * 4..] [..4], FLAT_NORMAL);
         assert_eq!(sprites.specular[..4], NO_SPECULAR);
         assert_eq!(sprites.specular.len(), 2 * 16 * 16 * 4);
     }
     #[test]
     fn companion_grid_and_static_map_follow_colour_frame_selection() {
-        let root =
-            std::env::temp_dir().join(format!("horizon-companion-grid-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-companion-grid-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let write = |name: &str, width, height, pixels: &[u8]| {
-            let mut encoder =
-                png::Encoder::new(File::create(root.join(name)).unwrap(), width, height);
+            let mut encoder = png::Encoder::new(
+                File::create(root.join(name)).unwrap(),
+                width,
+                height,
+            );
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
-            encoder
-                .write_header()
-                .unwrap()
-                .write_image_data(pixels)
-                .unwrap();
+            encoder.write_header().unwrap().write_image_data(pixels).unwrap();
         };
         write("grid.png", 4, 4, &[200, 200, 200, 255].repeat(16));
         let maps: Vec<u8> = (0..16)
@@ -925,22 +1002,22 @@ mod tests {
             .collect();
         write("grid_s.png", 4, 4, &maps);
         write("grid_n.png", 2, 2, &[128, 128, 255, 255].repeat(4));
-        let metadata =
-            r#"{"width":2,"height":2,"frametime":2,"interpolate":true,"frames":[3,1,2,0]}"#;
+        let metadata = r#"{"width":2,"height":2,"frametime":2,"interpolate":true,"frames":[3,1,2,0]}"#;
         let animation = AnimationMetadata::from_json(metadata).unwrap();
-        let (side, frames) = pbr_map(&root.join("grid.png"), "_s", 4, Some(&animation)).unwrap();
+        let (side, frames) = pbr_map(&root.join("grid.png"), "_s", 4, Some(&animation))
+            .unwrap();
         assert_eq!(side, 2);
         assert_eq!(
-            frames.iter().map(|f| f[0]).collect::<Vec<_>>(),
-            [10, 11, 12, 13]
+            frames.iter().map(| f | f[0]).collect::< Vec < _ >> (), [10, 11, 12, 13]
         );
-        let (_, normals) = pbr_map(&root.join("grid.png"), "_n", 4, Some(&animation)).unwrap();
+        let (_, normals) = pbr_map(&root.join("grid.png"), "_n", 4, Some(&animation))
+            .unwrap();
         assert_eq!(normals.len(), 1);
         let mut sprite = test_frames(0, vec![vec![0; 16]; 4], metadata);
         sprite.materials = [Some(Arc::new(normals)), Some(Arc::new(frames))];
         for (tick, expected) in [(0, 13), (1, 13), (2, 11), (4, 12), (6, 10)] {
-            assert_eq!(sprite.material_pixels(1, tick).unwrap()[0], expected);
-            assert_eq!(&sprite.material_pixels(0, tick).unwrap()[..4], &FLAT_NORMAL);
+            assert_eq!(sprite.material_pixels(1, tick).unwrap() [0], expected);
+            assert_eq!(& sprite.material_pixels(0, tick).unwrap() [..4], & FLAT_NORMAL);
         }
         fs::remove_dir_all(root).unwrap();
     }
@@ -963,39 +1040,36 @@ mod tests {
     }
     #[test]
     fn files_outside_textures_load_by_path() {
-        let root = std::env::temp_dir().join(format!("horizon-sprite-file-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-sprite-file-{}", std::process::id()));
         let tile = "assets/minecraft/optifine/ctm/glass/0.png";
         fs::create_dir_all(root.join(tile).parent().unwrap()).unwrap();
-        let mut encoder = png::Encoder::new(File::create(root.join(tile)).unwrap(), 16, 16);
+        let mut encoder = png::Encoder::new(
+            File::create(root.join(tile)).unwrap(),
+            16,
+            16,
+        );
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let pixels: Vec<u8> = (0..256).flat_map(|i| [i as u8, 0, 0, 128]).collect();
-        encoder
-            .write_header()
-            .unwrap()
-            .write_image_data(&pixels)
-            .unwrap();
+        encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
         let mut sprites = Sprites::default();
         let layer = sprites.insert_file(&root, tile).unwrap();
-        assert_eq!(sprites.insert_file(&root, tile).unwrap(), layer);
+        assert_eq!(sprites.insert_file(& root, tile).unwrap(), layer);
         assert!(sprites.translucent[layer as usize]);
-        // A missing tile is an error, not the missing texture.
         assert!(
-            sprites
-                .insert_file(&root, "assets/minecraft/optifine/ctm/glass/1.png")
-                .is_err()
+            sprites.insert_file(& root, "assets/minecraft/optifine/ctm/glass/1.png")
+            .is_err()
         );
         assert_eq!(sprites.count(), 1);
         fs::remove_dir_all(&root).unwrap();
     }
     #[test]
     fn tile_sheets_cut_into_a_layer_per_tile() {
-        let root =
-            std::env::temp_dir().join(format!("horizon-sprite-tiles-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-sprite-tiles-{}", std::process::id()));
         let file = root.join("assets/minecraft/textures/block/sheet.png");
         fs::create_dir_all(file.parent().unwrap()).unwrap();
-        // 3 columns of 2 x 2 tiles over 4 rows of pixels: the pixel at (x, y) has red x, green
-        // y; the middle column is transparent, and the top-right tile half see-through.
         let (w, h) = (6u32, 4u32);
         let pixels: Vec<u8> = (0..w * h)
             .flat_map(|i| {
@@ -1011,14 +1085,11 @@ mod tests {
         let mut encoder = png::Encoder::new(File::create(&file).unwrap(), w, h);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
-        encoder
-            .write_header()
-            .unwrap()
-            .write_image_data(&pixels)
-            .unwrap();
-        // Red and green of each pixel in a layer's frame.
+        encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
         let texels = |sprites: &Sprites, layer: u32, frame: usize| -> Vec<(u8, u8)> {
-            sprites.native[layer as usize].1[frame]
+            sprites
+                .native[layer as usize]
+                .1[frame]
                 .chunks(4)
                 .map(|p| (p[0], p[1]))
                 .collect()
@@ -1026,66 +1097,51 @@ mod tests {
         let mut sprites = Sprites::default();
         let name = "minecraft:block/sheet";
         let own = sprites.insert(&root, name).unwrap();
-        // Still, as a 3 x 2 grid: the empty middle column draws nothing.
         let tiles = sprites.insert_tiles(&root, name, (3, 2), false).unwrap();
-        // The sheet's own layer now shows the top-left tile, at a tile's size.
-        assert_eq!(texels(&sprites, own, 0), [(0, 0), (1, 0), (0, 1), (1, 1)]);
+        assert_eq!(texels(& sprites, own, 0), [(0, 0), (1, 0), (0, 1), (1, 1)]);
         assert_eq!(
-            tiles.iter().map(Option::is_some).collect::<Vec<_>>(),
-            [true, false, true, true, false, true]
+            tiles.iter().map(Option::is_some).collect::< Vec < _ >> (), [true, false,
+            true, true, false, true]
         );
         let bottom_left = tiles[3].unwrap();
-        assert_eq!(
-            texels(&sprites, bottom_left, 0),
-            [(0, 2), (1, 2), (0, 3), (1, 3)]
-        );
+        assert_eq!(texels(& sprites, bottom_left, 0), [(0, 2), (1, 2), (0, 3), (1, 3)]);
         assert!(sprites.translucent[tiles[2].unwrap() as usize]);
         assert!(sprites.opaque[bottom_left as usize]);
-        // Animated, as one row of tiles: two frames, the grid's top and then its bottom half;
-        // per tile, each cell is the column of a tile's frames, which here is the same.
         fs::write(file.with_extension("png.mcmeta"), r#"{"animation":{}}"#).unwrap();
         for per_tile in [false, true] {
             let mut sprites = Sprites::default();
             let tiles = sprites.insert_tiles(&root, name, (3, 1), per_tile).unwrap();
             let first = tiles[0].unwrap();
-            assert_eq!(texels(&sprites, first, 0), [(0, 0), (1, 0), (0, 1), (1, 1)]);
-            assert_eq!(texels(&sprites, first, 1), [(0, 2), (1, 2), (0, 3), (1, 3)]);
+            assert_eq!(texels(& sprites, first, 0), [(0, 0), (1, 0), (0, 1), (1, 1)]);
+            assert_eq!(texels(& sprites, first, 1), [(0, 2), (1, 2), (0, 3), (1, 3)]);
             assert_eq!(sprites.animations.len(), 2, "two non-empty tiles");
         }
-        // Not a grid of square tiles.
-        assert!(sprites.insert_tiles(&root, name, (4, 1), false).is_err());
-        assert!(sprites.insert_tiles(&root, name, (3, 3), false).is_err());
+        assert!(sprites.insert_tiles(& root, name, (4, 1), false).is_err());
+        assert!(sprites.insert_tiles(& root, name, (3, 3), false).is_err());
         fs::remove_dir_all(&root).unwrap();
     }
     #[test]
     fn custom_item_texture_ids_load_with_their_animation() {
-        let root = std::env::temp_dir().join(format!("horizon-sprite-cit-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-sprite-cit-{}", std::process::id()));
         let file = root.join("assets/minecraft/optifine/cit/a.png");
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         let mut encoder = png::Encoder::new(File::create(&file).unwrap(), 16, 48);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let pixels: Vec<u8> = (0..16 * 48).flat_map(|_| [200, 10, 10, 255]).collect();
-        encoder
-            .write_header()
-            .unwrap()
-            .write_image_data(&pixels)
-            .unwrap();
+        encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
         fs::write(file.with_extension("png.mcmeta"), r#"{"animation":{}}"#).unwrap();
         let mut sprites = Sprites::default();
-        sprites
-            .insert(&root, "horizon_cit:minecraft/optifine/cit/a")
-            .unwrap();
+        sprites.insert(&root, "horizon_cit:minecraft/optifine/cit/a").unwrap();
         fs::remove_dir_all(&root).unwrap();
-        // The missing texture would not animate: this one is the file, in three frames.
         assert_eq!(sprites.animations.len(), 1);
         assert_eq!(sprites.animations[0].frame_count(), 3);
     }
     #[test]
     fn custom_item_textures_skip_the_disk_cache() {
-        let root =
-            std::env::temp_dir().join(format!("horizon-sprite-cit-disk-{}", std::process::id()));
-        // A realistic root: the cache's fingerprint walks the `textures` trees.
+        let root = std::env::temp_dir()
+            .join(format!("horizon-sprite-cit-disk-{}", std::process::id()));
         let vanilla = root.join("assets/minecraft/textures/item/stick.png");
         let file = root.join("assets/minecraft/optifine/cit/a.png");
         let write = |path: &Path, red: u8| {
@@ -1094,11 +1150,7 @@ mod tests {
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
             let pixels: Vec<u8> = (0..256).flat_map(|_| [red, 0, 0, 255]).collect();
-            encoder
-                .write_header()
-                .unwrap()
-                .write_image_data(&pixels)
-                .unwrap();
+            encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
         };
         write(&vanilla, 1);
         write(&file, 10);
@@ -1106,34 +1158,28 @@ mod tests {
         let red = |sprites: &Sprites, layer: u32| sprites.native[layer as usize].1[0][0];
         let mut first = Sprites::with_disk_cache(&root);
         let layer = first.insert(&root, id).unwrap();
-        assert_eq!(red(&first, layer), 10);
+        assert_eq!(red(& first, layer), 10);
         first.save_disk_cache();
-        // The pack's file changes; `textures/` does not, so a cached copy would still match.
         write(&file, 20);
         let mut second = Sprites::with_disk_cache(&root);
         let layer = second.insert(&root, id).unwrap();
         fs::remove_dir_all(&root).unwrap();
-        assert_eq!(red(&second, layer), 20);
+        assert_eq!(red(& second, layer), 20);
     }
     #[test]
     fn custom_item_textures_mip_as_items() {
-        let root =
-            std::env::temp_dir().join(format!("horizon-sprite-cit-mip-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-sprite-cit-mip-{}", std::process::id()));
         let write = |rel: &str| {
             let path = root.join(rel);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             let mut encoder = png::Encoder::new(File::create(path).unwrap(), 16, 16);
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
-            // Any pixels: whether a texture mips as an item is part of the shared-layer key.
             let pixels: Vec<u8> = (0..256)
                 .flat_map(|i| [9, 9, 9, if i % 2 == 0 { 255 } else { 0 }])
                 .collect();
-            encoder
-                .write_header()
-                .unwrap()
-                .write_image_data(&pixels)
-                .unwrap();
+            encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
         };
         write("assets/a/textures/block/x.png");
         write("assets/a/textures/item/x.png");
@@ -1141,19 +1187,15 @@ mod tests {
         let mut sprites = Sprites::default();
         let block = sprites.insert(&root, "a:block/x").unwrap();
         let item = sprites.insert(&root, "a:item/x").unwrap();
-        let cit = sprites
-            .insert(&root, "horizon_cit:minecraft/optifine/cit/x")
-            .unwrap();
+        let cit = sprites.insert(&root, "horizon_cit:minecraft/optifine/cit/x").unwrap();
         fs::remove_dir_all(&root).unwrap();
-        // The same pixels share a layer only with the same mipmap settings: the CIT texture's
-        // are the item's.
         assert_ne!(block, item);
         assert_eq!(cit, item);
     }
     #[test]
     fn prefetched_textures_take_the_layers_inserting_alone_gives() {
-        let root =
-            std::env::temp_dir().join(format!("horizon-sprite-prefetch-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-sprite-prefetch-{}", std::process::id()));
         let png = |path: &str, side: u32, seed: u8| {
             let file = root.join(path);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -1162,36 +1204,18 @@ mod tests {
             encoder.set_depth(png::BitDepth::Eight);
             let pixels: Vec<u8> = (0..side * side)
                 .flat_map(|i| {
-                    [
-                        seed,
-                        i as u8,
-                        (i >> 8) as u8,
-                        if i % 3 == 0 { 0 } else { 255 },
-                    ]
+                    [seed, i as u8, (i >> 8) as u8, if i % 3 == 0 { 0 } else { 255 }]
                 })
                 .collect();
-            encoder
-                .write_header()
-                .unwrap()
-                .write_image_data(&pixels)
-                .unwrap();
+            encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
         };
         for i in 0..40u8 {
-            png(
-                &format!("assets/minecraft/textures/block/b{i}.png"),
-                16 << (i % 3),
-                i,
-            );
+            png(&format!("assets/minecraft/textures/block/b{i}.png"), 16 << (i % 3), i);
         }
-        // Two textures alike share a layer; a tile outside `textures/`, a broken file and a
-        // missing one take the paths they take without prefetching.
         png("assets/minecraft/textures/block/same.png", 16, 3);
         png("assets/minecraft/optifine/ctm/glass/0.png", 32, 77);
-        fs::write(
-            root.join("assets/minecraft/textures/block/broken.png"),
-            b"no png",
-        )
-        .unwrap();
+        fs::write(root.join("assets/minecraft/textures/block/broken.png"), b"no png")
+            .unwrap();
         let names: Vec<String> = (0..40)
             .map(|i| format!("minecraft:block/b{}", (i * 7) % 40))
             .chain(["minecraft:block/same", "minecraft:block/broken"].map(String::from))
@@ -1209,37 +1233,31 @@ mod tests {
                 .collect();
             layers.push(sprites.insert_file(&root, tile).unwrap());
             sprites.finish();
-            (
-                layers,
-                sprites.layers,
-                sprites.pixels,
-                sprites.translucent,
-                sprites.size,
-            )
+            (layers, sprites.layers, sprites.pixels, sprites.translucent, sprites.size)
         };
         let alone = load(false);
         assert_eq!(load(true), alone);
-        // The textures alike and the broken one's missing texture: fewer layers than names.
         assert!(alone.1.values().max().unwrap() + 1 < names.len() as u32);
         fs::remove_dir_all(&root).unwrap();
     }
     #[test]
     fn identical_still_textures_share_a_layer() {
-        let root =
-            std::env::temp_dir().join(format!("horizon-sprite-share-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-sprite-share-{}", std::process::id()));
         let directory = root.join("assets/a/textures/block");
         fs::create_dir_all(&directory).unwrap();
         let write = |name: &str, red: u8| {
-            let mut encoder =
-                png::Encoder::new(File::create(directory.join(name)).unwrap(), 16, 16);
+            let mut encoder = png::Encoder::new(
+                File::create(directory.join(name)).unwrap(),
+                16,
+                16,
+            );
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
-            let pixels: Vec<u8> = (0..256).flat_map(|i| [red, i as u8, 0, 255]).collect();
-            encoder
-                .write_header()
-                .unwrap()
-                .write_image_data(&pixels)
-                .unwrap();
+            let pixels: Vec<u8> = (0..256)
+                .flat_map(|i| [red, i as u8, 0, 255])
+                .collect();
+            encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
         };
         write("one.png", 10);
         write("copy.png", 10);
@@ -1248,13 +1266,9 @@ mod tests {
         let one = sprites.insert(&root, "a:block/one").unwrap();
         let copy = sprites.insert(&root, "a:block/copy").unwrap();
         let other = sprites.insert(&root, "a:block/other").unwrap();
-        // The same pixels as an item sprite mip differently: a layer of its own.
         fs::create_dir_all(root.join("assets/a/textures/item")).unwrap();
-        fs::copy(
-            directory.join("one.png"),
-            root.join("assets/a/textures/item/one.png"),
-        )
-        .unwrap();
+        fs::copy(directory.join("one.png"), root.join("assets/a/textures/item/one.png"))
+            .unwrap();
         let item = sprites.insert(&root, "a:item/one").unwrap();
         fs::remove_dir_all(&root).unwrap();
         assert_eq!((one, copy, other, item), (0, 0, 1, 2));
@@ -1267,8 +1281,8 @@ mod tests {
     fn a_32px_only_atlas_does_not_add_an_extra_mipmap() {
         let mut sprites = Sprites {
             native: vec![
-                (32, Arc::new(vec![vec![255; 32 * 32 * 4]]), 0),
-                (32, Arc::new(vec![vec![128; 32 * 32 * 4]]), 0),
+                (32, Arc::new(vec![vec![255; 32 * 32 * 4]]), 0), (32,
+                Arc::new(vec![vec![128; 32 * 32 * 4]]), 0),
             ],
             ..Default::default()
         };
@@ -1276,41 +1290,30 @@ mod tests {
         assert_eq!((sprites.size, sprites.minimum_size), (32, 32));
         for level in 0..=4 {
             assert_eq!(
-                sprite_mipmap_limit(level, sprites.size, sprites.minimum_size, 6),
-                level
+                sprite_mipmap_limit(level, sprites.size, sprites.minimum_size, 6), level
             );
         }
-        sprites
-            .native
-            .push((16, Arc::new(vec![vec![255; 16 * 16 * 4]]), 0));
+        sprites.native.push((16, Arc::new(vec![vec![255; 16 * 16 * 4]]), 0));
         sprites.finish();
         assert_eq!((sprites.size, sprites.minimum_size), (32, 16));
-        assert_eq!(
-            sprite_mipmap_limit(0, sprites.size, sprites.minimum_size, 6),
-            1
-        );
+        assert_eq!(sprite_mipmap_limit(0, sprites.size, sprites.minimum_size, 6), 1);
     }
-
     #[test]
     fn hud_animation_resampling_uses_the_actual_frame_size() {
         for size in [16, 32, 64] {
             let animation = test_animation(size, 0);
             let resized = animation.resized_pixels(1, 16, 16);
             let last = (15 * size / 16) as u8;
-            assert_eq!(&resized[15 * 4..16 * 4], &[last, 0, 99, 255]);
-            assert_eq!(&resized[255 * 4..256 * 4], &[last, last, 99, 255]);
+            assert_eq!(& resized[15 * 4..16 * 4], & [last, 0, 99, 255]);
+            assert_eq!(& resized[255 * 4..256 * 4], & [last, last, 99, 255]);
         }
     }
-
     #[test]
     fn native_fire_sprites_register_full_animation_sequences() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../.local/horizon-client")
             .join(horizon_core::VANILLA_VERSION);
-        if !root
-            .join("assets/minecraft/textures/block/fire_0.png")
-            .exists()
-        {
+        if !root.join("assets/minecraft/textures/block/fire_0.png").exists() {
             return;
         }
         let mut sprites = Sprites::default();
@@ -1324,30 +1327,29 @@ mod tests {
                 .find(|a| a.layer == layer)
                 .expect("fire must be animated");
             assert_ne!(
-                animation.pixels(animation.frame(0)),
-                animation.pixels(animation.frame(1))
+                animation.pixels(animation.frame(0)), animation.pixels(animation
+                .frame(1))
             );
             assert_ne!(
-                animation.resized_pixels(animation.frame(0), 16, 16),
-                animation.resized_pixels(animation.frame(1), 16, 16)
+                animation.resized_pixels(animation.frame(0), 16, 16), animation
+                .resized_pixels(animation.frame(1), 16, 16)
             );
             assert_eq!(
-                animation.pixels(animation.frame(0)).len(),
-                (SPRITE_SIZE * SPRITE_SIZE * 4) as usize
+                animation.pixels(animation.frame(0)).len(), (SPRITE_SIZE * SPRITE_SIZE *
+                4) as usize
             );
         }
     }
-
     #[test]
     fn native_32_pixel_animation_frames_keep_every_texel() {
-        let root = std::env::temp_dir().join(format!(
-            "horizon-sprite-detail-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let root = std::env::temp_dir()
+            .join(
+                format!(
+                    "horizon-sprite-detail-{}-{}", std::process::id(),
+                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                    .unwrap().as_nanos()
+                ),
+            );
         let directory = root.join("assets/test/textures");
         fs::create_dir_all(&directory).unwrap();
         let path = directory.join("flow.png");
@@ -1360,11 +1362,7 @@ mod tests {
         let mut encoder = png::Encoder::new(File::create(&path).unwrap(), 32, 64);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
-        encoder
-            .write_header()
-            .unwrap()
-            .write_image_data(&pixels)
-            .unwrap();
+        encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
         fs::write(path.with_extension("png.mcmeta"), r#"{"animation":{}}"#).unwrap();
         let mut sprites = Sprites::default();
         sprites.insert(&root, "test:flow").unwrap();
@@ -1373,21 +1371,25 @@ mod tests {
         let initial = sprites.pixels.clone();
         let animation = sprites.animations[0].clone();
         fs::remove_dir_all(root).unwrap();
-        assert_eq!(
-            size, 32,
-            "half a flowing-water frame must retain 16 texels, not 8"
-        );
+        assert_eq!(size, 32, "half a flowing-water frame must retain 16 texels, not 8");
         assert_eq!(initial, pixels[..32 * 32 * 4]);
-        assert_eq!(animation.pixels(animation.frame(1)), &pixels[32 * 32 * 4..]);
+        assert_eq!(animation.pixels(animation.frame(1)), & pixels[32 * 32 * 4..]);
     }
-
     #[test]
     fn animation_boundaries_and_repeated_frames_do_not_depend_on_render_rate() {
         let animation = SpriteAnimation {
             layer: 0,
             materials: [None, None],
             frames: Arc::new(vec![vec![], vec![], vec![]]),
-            clip: Arc::new(AnimationMetadata::from_json(r#"{"frames":[{"index":2,"time":8},{"index":1,"time":3},{"index":1,"time":2},0]}"#).unwrap().clip(3).unwrap().unwrap()),
+            clip: Arc::new(
+                AnimationMetadata::from_json(
+                        r#"{"frames":[{"index":2,"time":8},{"index":1,"time":3},{"index":1,"time":2},0]}"#,
+                    )
+                    .unwrap()
+                    .clip(3)
+                    .unwrap()
+                    .unwrap(),
+            ),
         };
         for (tick, frame) in [
             (0, 2),
@@ -1404,15 +1406,10 @@ mod tests {
             assert_eq!(animation.frame(tick), frame);
         }
     }
-
     #[test]
     fn interpolated_animations_blend_towards_the_next_frame() {
         let animation = test_clip(16, 0, r#"{"frametime":4,"interpolate":true}"#);
-        let blend = |frame, next, millis| FrameBlend {
-            frame,
-            next,
-            millis,
-        };
+        let blend = |frame, next, millis| FrameBlend { frame, next, millis };
         for (tick, expected) in [
             (0, blend(0, 0, 0)),
             (1, blend(0, 1, 250)),
@@ -1426,5 +1423,398 @@ mod tests {
         let stepped = test_clip(16, 0, r#"{"frametime":4}"#);
         assert_eq!(stepped.blend(1), blend(0, 0, 0));
         assert_eq!(stepped.blend(5), blend(1, 1, 0));
+    }
+}
+pub mod hz_animatica {
+    use std::collections::HashMap;
+    use std::path::Path;
+    use std::sync::Mutex;
+    /// The most distinct frames one texture gets.
+    const MAX_FRAMES: usize = 256;
+    /// The longest combined cycle, in ticks.
+    const MAX_TICKS: u64 = 4096;
+    struct Anim {
+        /// The strip's tiles, each `w` x `h` RGBA.
+        tiles: Vec<Vec<u8>>,
+        x: u32,
+        y: u32,
+        w: u32,
+        h: u32,
+        /// (tile, ticks) in play order.
+        sequence: Vec<(usize, u32)>,
+        interpolate: bool,
+    }
+    impl Anim {
+        fn cycle(&self) -> u64 {
+            self.sequence.iter().map(|s| u64::from(s.1)).sum::<u64>().max(1)
+        }
+        /// At tick `t`: the tile, the next one, and how far towards it (0..=255).
+        fn at(&self, t: u64, blend: bool) -> (usize, usize, u8) {
+            let mut t = t % self.cycle();
+            for (i, &(tile, ticks)) in self.sequence.iter().enumerate() {
+                if t < u64::from(ticks) {
+                    let next = self.sequence[(i + 1) % self.sequence.len()].0;
+                    let f = if blend && self.interpolate && ticks > 1 {
+                        (t * 256 / u64::from(ticks)) as u8
+                    } else {
+                        0
+                    };
+                    return (tile, next, f);
+                }
+                t -= u64::from(ticks);
+            }
+            (self.sequence[0].0, self.sequence[0].0, 0)
+        }
+    }
+    #[derive(Default)]
+    struct State {
+        /// By sprite name (`minecraft:entity/creeper/creeper`).
+        anims: HashMap<String, Vec<Anim>>,
+    }
+    static STATE: Mutex<Option<State>> = Mutex::new(None);
+    fn state() -> std::sync::MutexGuard<'static, Option<State>> {
+        STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    /// `assets/<ns>/textures/<path>.png` as the sprite name `<ns>:<path>`.
+    fn sprite_name(resource: &str) -> Option<(String, String)> {
+        let rest = resource.strip_prefix("assets/")?;
+        let (ns, path) = rest.split_once('/')?;
+        let path = path.strip_prefix("textures/")?.strip_suffix(".png")?;
+        Some((format!("{ns}:{path}"), resource.to_owned()))
+    }
+    fn number(props: &horizon_optifine::Properties, key: &str) -> Option<u32> {
+        props.get(key)?.trim().parse().ok()
+    }
+    /// Nearest-resample an RGBA image.
+    fn resample(pixels: &[u8], w: u32, h: u32, to_w: u32, to_h: u32) -> Vec<u8> {
+        let mut out = Vec::with_capacity((to_w * to_h * 4) as usize);
+        for y in 0..to_h {
+            let sy = y * h / to_h;
+            for x in 0..to_w {
+                let sx = x * w / to_w;
+                let i = ((sy * w + sx) * 4) as usize;
+                out.extend_from_slice(&pixels[i..i + 4]);
+            }
+        }
+        out
+    }
+    fn parse(root: &Path, path: &str) -> Option<(String, String, Anim)> {
+        let text = std::fs::read_to_string(root.join(path)).ok()?;
+        let props = horizon_optifine::Properties::parse(&text);
+        let png = |v: &str| {
+            let v = v.trim();
+            if v.ends_with(".png") { v.to_owned() } else { format!("{v}.png") }
+        };
+        let to = horizon_optifine::resolve(path, &png(props.get("to")?))?;
+        let from = horizon_optifine::resolve(path, &png(props.get("from")?))?;
+        let (name, resource) = sprite_name(&to)?;
+        let (x, y) = (number(&props, "x")?, number(&props, "y")?);
+        let (w, h) = (number(&props, "w")?, number(&props, "h")?);
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let (sw, sh, strip) = crate::hud::decode(&root.join(&from)).ok()?;
+        let tile_h = (u64::from(h) * u64::from(sw) / u64::from(w)) as u32;
+        if sw == 0 || tile_h == 0 || sh < tile_h {
+            return None;
+        }
+        let count = (sh / tile_h) as usize;
+        let tile_bytes = (sw * tile_h * 4) as usize;
+        let tiles: Vec<Vec<u8>> = (0..count)
+            .map(|i| {
+                let raw = &strip[i * tile_bytes..(i + 1) * tile_bytes];
+                if sw == w && tile_h == h {
+                    raw.to_vec()
+                } else {
+                    resample(raw, sw, tile_h, w, h)
+                }
+            })
+            .collect();
+        let default = number(&props, "duration").unwrap_or(1).max(1);
+        let mut sequence = Vec::new();
+        while let Some(tile) = number(&props, &format!("tile.{}", sequence.len())) {
+            let ticks = number(&props, &format!("duration.{}", sequence.len()))
+                .unwrap_or(default)
+                .max(1);
+            sequence.push(((tile as usize).min(count - 1), ticks));
+        }
+        if sequence.is_empty() {
+            sequence = (0..count).map(|i| (i, default)).collect();
+        }
+        let interpolate = props
+            .get("interpolate")
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"));
+        Some((
+            name,
+            resource,
+            Anim {
+                tiles,
+                x,
+                y,
+                w,
+                h,
+                sequence,
+                interpolate,
+            },
+        ))
+    }
+    /// Read the animations of the resource root `root`.
+    pub fn scan(root: &Path) {
+        let mut anims: HashMap<String, Vec<Anim>> = HashMap::new();
+        let mut targets: HashMap<String, String> = HashMap::new();
+        for path in horizon_optifine::properties_files(root, "anim") {
+            match parse(root, &path) {
+                Some((name, resource, anim)) => {
+                    targets.insert(name.clone(), resource);
+                    anims.entry(name).or_default().push(anim);
+                }
+                None => log::warn!("Animatica: skipped {path}"),
+            }
+        }
+        let mut meta = Vec::new();
+        for (name, resource) in &targets {
+            match crate::hud::decode(&root.join(resource)) {
+                Ok((w, h, _)) => meta.push((resource.clone(), w, h)),
+                Err(_) => {
+                    anims.remove(name);
+                }
+            }
+        }
+        if !anims.is_empty() {
+            log::info!("Animatica: {} animated textures", anims.len());
+        }
+        horizon_core::prepared_files::hz_animatica_meta::set(meta);
+        *state() = Some(State { anims });
+    }
+    /// Whether the sprite `name` has custom animations.
+    pub fn animates(name: &str) -> bool {
+        state().as_ref().is_some_and(|s| s.anims.contains_key(name))
+    }
+    /// Give the decoded texture at `path` (the sprite `name`) its animation's frames.
+    pub(super) fn animate(
+        path: &Path,
+        name: &str,
+        decoded: &mut crate::sprite_cache::Decoded,
+    ) {
+        let guard = state();
+        let Some(anims) = guard.as_ref().and_then(|s| s.anims.get(name)) else {
+            return;
+        };
+        if decoded.frames.len() > 1 {
+            return;
+        }
+        let Ok((w, h, base)) = crate::hud::decode(path) else {
+            return;
+        };
+        let gcd = |mut a: u64, mut b: u64| {
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            a
+        };
+        let cycle = anims
+            .iter()
+            .map(Anim::cycle)
+            .fold(
+                1,
+                |l, c| {
+                    let lcm = l / gcd(l, c) * c;
+                    if lcm > MAX_TICKS { l.max(c) } else { lcm }
+                },
+            );
+        let moments = |blend: bool| -> Vec<Vec<(usize, usize, u8)>> {
+            (0..cycle).map(|t| anims.iter().map(|a| a.at(t, blend)).collect()).collect()
+        };
+        let mut timeline = moments(true);
+        let distinct = |timeline: &[Vec<(usize, usize, u8)>]| {
+            let mut seen = std::collections::HashSet::new();
+            timeline.iter().filter(|m| seen.insert(*m)).count()
+        };
+        if distinct(&timeline) > MAX_FRAMES {
+            timeline = moments(false);
+        }
+        let mut index: HashMap<&Vec<(usize, usize, u8)>, usize> = HashMap::new();
+        let mut physical: Vec<&Vec<(usize, usize, u8)>> = Vec::new();
+        let mut frames: Vec<(usize, u32)> = Vec::new();
+        for moment in &timeline {
+            let i = *index
+                .entry(moment)
+                .or_insert_with(|| {
+                    physical.push(moment);
+                    physical.len() - 1
+                });
+            match frames.last_mut() {
+                Some((last, time)) if *last == i => *time += 1,
+                _ => frames.push((i, 1)),
+            }
+            if physical.len() > MAX_FRAMES {
+                break;
+            }
+        }
+        if physical.len() <= 1 {
+            return;
+        }
+        let side = decoded.side;
+        decoded.frames = physical
+            .iter()
+            .map(|moment| {
+                let mut image = base.clone();
+                for (anim, &(tile, next, f)) in anims.iter().zip(moment.iter()) {
+                    let (a, b) = (&anim.tiles[tile], &anim.tiles[next]);
+                    for row in 0..anim.h {
+                        let ty = anim.y + row;
+                        if ty >= h {
+                            break;
+                        }
+                        for col in 0..anim.w {
+                            let tx = anim.x + col;
+                            if tx >= w {
+                                break;
+                            }
+                            let s = ((row * anim.w + col) * 4) as usize;
+                            let d = ((ty * w + tx) * 4) as usize;
+                            for c in 0..4 {
+                                let (pa, pb) = (u32::from(a[s + c]), u32::from(b[s + c]));
+                                image[d + c] = ((pa * (256 - u32::from(f))
+                                    + pb * u32::from(f)) / 256) as u8;
+                            }
+                        }
+                    }
+                }
+                resample(&image, w, h, side, side)
+            })
+            .collect();
+        let list: Vec<String> = frames
+            .iter()
+            .map(|(i, t)| format!(r#"{{"index":{i},"time":{t}}}"#))
+            .collect();
+        decoded.animation = Some(
+            format!(r#"{{"frametime":1,"frames":[{}]}}"#, list.join(",")),
+        );
+        let pixels = || decoded.frames.iter().flat_map(|f| f.as_chunks::<4>().0.iter());
+        decoded.has_transparent = pixels().any(|p| p[3] == 0);
+        decoded.opaque = pixels().all(|p| p[3] == 255);
+        decoded.translucent = pixels().any(|p| p[3] != 0 && p[3] != 255);
+    }
+    /// Forget the last load's animations.
+    pub fn forget() {
+        *state() = None;
+        horizon_core::prepared_files::hz_animatica_meta::set(Vec::new());
+    }
+}
+pub mod hz_moremcmeta {
+    use std::collections::HashMap;
+    use std::path::Path;
+    const DAY: u64 = 24000;
+    fn png_size(path: &Path) -> Option<(u64, u64)> {
+        let bytes = horizon_core::prepared_files::read_head(path, 24).ok()?;
+        let word = |at: usize| Some(
+            u64::from(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?)),
+        );
+        Some((word(16)?, word(20)?))
+    }
+    /// The `.mcmeta` text for `file` (a `.png.moremcmeta`).
+    fn stand_in(file: &Path) -> Option<String> {
+        let text = std::fs::read_to_string(file).ok()?;
+        let mut json: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
+                &text,
+            )
+            .ok()?;
+        json.remove("overlay");
+        if let Some(serde_json::Value::Object(animation)) = json.get_mut("animation") {
+            let sync = animation.remove("daytimeSync").is_some_and(|v| v == true);
+            animation.remove("smoothAlpha");
+            if sync {
+                let png = file.with_extension("");
+                let (w, h) = png_size(&png)?;
+                let number = |k: &str| {
+                    animation.get(k).and_then(serde_json::Value::as_u64)
+                };
+                let (fw, fh) = match (number("width"), number("height")) {
+                    (Some(a), Some(b)) => (a, b),
+                    (Some(a), None) => (a, h),
+                    (None, Some(b)) => (w, b),
+                    (None, None) => (w.min(h), w.min(h)),
+                };
+                let count = (w / fw.max(1)) * (h / fh.max(1));
+                let frametime = number("frametime").unwrap_or(1);
+                let times: Vec<(u64, u64)> = match animation
+                    .get("frames")
+                    .and_then(|f| f.as_array())
+                {
+                    Some(frames) => {
+                        frames
+                            .iter()
+                            .filter_map(|f| match f {
+                                serde_json::Value::Number(n) => {
+                                    Some((n.as_u64()?, frametime))
+                                }
+                                serde_json::Value::Object(o) => {
+                                    Some((
+                                        o.get("index")?.as_u64()?,
+                                        o.get("time").and_then(|t| t.as_u64()).unwrap_or(frametime),
+                                    ))
+                                }
+                                _ => None,
+                            })
+                            .collect()
+                    }
+                    None => (0..count).map(|i| (i, frametime)).collect(),
+                };
+                let total: u64 = times.iter().map(|t| t.1).sum();
+                if total > 0 && !times.is_empty() {
+                    let mut left = DAY;
+                    let n = times.len();
+                    let frames: Vec<serde_json::Value> = times
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &(index, time))| {
+                            let t = if i + 1 == n {
+                                left
+                            } else {
+                                (time * DAY / total).max(1)
+                            };
+                            left = left.saturating_sub(t).max(1);
+                            serde_json::json!({ "index" : index, "time" : t })
+                        })
+                        .collect();
+                    animation.insert("frames".into(), serde_json::Value::Array(frames));
+                }
+            }
+        }
+        serde_json::to_string(&json).ok()
+    }
+    /// Read the `.moremcmeta` files of the resource root `root`.
+    pub fn scan(root: &Path) {
+        let mut stand_ins = HashMap::new();
+        if let Ok(namespaces) = std::fs::read_dir(root.join("assets")) {
+            for ns in namespaces.flatten() {
+                let ns = ns.file_name().to_string_lossy().into_owned();
+                let dir = format!("assets/{ns}/textures");
+                for file in horizon_optifine::paths::files_under(
+                    root,
+                    &dir,
+                    &[".png.moremcmeta"],
+                ) {
+                    let path = root.join(&file);
+                    match stand_in(&path) {
+                        Some(text) => {
+                            stand_ins.insert(path.with_extension("mcmeta"), text);
+                        }
+                        None => log::warn!("MoreMcmeta: skipped {file}"),
+                    }
+                }
+            }
+        }
+        if !stand_ins.is_empty() {
+            log::info!("MoreMcmeta: {} textures", stand_ins.len());
+        }
+        horizon_core::prepared_files::hz_moremcmeta_meta::set(stand_ins);
+        horizon_optifine::emissive::hz_moremcmeta_overlays::switch(true);
+    }
+    /// Forget the last load's files (mob overlays too, until the gated scan finds them again).
+    pub fn forget() {
+        horizon_core::prepared_files::hz_moremcmeta_meta::set(HashMap::new());
+        horizon_optifine::emissive::hz_moremcmeta_overlays::switch(false);
     }
 }

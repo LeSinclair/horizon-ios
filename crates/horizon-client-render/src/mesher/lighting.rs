@@ -5,10 +5,8 @@
 use super::{Info, Padded, pi};
 use crate::models::catalog::QuadShape;
 use horizon_assets::model::Direction as D;
-
 /// `LightCoordsUtil.FULL_BRIGHT`.
 pub(super) const FULL_BRIGHT: u32 = 0x00F0_00F0;
-
 /// `CardinalLighting.DEFAULT`/`NETHER` by face.
 pub(super) fn cardinal(nether: bool, face: D) -> f32 {
     match face {
@@ -75,7 +73,8 @@ pub(super) fn with_min(coords: u32, [block, sky]: [u8; 2]) -> u32 {
     if block == 0 && sky == 0 {
         return coords;
     }
-    (coords >> 4 & 15).max(u32::from(block)) << 4 | (coords >> 20 & 15).max(u32::from(sky)) << 20
+    (coords >> 4 & 15).max(u32::from(block)) << 4
+        | (coords >> 20 & 15).max(u32::from(sky)) << 20
 }
 /// `LightCoordsUtil.smoothBlend`: zero samples take the centre; samples without
 /// sky light borrow the centre's sky.
@@ -105,17 +104,12 @@ fn weighted_blend(c: [u32; 4], w: [f32; 4]) -> u32 {
 pub(super) fn gray(brightness: f32) -> i32 {
     let v = brightness * 255.0;
     let whole = v as i32;
-    if whole as f32 > v {
-        whole.saturating_sub(1)
-    } else {
-        whole
-    }
+    if whole as f32 > v { whole.saturating_sub(1) } else { whole }
 }
 /// One channel of `ARGB.scaleRGB(color, float)`.
 pub(super) fn scale(channel: i32, by: f32) -> i32 {
     ((channel as f32 * by) as i32).clamp(0, 255)
 }
-// SizeInfo indices into the face shape.
 const DOWN: u8 = 0;
 const UP: u8 = 1;
 const NORTH: u8 = 2;
@@ -138,106 +132,186 @@ struct Adjacency {
 const fn adjacency(face: D) -> Adjacency {
     use D::*;
     match face {
-        Down => Adjacency {
-            corners: [West, East, North, South],
-            weights: [
-                [
-                    FLIP_WEST, SOUTH, FLIP_WEST, FLIP_SOUTH, WEST, FLIP_SOUTH, WEST, SOUTH,
+        Down => {
+            Adjacency {
+                corners: [West, East, North, South],
+                weights: [
+                    [
+                        FLIP_WEST,
+                        SOUTH,
+                        FLIP_WEST,
+                        FLIP_SOUTH,
+                        WEST,
+                        FLIP_SOUTH,
+                        WEST,
+                        SOUTH,
+                    ],
+                    [
+                        FLIP_WEST,
+                        NORTH,
+                        FLIP_WEST,
+                        FLIP_NORTH,
+                        WEST,
+                        FLIP_NORTH,
+                        WEST,
+                        NORTH,
+                    ],
+                    [
+                        FLIP_EAST,
+                        NORTH,
+                        FLIP_EAST,
+                        FLIP_NORTH,
+                        EAST,
+                        FLIP_NORTH,
+                        EAST,
+                        NORTH,
+                    ],
+                    [
+                        FLIP_EAST,
+                        SOUTH,
+                        FLIP_EAST,
+                        FLIP_SOUTH,
+                        EAST,
+                        FLIP_SOUTH,
+                        EAST,
+                        SOUTH,
+                    ],
                 ],
-                [
-                    FLIP_WEST, NORTH, FLIP_WEST, FLIP_NORTH, WEST, FLIP_NORTH, WEST, NORTH,
+                remap: [0, 1, 2, 3],
+            }
+        }
+        Up => {
+            Adjacency {
+                corners: [East, West, North, South],
+                weights: [
+                    [
+                        EAST,
+                        SOUTH,
+                        EAST,
+                        FLIP_SOUTH,
+                        FLIP_EAST,
+                        FLIP_SOUTH,
+                        FLIP_EAST,
+                        SOUTH,
+                    ],
+                    [
+                        EAST,
+                        NORTH,
+                        EAST,
+                        FLIP_NORTH,
+                        FLIP_EAST,
+                        FLIP_NORTH,
+                        FLIP_EAST,
+                        NORTH,
+                    ],
+                    [
+                        WEST,
+                        NORTH,
+                        WEST,
+                        FLIP_NORTH,
+                        FLIP_WEST,
+                        FLIP_NORTH,
+                        FLIP_WEST,
+                        NORTH,
+                    ],
+                    [
+                        WEST,
+                        SOUTH,
+                        WEST,
+                        FLIP_SOUTH,
+                        FLIP_WEST,
+                        FLIP_SOUTH,
+                        FLIP_WEST,
+                        SOUTH,
+                    ],
                 ],
-                [
-                    FLIP_EAST, NORTH, FLIP_EAST, FLIP_NORTH, EAST, FLIP_NORTH, EAST, NORTH,
+                remap: [2, 3, 0, 1],
+            }
+        }
+        North => {
+            Adjacency {
+                corners: [Up, Down, East, West],
+                weights: [
+                    [UP, FLIP_WEST, UP, WEST, FLIP_UP, WEST, FLIP_UP, FLIP_WEST],
+                    [UP, FLIP_EAST, UP, EAST, FLIP_UP, EAST, FLIP_UP, FLIP_EAST],
+                    [DOWN, FLIP_EAST, DOWN, EAST, FLIP_DOWN, EAST, FLIP_DOWN, FLIP_EAST],
+                    [DOWN, FLIP_WEST, DOWN, WEST, FLIP_DOWN, WEST, FLIP_DOWN, FLIP_WEST],
                 ],
-                [
-                    FLIP_EAST, SOUTH, FLIP_EAST, FLIP_SOUTH, EAST, FLIP_SOUTH, EAST, SOUTH,
+                remap: [3, 0, 1, 2],
+            }
+        }
+        South => {
+            Adjacency {
+                corners: [West, East, Down, Up],
+                weights: [
+                    [UP, FLIP_WEST, FLIP_UP, FLIP_WEST, FLIP_UP, WEST, UP, WEST],
+                    [DOWN, FLIP_WEST, FLIP_DOWN, FLIP_WEST, FLIP_DOWN, WEST, DOWN, WEST],
+                    [DOWN, FLIP_EAST, FLIP_DOWN, FLIP_EAST, FLIP_DOWN, EAST, DOWN, EAST],
+                    [UP, FLIP_EAST, FLIP_UP, FLIP_EAST, FLIP_UP, EAST, UP, EAST],
                 ],
-            ],
-            remap: [0, 1, 2, 3],
-        },
-        Up => Adjacency {
-            corners: [East, West, North, South],
-            weights: [
-                [
-                    EAST, SOUTH, EAST, FLIP_SOUTH, FLIP_EAST, FLIP_SOUTH, FLIP_EAST, SOUTH,
+                remap: [0, 1, 2, 3],
+            }
+        }
+        West => {
+            Adjacency {
+                corners: [Up, Down, North, South],
+                weights: [
+                    [UP, SOUTH, UP, FLIP_SOUTH, FLIP_UP, FLIP_SOUTH, FLIP_UP, SOUTH],
+                    [UP, NORTH, UP, FLIP_NORTH, FLIP_UP, FLIP_NORTH, FLIP_UP, NORTH],
+                    [
+                        DOWN,
+                        NORTH,
+                        DOWN,
+                        FLIP_NORTH,
+                        FLIP_DOWN,
+                        FLIP_NORTH,
+                        FLIP_DOWN,
+                        NORTH,
+                    ],
+                    [
+                        DOWN,
+                        SOUTH,
+                        DOWN,
+                        FLIP_SOUTH,
+                        FLIP_DOWN,
+                        FLIP_SOUTH,
+                        FLIP_DOWN,
+                        SOUTH,
+                    ],
                 ],
-                [
-                    EAST, NORTH, EAST, FLIP_NORTH, FLIP_EAST, FLIP_NORTH, FLIP_EAST, NORTH,
+                remap: [3, 0, 1, 2],
+            }
+        }
+        East => {
+            Adjacency {
+                corners: [Down, Up, North, South],
+                weights: [
+                    [
+                        FLIP_DOWN,
+                        SOUTH,
+                        FLIP_DOWN,
+                        FLIP_SOUTH,
+                        DOWN,
+                        FLIP_SOUTH,
+                        DOWN,
+                        SOUTH,
+                    ],
+                    [
+                        FLIP_DOWN,
+                        NORTH,
+                        FLIP_DOWN,
+                        FLIP_NORTH,
+                        DOWN,
+                        FLIP_NORTH,
+                        DOWN,
+                        NORTH,
+                    ],
+                    [FLIP_UP, NORTH, FLIP_UP, FLIP_NORTH, UP, FLIP_NORTH, UP, NORTH],
+                    [FLIP_UP, SOUTH, FLIP_UP, FLIP_SOUTH, UP, FLIP_SOUTH, UP, SOUTH],
                 ],
-                [
-                    WEST, NORTH, WEST, FLIP_NORTH, FLIP_WEST, FLIP_NORTH, FLIP_WEST, NORTH,
-                ],
-                [
-                    WEST, SOUTH, WEST, FLIP_SOUTH, FLIP_WEST, FLIP_SOUTH, FLIP_WEST, SOUTH,
-                ],
-            ],
-            remap: [2, 3, 0, 1],
-        },
-        North => Adjacency {
-            corners: [Up, Down, East, West],
-            weights: [
-                [UP, FLIP_WEST, UP, WEST, FLIP_UP, WEST, FLIP_UP, FLIP_WEST],
-                [UP, FLIP_EAST, UP, EAST, FLIP_UP, EAST, FLIP_UP, FLIP_EAST],
-                [
-                    DOWN, FLIP_EAST, DOWN, EAST, FLIP_DOWN, EAST, FLIP_DOWN, FLIP_EAST,
-                ],
-                [
-                    DOWN, FLIP_WEST, DOWN, WEST, FLIP_DOWN, WEST, FLIP_DOWN, FLIP_WEST,
-                ],
-            ],
-            remap: [3, 0, 1, 2],
-        },
-        South => Adjacency {
-            corners: [West, East, Down, Up],
-            weights: [
-                [UP, FLIP_WEST, FLIP_UP, FLIP_WEST, FLIP_UP, WEST, UP, WEST],
-                [
-                    DOWN, FLIP_WEST, FLIP_DOWN, FLIP_WEST, FLIP_DOWN, WEST, DOWN, WEST,
-                ],
-                [
-                    DOWN, FLIP_EAST, FLIP_DOWN, FLIP_EAST, FLIP_DOWN, EAST, DOWN, EAST,
-                ],
-                [UP, FLIP_EAST, FLIP_UP, FLIP_EAST, FLIP_UP, EAST, UP, EAST],
-            ],
-            remap: [0, 1, 2, 3],
-        },
-        West => Adjacency {
-            corners: [Up, Down, North, South],
-            weights: [
-                [
-                    UP, SOUTH, UP, FLIP_SOUTH, FLIP_UP, FLIP_SOUTH, FLIP_UP, SOUTH,
-                ],
-                [
-                    UP, NORTH, UP, FLIP_NORTH, FLIP_UP, FLIP_NORTH, FLIP_UP, NORTH,
-                ],
-                [
-                    DOWN, NORTH, DOWN, FLIP_NORTH, FLIP_DOWN, FLIP_NORTH, FLIP_DOWN, NORTH,
-                ],
-                [
-                    DOWN, SOUTH, DOWN, FLIP_SOUTH, FLIP_DOWN, FLIP_SOUTH, FLIP_DOWN, SOUTH,
-                ],
-            ],
-            remap: [3, 0, 1, 2],
-        },
-        East => Adjacency {
-            corners: [Down, Up, North, South],
-            weights: [
-                [
-                    FLIP_DOWN, SOUTH, FLIP_DOWN, FLIP_SOUTH, DOWN, FLIP_SOUTH, DOWN, SOUTH,
-                ],
-                [
-                    FLIP_DOWN, NORTH, FLIP_DOWN, FLIP_NORTH, DOWN, FLIP_NORTH, DOWN, NORTH,
-                ],
-                [
-                    FLIP_UP, NORTH, FLIP_UP, FLIP_NORTH, UP, FLIP_NORTH, UP, NORTH,
-                ],
-                [
-                    FLIP_UP, SOUTH, FLIP_UP, FLIP_SOUTH, UP, FLIP_SOUTH, UP, SOUTH,
-                ],
-            ],
-            remap: [1, 2, 3, 0],
-        },
+                remap: [1, 2, 3, 0],
+            }
+        }
     }
 }
 const ADJACENCY: [Adjacency; 6] = [
@@ -305,8 +379,10 @@ const fn samples(face: D) -> Samples {
         out[i] = c + step;
         let mut j = 0;
         while j < 4 {
-            diagonal[i][j] =
-                c + super::step_index(NORMALS[ADJACENCY[face as usize].corners[j] as usize]);
+            diagonal[i][j] = c
+                + super::step_index(
+                    NORMALS[ADJACENCY[face as usize].corners[j] as usize],
+                );
             j += 1;
         }
         i += 1;
@@ -336,15 +412,18 @@ pub(super) fn ambient_occlusion(
     shape: &QuadShape,
     face: D,
 ) -> ([f32; 4], [u32; 4]) {
-    let samples = &SAMPLES[face as usize];
-    // The block's own cell and the sample base (the neighbour when the quad is
-    // cubic): every corner and diagonal is a constant step from it.
-    let cell = pi(pos[0], pos[1], pos[2]) as isize;
-    let base = if shape.cubic {
-        cell + samples.step
-    } else {
-        cell
+    {
+        fn slope(pad: &Padded, pos: [i32; 3], face: D) {
+            if !crate::mod_list::native_gate("natural_textures") {
+                return;
+            }
+            super::hz_natural::slope(&pad.blocks, pos, face as usize);
+        }
+        slope(pad, pos, face)
     };
+    let samples = &SAMPLES[face as usize];
+    let cell = pi(pos[0], pos[1], pos[2]) as isize;
+    let base = if shape.cubic { cell + samples.step } else { cell };
     let adjacency = &ADJACENCY[face as usize];
     let corner = |i: usize| base + samples.corners[i];
     let sample = |i: isize| {
@@ -356,14 +435,12 @@ pub(super) fn ambient_occlusion(
     let (light1, shade1) = sample(corner(1));
     let (light2, shade2) = sample(corner(2));
     let (light3, shade3) = sample(corner(3));
-    let permeable = |i: usize| state_at(pad, info, (base + samples.out[i]) as usize).permeable;
+    let permeable = |i: usize| {
+        state_at(pad, info, (base + samples.out[i]) as usize).permeable
+    };
     let (p0, p1, p2, p3) = (permeable(0), permeable(1), permeable(2), permeable(3));
     let diagonal = |a: usize, b: usize, open: bool| {
-        if open {
-            sample(base + samples.diagonal[a][b])
-        } else {
-            (light0, shade0)
-        }
+        if open { sample(base + samples.diagonal[a][b]) } else { (light0, shade0) }
     };
     let (light02, shade02) = diagonal(0, 2, p2 || p0);
     let (light03, shade03) = diagonal(0, 3, p3 || p0);
@@ -399,8 +476,9 @@ pub(super) fn ambient_occlusion(
         if shape.partial {
             let f = |i: usize| shape.bounds[adjacency.weights[k][i] as usize];
             let w = [f(0) * f(1), f(2) * f(3), f(4) * f(5), f(6) * f(7)];
-            brightness[vertex] =
-                (ao[0] * w[0] + ao[1] * w[1] + ao[2] * w[2] + ao[3] * w[3]).clamp(0.0, 1.0);
+            brightness[vertex] = (ao[0] * w[0] + ao[1] * w[1] + ao[2] * w[2]
+                + ao[3] * w[3])
+                .clamp(0.0, 1.0);
             light[vertex] = weighted_blend(blended, w);
         } else {
             brightness[vertex] = ao[k];
@@ -409,14 +487,11 @@ pub(super) fn ambient_occlusion(
     }
     (brightness, light)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn ao_offsets_match_coordinate_samples_at_section_edges() {
-        // Explicit coordinate directions, without NORMALS, ADJACENCY or step_index.
         let (down, up, north, south, west, east) = (
             [0, -1, 0],
             [0, 1, 0],
@@ -442,18 +517,22 @@ mod tests {
                     for (face, normal, corners) in faces {
                         let samples = &SAMPLES[face as usize];
                         let cell = index(pos) as isize;
-                        assert_eq!((cell + samples.step) as usize, index(add(pos, normal)));
+                        assert_eq!(
+                            (cell + samples.step) as usize, index(add(pos, normal))
+                        );
                         for cubic in [false, true] {
                             let base_pos = if cubic { add(pos, normal) } else { pos };
                             let base = if cubic { cell + samples.step } else { cell };
                             for (i, corner) in corners.into_iter().enumerate() {
                                 let p = add(base_pos, corner);
                                 assert_eq!((base + samples.corners[i]) as usize, index(p));
-                                assert_eq!((base + samples.out[i]) as usize, index(add(p, normal)));
+                                assert_eq!(
+                                    (base + samples.out[i]) as usize, index(add(p, normal))
+                                );
                             }
                             for (a, b) in [(0, 2), (0, 3), (1, 2), (1, 3)] {
                                 assert_eq!(
-                                    (base + samples.diagonal[a][b]) as usize,
+                                    (base + samples.diagonal[a] [b]) as usize,
                                     index(add(add(base_pos, corners[a]), corners[b]))
                                 );
                             }
@@ -463,44 +542,32 @@ mod tests {
             }
         }
     }
-
     const fn packed(block: u32, sky: u32) -> u32 {
         block << 4 | sky << 20
     }
     #[test]
     fn smooth_blend_replaces_dark_samples_with_the_centre() {
         let center = packed(2, 15);
-        // A zero sample takes the centre; a sky-less sample borrows its sky.
         let blended = smooth_blend(0, packed(8, 0), packed(4, 15), center);
         assert_eq!(blended & 0xFF, (32 + 128 + 64 + 32) / 4);
         assert_eq!(blended >> 16 & 0xFF, 240);
-        // A dark centre leaves samples untouched.
         assert_eq!(
-            smooth_blend(0, 0, packed(15, 15), packed(1, 1)) & 0xFF,
-            (240 + 16) / 4
+            smooth_blend(0, 0, packed(15, 15), packed(1, 1)) & 0xFF, (240 + 16) / 4
         );
     }
     #[test]
     fn weighted_blend_narrows_like_java_int_casts() {
         let c = [packed(15, 15); 4];
         assert_eq!(weighted_blend(c, [0.25; 4]), packed(15, 15));
-        // Negative weights (geometry past the block) wrap through the 0xFF mask.
         assert_eq!(
-            weighted_blend([packed(1, 0); 4], [-0.25; 4]) & 0xFF,
-            (-16i32 as u32) & 0xFF
+            weighted_blend([packed(1, 0); 4], [- 0.25; 4]) & 0xFF, (- 16i32 as u32) &
+            0xFF
         );
     }
     #[test]
     fn gray_floors_like_f32_floor() {
         let mut values = vec![
-            f32::NAN,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-            -0.0,
-            1.0,
-            -1.0,
-            1e10,
-            -1e10,
+            f32::NAN, f32::INFINITY, f32::NEG_INFINITY, - 0.0, 1.0, - 1.0, 1e10, - 1e10,
         ];
         for bits in (0..u32::MAX).step_by(7919) {
             values.push(f32::from_bits(bits));
@@ -542,29 +609,13 @@ mod tests {
             [1.0, 1.0, 1.0],
             [1.0, 1.0, 0.0],
         ];
-        // A cull face samples its neighbour, whatever the quad's shape.
         let inset = full_top.map(|[x, _, z]| [x, 0.75, z]);
-        assert_eq!(
-            flat_position(pos, &inset, D::Up, Some(D::Up), false),
-            [4, 65, -2]
-        );
-        // A flush quad without a cull face samples its neighbour too: a block
-        // drawn at a cell that is now opaque (a moving block, #3002) still
-        // takes the light around it.
-        assert_eq!(
-            flat_position(pos, &full_top, D::Up, None, false),
-            [4, 65, -2]
-        );
-        let west = [
-            [0.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0],
-            [0.0, 1.0, 1.0],
-            [0.0, 1.0, 0.0],
-        ];
-        assert_eq!(flat_position(pos, &west, D::West, None, false), [3, 64, -2]);
-        // An inset quad (a piston head's arm) takes the block's own light.
-        assert_eq!(flat_position(pos, &inset, D::Up, None, false), pos);
-        assert_eq!(flat_position(pos, &inset, D::Up, None, true), [4, 65, -2]);
+        assert_eq!(flat_position(pos, & inset, D::Up, Some(D::Up), false), [4, 65, - 2]);
+        assert_eq!(flat_position(pos, & full_top, D::Up, None, false), [4, 65, - 2]);
+        let west = [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 1.0], [0.0, 1.0, 0.0]];
+        assert_eq!(flat_position(pos, & west, D::West, None, false), [3, 64, - 2]);
+        assert_eq!(flat_position(pos, & inset, D::Up, None, false), pos);
+        assert_eq!(flat_position(pos, & inset, D::Up, None, true), [4, 65, - 2]);
     }
     #[test]
     fn quad_shape_classifies_partial_and_cubic_faces() {
@@ -575,11 +626,11 @@ mod tests {
             [1.0, 1.0, 0.0],
         ];
         let s = shape(&full_top, D::Up, false);
-        assert!(s.cubic && !s.partial);
+        assert!(s.cubic && ! s.partial);
         let slab_top = full_top.map(|[x, _, z]| [x, 0.5, z]);
         let s = shape(&slab_top, D::Up, false);
-        assert!(!s.cubic && !s.partial);
-        assert!(shape(&slab_top, D::Up, true).cubic);
+        assert!(! s.cubic && ! s.partial);
+        assert!(shape(& slab_top, D::Up, true).cubic);
         let small = slab_top.map(|[x, y, z]| [x * 0.5, y, z]);
         let s = shape(&small, D::Up, false);
         assert!(s.partial);
