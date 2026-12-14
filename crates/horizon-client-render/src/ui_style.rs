@@ -29,10 +29,13 @@ pub enum UiStyle {
     Sunset,
     /// Cool glass on a deep sea gradient.
     Ocean,
+    /// After Bedrock Edition's menus: square grey buttons with a dark lip, green when
+    /// highlighted, on dark grey.
+    Bedrock,
 }
 
 impl UiStyle {
-    pub const ALL: [UiStyle; 7] = [
+    pub const ALL: [UiStyle; 8] = [
         UiStyle::Minecraft,
         UiStyle::Horizon,
         UiStyle::Iphone,
@@ -40,6 +43,7 @@ impl UiStyle {
         UiStyle::Oled,
         UiStyle::Sunset,
         UiStyle::Ocean,
+        UiStyle::Bedrock,
     ];
 
     pub fn key(self) -> &'static str {
@@ -51,6 +55,7 @@ impl UiStyle {
             UiStyle::Oled => "oled",
             UiStyle::Sunset => "sunset",
             UiStyle::Ocean => "ocean",
+            UiStyle::Bedrock => "bedrock",
         }
     }
 
@@ -71,6 +76,7 @@ impl UiStyle {
             UiStyle::Oled => Some(&OLED),
             UiStyle::Sunset => Some(&SUNSET),
             UiStyle::Ocean => Some(&OCEAN),
+            UiStyle::Bedrock => Some(&BEDROCK),
         }
     }
 }
@@ -116,6 +122,9 @@ struct Look {
     button: [Pair; 3],
     /// A 1 px shine along the top of normal buttons (glass); 0: none.
     shine: u32,
+    /// A 2 px darker band along the bottom of buttons (normal, highlighted; Bedrock's raised
+    /// buttons); 0: none.
+    lip: [u32; 2],
     /// Label colours: disabled, normal, highlighted.
     text: [u32; 3],
     /// A highlighted button glows around its edge (breathing with animations on).
@@ -150,6 +159,7 @@ const HORIZON: Look = Look {
         pair(0xff9a86ff, 0xf52c2748),
     ],
     shine: 0,
+    lip: [0, 0],
     text: [0xff8b8f9c, 0xffecedf3, 0xffffffff],
     glow: 0x509a86ff,
     track: pair(0xff24262f, 0xf016181f),
@@ -176,6 +186,7 @@ const IPHONE: Look = Look {
         pair(0xffc4b8ff, 0xf09a86ff),
     ],
     shine: 0x28ffffff,
+    lip: [0, 0],
     text: [0x6effffff, 0xffffffff, 0xffffffff],
     glow: 0x609a86ff,
     track: pair(0x46ffffff, 0xa517151f),
@@ -202,6 +213,7 @@ const CLAY: Look = Look {
         pair(0xffe8957a, 0xf8d97757),
     ],
     shine: 0x14faf9f5,
+    lip: [0, 0],
     text: [0xff8f8d86, 0xfffaf9f5, 0xffffffff],
     glow: 0x60d97757,
     track: pair(0xff4a4945, 0xf02b2b29),
@@ -228,6 +240,7 @@ const OLED: Look = Look {
         pair(0xffffffff, 0xff1c1c1e),
     ],
     shine: 0,
+    lip: [0, 0],
     text: [0xff636366, 0xffe5e5ea, 0xffffffff],
     glow: 0x40ffffff,
     track: pair(0xff3a3a3c, 0xff000000),
@@ -254,6 +267,7 @@ const SUNSET: Look = Look {
         pair(0xffffc2a3, 0xf0ff7a59),
     ],
     shine: 0x30ffe0cc,
+    lip: [0, 0],
     text: [0x70ffffff, 0xfffff4ec, 0xffffffff],
     glow: 0x70ff7a59,
     track: pair(0x50ffd2b4, 0xa82a1424),
@@ -280,6 +294,7 @@ const OCEAN: Look = Look {
         pair(0xffa8f0ff, 0xf02bb5d6),
     ],
     shine: 0x30c8f4ff,
+    lip: [0, 0],
     text: [0x70ffffff, 0xffeefaff, 0xffffffff],
     glow: 0x702bb5d6,
     track: pair(0x4a9be8ff, 0xa80d2030),
@@ -296,6 +311,33 @@ const OCEAN: Look = Look {
     list: 0x12ffffff,
     list_card: true,
     separator: 0x249be8ff,
+};
+
+const BEDROCK: Look = Look {
+    radius: Some(0.0),
+    button: [
+        pair(0xff1e1e1f, 0xff3a3b3c),
+        pair(0xff1e1e1f, 0xff48494a),
+        pair(0xff1e1e1f, 0xff3c8527),
+    ],
+    shine: 0x40ffffff,
+    lip: [0xff313233, 0xff1d4d13],
+    text: [0xff8c8d90, 0xffffffff, 0xffffffff],
+    glow: 0,
+    track: pair(0xff1e1e1f, 0xff313233),
+    slider_fill: 0xff3c8527,
+    knob: 0xffd0d1d4,
+    field: pair(0xff1e1e1f, 0xff313233),
+    focus: 0xffffffff,
+    scroller: (0xff313233, 0xffd0d1d4, false),
+    tooltip: pair(0xff1e1e1f, 0xf0313233),
+    tooltip_radius: 0.0,
+    background: (0xff3a3b3c, 0xff1e1e1f),
+    drift: 0xff2e3a2b,
+    background_in_world: (0xa01e1e1f, 0xc81e1e1f),
+    list: 0xff313233,
+    list_card: false,
+    separator: 0xff1e1e1f,
 };
 
 /// `0xAARRGGBB` as the batch's colour, faded by the tint's alpha (a screen fading its widgets
@@ -418,7 +460,12 @@ pub fn widget(batch: &mut HudBatch, atlas: &HudAtlas, sprite: &str, rect: [f32; 
     let [x, y, w, h] = rect;
     let lit = name.ends_with("highlighted");
     match name {
-        "widget/button_disabled" => plate(batch, atlas, rect, radius(look, h), look.button[0], tint),
+        "widget/button_disabled" => {
+            plate(batch, atlas, rect, radius(look, h), look.button[0], tint);
+            if look.lip[0] != 0 && h > 6.0 {
+                batch.fill(atlas, x + 1.0, y + h - 3.0, w - 2.0, 2.0, argb(look.lip[0], tint));
+            }
+        }
         "widget/button" | "widget/button_highlighted" => {
             let k = highlight(rect, lit);
             let r = radius(look, h);
@@ -431,6 +478,10 @@ pub fn widget(batch: &mut HudBatch, atlas: &HudAtlas, sprite: &str, rect: [f32; 
             let (a, b) = (look.button[1], look.button[2]);
             let p = pair(mix(a.edge, b.edge, k), mix(a.fill, b.fill, k));
             plate(batch, atlas, rect, r, p, tint);
+            if look.lip[0] != 0 && h > 6.0 {
+                let lip = argb(mix(look.lip[0], look.lip[1], k), tint);
+                batch.fill(atlas, x + 1.0, y + h - 3.0, w - 2.0, 2.0, lip);
+            }
             if look.shine != 0 && k < 0.99 {
                 // The glass catches the light along its top.
                 let shine = argb(faded(look.shine, 1.0 - k), tint);
@@ -615,7 +666,7 @@ mod tests {
             assert_eq!(UiStyle::from_key(s.key()), Some(s));
             assert_eq!(s.look().is_none(), s == UiStyle::Minecraft);
         }
-        assert_eq!(UiStyle::Ocean.next(), UiStyle::Minecraft);
+        assert_eq!(UiStyle::Bedrock.next(), UiStyle::Minecraft);
         assert_eq!(UiStyle::from_key("nope"), None);
     }
 

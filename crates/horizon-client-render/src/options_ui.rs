@@ -946,6 +946,7 @@ impl Opt {
                 crate::ui_style::UiStyle::Oled => "horizon.options.ui_style.oled",
                 crate::ui_style::UiStyle::Sunset => "horizon.options.ui_style.sunset",
                 crate::ui_style::UiStyle::Ocean => "horizon.options.ui_style.ocean",
+                crate::ui_style::UiStyle::Bedrock => "horizon.options.ui_style.bedrock",
             }),
             Opt::MenuAnimations => on_off(s.horizon.menu_animations),
             Opt::PadKeyboard => tr(match s.controller.keyboard {
