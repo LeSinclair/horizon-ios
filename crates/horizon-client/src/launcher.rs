@@ -673,6 +673,8 @@ enum Modal {
     ModSettings { id: String, title: String },
     /// Typing a text setting's new value (back to the settings after).
     SettingText { id: String, title: String, index: usize, text: String },
+    /// Typing the mod compiler's address (host:port).
+    CompilerAddress(String),
     /// A mod's page: its name, what kind it is, and everything its description says.
     Details {
         title: String,
@@ -746,6 +748,10 @@ enum Hit {
     SkinCancel,
     /// About › App icon: an alternate's name, `None` the main icon.
     AppIcon(Option<&'static str>),
+    /// Native mods: the mod compiler's address, build with the wish list, install the build.
+    CompilerAddress,
+    CompilerBuild,
+    CompilerInstall,
     /// The sidebar's Exit.
     Exit,
 }
@@ -858,6 +864,9 @@ pub struct Launcher {
     /// whether it was answered (Later, or handed to the installer).
     update_shown: Option<(String, Instant)>,
     update_answered: Option<String>,
+    /// The mod compiler (`mod_compiler`): its address and the build asked for.
+    compiler_address: String,
+    compiler: crate::mod_compiler::Shared,
     /// The last check was asked for in About: its result shows even for a skipped version.
     update_manual: bool,
 }
@@ -991,6 +1000,8 @@ impl Launcher {
             update_prefs: crate::app_update::Prefs::load(&home_root),
             update_shown: None,
             update_answered: None,
+            compiler_address: String::new(),
+            compiler: Default::default(),
             update_manual: false,
             setup_height: 400.0,
             skin: Default::default(),
@@ -1047,7 +1058,7 @@ impl Launcher {
 
     /// Whether a text field is open (the on-screen keyboard should show).
     pub fn wants_keyboard(&self) -> bool {
-        matches!(self.modal, Some(Modal::Name { .. } | Modal::SettingText { .. }))
+        matches!(self.modal, Some(Modal::Name { .. } | Modal::SettingText { .. } | Modal::CompilerAddress(_)))
             || (self.search_focused && self.modal.is_none())
     }
 
@@ -1458,6 +1469,40 @@ impl Launcher {
                 };
             }
             Hit::Nothing => {}
+            Hit::CompilerAddress => {
+                ui_sounds::play(Sfx::Open);
+                self.modal = Some(Modal::CompilerAddress(self.compiler_address()));
+            }
+            Hit::CompilerBuild => {
+                ui_sounds::play(Sfx::Play);
+                let built: BTreeSet<String> = built_in_natives().into_iter().map(|(id, _)| id).collect();
+                let queue: Vec<QueuedNative> =
+                    self.queue.iter().filter(|q| !built.contains(&q.id)).cloned().collect();
+                if queue.is_empty() {
+                    self.modal = Some(Modal::Notice(
+                        "Your wish list is empty. Wish for native mods on Get mods › Native first; \
+                         the compiler builds the app with them."
+                            .into(),
+                    ));
+                } else {
+                    let address = self.compiler_address();
+                    crate::mod_compiler::build(&self.compiler, &address, queue, self.home.root.join("compiler"));
+                }
+            }
+            Hit::CompilerInstall => {
+                ui_sounds::play(Sfx::Tap);
+                if let crate::mod_compiler::Stage::Ready(path) = self.compiler.lock().unwrap().stage.clone() {
+                    self.modal = Some(Modal::Details {
+                        title: "Install your build".into(),
+                        badge: "Mod compiler".into(),
+                        body: "In the share sheet pick LiveContainer (or SideStore / AltStore).\n\n\
+                               LiveContainer: choose Replace, not Install as new, so your worlds and \
+                               settings stay."
+                            .into(),
+                    });
+                    return Some(Action::ShareFile(path));
+                }
+            }
             Hit::UpdateNow => return self.install_update(),
             Hit::UpdateLater => {
                 ui_sounds::play(Sfx::Close);
@@ -1744,6 +1789,12 @@ impl Launcher {
                 }
                 self.modal = Some(Modal::ModSettings { id, title });
             }
+            Some(Modal::CompilerAddress(text)) => {
+                let text = text.trim().to_owned();
+                let text = if text.is_empty() { crate::mod_compiler::DEFAULT_ADDRESS.to_owned() } else { text };
+                self.home.set_state("compiler", serde_json::Value::String(text.clone()));
+                self.compiler_address = text;
+            }
             Some(Modal::SafeStart) => {
                 crate::safe_start::set_safe(true);
                 self.news("Safe start: mods off and Battery Saver for this run".into(), false);
@@ -1784,7 +1835,10 @@ impl Launcher {
             "\n" | "\r" => return self.modal_ok(),
             _ => {}
         }
-        if let Some(Modal::Name { text: field, .. } | Modal::SettingText { text: field, .. }) = &mut self.modal {
+        if let Some(
+            Modal::Name { text: field, .. } | Modal::SettingText { text: field, .. } | Modal::CompilerAddress(field),
+        ) = &mut self.modal
+        {
             for c in text.chars().filter(|c| !c.is_control()) {
                 if field.chars().count() < 64 {
                     field.push(c);
@@ -1797,7 +1851,9 @@ impl Launcher {
             self.search.pop();
             return;
         }
-        if let Some(Modal::Name { text, .. } | Modal::SettingText { text, .. }) = &mut self.modal {
+        if let Some(Modal::Name { text, .. } | Modal::SettingText { text, .. } | Modal::CompilerAddress(text)) =
+            &mut self.modal
+        {
             text.pop();
         }
     }
@@ -2573,6 +2629,57 @@ impl Launcher {
         y + 28.0 + 8.0
     }
 
+    /// The mod compiler's address: typed last, else the default.
+    fn compiler_address(&mut self) -> String {
+        if self.compiler_address.is_empty() {
+            self.compiler_address = self.home.state()["compiler"]
+                .as_str()
+                .unwrap_or(crate::mod_compiler::DEFAULT_ADDRESS)
+                .to_owned();
+        }
+        self.compiler_address.clone()
+    }
+
+    /// The mod compiler's card: its address (tap to change), how the build goes, and its button.
+    fn draw_compiler(&mut self, ui: &mut Ui, area: [f32; 4], wished: usize) {
+        use crate::mod_compiler::Stage;
+        let status = self.compiler.lock().unwrap().clone();
+        let address = self.compiler_address();
+        let r = [area[0], area[1], area[2], 64.0];
+        ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED(), 0.7));
+        let (label, active, hit) = match &status.stage {
+            Stage::Working => ("Building…", false, Hit::Nothing),
+            Stage::Ready(_) => ("Install", true, Hit::CompilerInstall),
+            _ if wished == 0 => ("Build", false, Hit::CompilerBuild),
+            Stage::Failed => ("Try again", true, Hit::CompilerBuild),
+            Stage::Idle => ("Build with my mods", true, Hit::CompilerBuild),
+        };
+        let lw = ui.measure(Face::Medium, 13.0, label) + 32.0;
+        let b = [r[0] + r[2] - lw - 14.0, r[1] + 15.0, lw, 34.0];
+        let text_w = r[2] - lw - 50.0;
+        let head = ellipsize(ui, Face::Medium, 14.0, &format!("Mod compiler  ·  {address}"), text_w);
+        ui.text(Face::Medium, 14.0, r[0] + 18.0, r[1] + 10.0, color::TEXT(), &head);
+        let line = match (&status.stage, wished) {
+            (Stage::Idle, 0) => "Wish for native mods, then build the app with them".to_owned(),
+            (Stage::Idle, n) => format!("{n} wished mod{} not in this app: build it with them", if n == 1 { "" } else { "s" }),
+            _ if !status.left_out.is_empty() => format!("{}  ·  left out: {}", status.message, status.left_out.join(", ")),
+            _ => status.message.clone(),
+        };
+        let line = ellipsize(ui, Face::Regular, 12.0, &line, text_w);
+        let shade = if status.stage == Stage::Failed { color::hex(0xff6b6b, 255) } else { color::MUTED() };
+        ui.text(Face::Regular, 12.0, r[0] + 18.0, r[1] + 36.0, shade, &line);
+        self.hits.push(([r[0], r[1], text_w + 18.0, r[3]], Hit::CompilerAddress));
+        if active {
+            let pressed = inside(b, self.pointer) && self.down.is_some();
+            ui.rounded(b[0], b[1], b[2], b[3], 17.0, if pressed { color::with_alpha(color::ACCENT(), 0.75) } else { color::ACCENT() });
+            ui.text_line(Face::Medium, 13.0, 34.0, b[0] + 16.0, b[1], color::ON_ACCENT(), label);
+            self.hits.push((b, hit));
+        } else {
+            ui.border(b[0], b[1], b[2], b[3], 17.0, color::BORDER());
+            ui.text_line(Face::Medium, 13.0, 34.0, b[0] + 16.0, b[1], color::MUTED(), label);
+        }
+    }
+
     fn draw_native(&mut self, ui: &mut Ui, area: [f32; 4]) {
         let built = built_in_natives();
         let built_ids: BTreeSet<String> = built.iter().map(|(id, _)| id.clone()).collect();
@@ -2585,6 +2692,8 @@ impl Launcher {
             .collect();
         let current = self.current().clone();
         let home = self.home.clone();
+        self.draw_compiler(ui, area, queue.len());
+        let area = [area[0], area[1] + 76.0, area[2], area[3] - 76.0];
         // The search field.
         let field = [area[0], area[1], area[2], 38.0];
         ui.rounded(field[0], field[1], field[2], field[3], 19.0, color::RAISED());
@@ -2672,7 +2781,7 @@ impl Launcher {
                 let r = [area[0], y, area[2], ROW];
                 ui.rounded(r[0], r[1], r[2], r[3], 14.0, color::with_alpha(color::RAISED(), 0.7));
                 ui.text(Face::Medium, 15.0, r[0] + 18.0, y + 10.0, color::TEXT(), &format!("{}  {}", q.name, q.version));
-                ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 34.0, color::MUTED(), "Comes with a later app update");
+                ui.text(Face::Regular, 12.0, r[0] + 18.0, y + 34.0, color::MUTED(), "Comes with a later app update, or build it with the compiler above");
                 let b = [r[0] + r[2] - 110.0, y + (ROW - 32.0) / 2.0, 92.0, 32.0];
                 small_button(ui, b, "Remove", inside(b, me.pointer) && me.down.is_some());
                 me.hits.push((b, Hit::Unqueue(q.id.clone())));
@@ -3199,6 +3308,12 @@ impl Launcher {
             Some(Modal::SettingText { index, text, .. }) => (
                 self.mod_settings.get(index).map_or_else(String::new, |e| e.label()),
                 String::new(),
+                "Save",
+                Some(text),
+            ),
+            Some(Modal::CompilerAddress(text)) => (
+                "Mod compiler".into(),
+                "The compiler's address and port, like 192.168.1.162:26840. Empty = that one.".into(),
                 "Save",
                 Some(text),
             ),

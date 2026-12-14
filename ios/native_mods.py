@@ -34,7 +34,10 @@ INDEX_URL = "https://horizon-rust.github.io/horizon-mods/index.json"
 MIXINS_REV = "a2af5c0dd4117d51ecd70066ba7a00b4a2c10dab"
 MAX_FILE = 64 << 20
 # What the copy never takes: build output, git, Xcode's output, links (horizon-mixins refuses them).
-SKIP_TOP = {"target", ".git", "ios/build"}
+SKIP_TOP = {"target", ".git", "ios/build", "ios/tools/horizon-mixins"}
+# horizon-mixins' source, kept in this repo (MIT; its own repository is gone): the Mac runners and
+# the mod compiler build it from here.
+VENDORED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "horizon-mixins")
 
 
 def say(line):
@@ -251,8 +254,10 @@ def tool(work):
     exe = os.path.join(work, "tools", MIXINS_REV[:12], "bin", "horizon-mixins")
     if not os.path.isfile(exe):
         say("Native mods: building horizon-mixins (once)…")
-        subprocess.run(["cargo", "install", "--locked", "--git", MIXINS_GIT, "--rev", MIXINS_REV,
-                        "--root", os.path.dirname(os.path.dirname(exe)), "horizon-mixins-cli"],
+        where = (["--path", os.path.join(VENDORED, "crates", "horizon-mixins-cli")]
+                 if os.path.isdir(VENDORED) else ["--git", MIXINS_GIT, "--rev", MIXINS_REV, "horizon-mixins-cli"])
+        subprocess.run(["cargo", "install", "--locked", *where,
+                        "--root", os.path.dirname(os.path.dirname(exe))],
                        check=True, stdout=sys.stderr)
     return exe
 
@@ -276,6 +281,8 @@ def main():
     p.add_argument("--device")
     p.add_argument("--bundle")
     p.add_argument("--queue", help="the queue as a file (the phone sent it), instead of reading the phone")
+    p.add_argument("--extra", help="more queued mods (a phone's, sent to the mod compiler): added to --queue, "
+                   "replacing a mod of the same id")
     args = p.parse_args()
     source = os.path.abspath(args.source)
     work = os.path.abspath(args.work)
@@ -283,7 +290,14 @@ def main():
     revision = open(os.path.join(source, "ios", "horizon-revision.txt")).read().strip()
     keep = os.path.join(work, "queue.json")
     if args.queue:
-        shutil.copy(args.queue, keep)
+        queue = json.load(open(args.queue))
+        if args.extra:
+            # Only registry downloads: a `path` (this repo's own mods) never comes from outside.
+            extra = [e for e in json.load(open(args.extra)) if "path" not in e and "url" in e]
+            ids = {e["id"] for e in extra}
+            queue = [e for e in queue if e["id"] not in ids] + extra
+        with open(keep, "w") as f:
+            json.dump(queue, f)
         args.device = None
     queue = pull_queue(args, keep)
     if not queue:

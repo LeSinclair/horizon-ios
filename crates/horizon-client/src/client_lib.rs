@@ -96,6 +96,7 @@ pub mod join_seq;
 pub mod lan;
 pub mod landing;
 pub mod launcher;
+pub mod mod_compiler;
 pub mod skin_change;
 pub mod loading_screen;
 pub mod legacy_combat;
