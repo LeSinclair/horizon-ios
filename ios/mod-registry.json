@@ -438,7 +438,7 @@
   "license": "MIT",
   "source": "",
   "summary": "Motion for the menus and the HUD, the vanilla look kept: buttons slide in and grow under your finger, hearts and food fade, the hotbar selection glides, the XP bar shines.",
-  "description": "The title screen and the pause menu get their buttons in a centred column with the icon buttons beside it (logo and panorama unchanged). Every button, slider, tab and list row (worlds, servers, settings) slides in when its screen opens and grows a little when touched.\n\nHUD: lost hearts and food fade out instead of vanishing, new ones pop in, the hotbar selection glides between slots, and the XP bar fills smoothly with a shine running along it.\n\nOn by default; switch it off per instance in the launcher's Mods tab."
+  "description": "The title screen and the pause menu get their buttons in a centred column with the icon buttons beside it (logo and panorama unchanged). Every button, slider, tab and list row (worlds, servers, settings) slides in when its screen opens and grows a little when touched.\n\nHUD: lost hearts and food fade out instead of vanishing, new ones pop in, the hotbar selection glides between slots, and the XP bar fills smoothly with a shine running along it.\n\nOff by default; switch it on per instance in the launcher's Mods tab."
  },
  "athena": {
   "name": "Athena",

@@ -66,10 +66,7 @@ pub fn game_files_present(root: &Path) -> bool {
     bundled || root.join("resources").join("horizon-resources.json").is_file() || !cfg!(target_os = "ios")
 }
 
-/// Built-in native mods that start switched on (Horizon's own look, not an extra).
-const ON_BY_DEFAULT: [&str; 1] = ["animated_menus"];
-
-/// Every built-in native mod but [`ON_BY_DEFAULT`] starts switched off on a phone; the player turns on the ones they
+/// Every built-in native mod starts switched off on a phone; the player turns on the ones they
 /// want, per instance (launcher Mods tab or Options › Mods). Switches off the built-in mods an
 /// instance hasn't decided about yet, once per mod: `mobileDefaults` in launcher.json remembers
 /// what was applied, so a player's switch stays and a mod added by a later build starts off too.
@@ -84,7 +81,7 @@ pub fn apply_mobile_defaults(home: &Home, instance: &Instance) {
     let mut changed = false;
     for id in &built {
         if !applied.iter().any(|a| a == id) {
-            if !list.enabled.contains(id) && !ON_BY_DEFAULT.contains(&id.as_str()) {
+            if !list.enabled.contains(id) {
                 list.disabled.insert(id.clone());
                 changed = true;
             }

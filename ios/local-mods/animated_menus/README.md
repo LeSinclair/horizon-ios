@@ -10,4 +10,4 @@ Motion for Horizon's menus and HUD; the vanilla look stays (logo, panorama, spla
 | HUD | Hotbar selection glides; XP bar eases and a shine runs along it (every 6 s, and on XP gain); lost hearts/food fade, grow and drop, gained ones pop in. `motion.rs` `hotbar` / `experience` / `health`. |
 
 Thumb Menus (Horizon iOS) put both columns at the bottom (`#[cfg(target_os = "ios")]`).
-On Horizon iOS this mod is built in and on by default (`ios/local-mods/animated_menus`).
+On Horizon iOS this mod is built in, off by default like the other built-in mods (`ios/local-mods/animated_menus`).
