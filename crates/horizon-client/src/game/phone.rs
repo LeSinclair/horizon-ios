@@ -362,6 +362,45 @@ impl Game<'_> {
         Some([right - bw, 6.0, bw, 20.0])
     }
 
+    /// F3 (iPhone, pause screen): the debug screen on or off, left of Save & Exit to Home.
+    fn f3_rect(&self, w: f32) -> Option<[f32; 4]> {
+        let [x, y, _, h] = self.home_rect(w)?;
+        Some([x - 4.0 - 28.0, y, 28.0, h])
+    }
+
+    pub(super) fn draw_f3_button(&self, batch: &mut HudBatch) {
+        let Some([x, y, w, h]) = self.f3_rect(batch.width) else {
+            return;
+        };
+        let hover = horizon_client::ui::hovered(self.cursor, x, y, w, h);
+        horizon_client::widgets::record("F3", [x, y, w, h], true);
+        horizon_client::ui::button(
+            batch,
+            &self.gui.atlas,
+            x,
+            y,
+            w,
+            h,
+            &horizon_client::text::Text::literal("F3"),
+            true,
+            hover,
+        );
+    }
+
+    /// A click on the pause screen: true when it was F3's (the debug screen toggles, shown over
+    /// the pause menu and after it closes).
+    pub(super) fn f3_click(&mut self, w: f32) -> bool {
+        let Some([x, y, bw, bh]) = self.f3_rect(w) else {
+            return false;
+        };
+        if !horizon_client::ui::hovered(self.cursor, x, y, bw, bh) {
+            return false;
+        }
+        self.audio.play_button_click();
+        self.debug = !self.debug;
+        true
+    }
+
     pub(super) fn draw_home_button(&self, batch: &mut HudBatch) {
         let Some([x, y, w, h]) = self.home_rect(batch.width) else {
             return;
