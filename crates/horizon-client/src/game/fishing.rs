@@ -5,25 +5,17 @@ use super::{Game, lan::LanHost, lan_mobs::guest_bounds, view_vector};
 use horizon_client::advancements::EntityView;
 use horizon_client::lan::{entity::States, hub::Hub};
 use horizon_client::{
-    blocks::Fluid,
-    collisions::SceneCollisions,
-    gizmos::Line,
-    items::ItemStack,
-    mesher::Vertex,
-    particles::{ParticleOptions, ParticleType},
-    pose::Pose,
-    sound_engine::unique_seed,
+    blocks::Fluid, collisions::SceneCollisions, gizmos::Line, items::ItemStack,
+    mesher::Vertex, particles::{ParticleOptions, ParticleType},
+    pose::Pose, sound_engine::unique_seed,
 };
 use horizon_core::{
     geometry::{Aabb, Vec3, traverse_blocks, trig},
-    position::BlockPos,
-    random::{LegacyRandom, RandomSource},
+    position::BlockPos, random::{LegacyRandom, RandomSource},
 };
 use horizon_protocol::entity_data::{Value, serializer};
 use std::{collections::HashMap, sync::Arc};
-
 use super::lan_actions::GuestPlay;
-
 /// `FishingHook.retrieve`: the table's named random sequence, or the level
 /// random when a datapack table does not name one.
 fn fishing_loot(
@@ -37,17 +29,18 @@ fn fishing_loot(
 ) -> Vec<horizon_world::loot::LootStack> {
     let table = "minecraft:gameplay/fishing";
     match loot.random_sequence(table) {
-        Some(sequence) => loot.roll(
-            table,
-            sequences.get(sequence, world_seed),
-            luck,
-            biome,
-            Some(open_water),
-        ),
+        Some(sequence) => {
+            loot.roll(
+                table,
+                sequences.get(sequence, world_seed),
+                luck,
+                biome,
+                Some(open_water),
+            )
+        }
         None => loot.roll(table, level_random, luck, biome, Some(open_water)),
     }
 }
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum State {
     Flying,
@@ -93,10 +86,7 @@ pub(super) struct HookTarget {
 const SIZE: f64 = 0.25;
 fn bounds(p: Vec3) -> Aabb {
     let h = SIZE / 2.0;
-    Aabb::new(
-        Vec3::new(p.x - h, p.y, p.z - h),
-        Vec3::new(p.x + h, p.y + SIZE, p.z + h),
-    )
+    Aabb::new(Vec3::new(p.x - h, p.y, p.z - h), Vec3::new(p.x + h, p.y + SIZE, p.z + h))
 }
 fn segment_entry(start: Vec3, end: Vec3, bounds: Aabb) -> Option<f64> {
     let min = bounds.min_position();
@@ -155,8 +145,6 @@ fn first_entity_hit(
 }
 fn pull_item(item: &mut horizon_client::entities::ItemEntity, delta: Vec3) {
     item.velocity = item.velocity.add_vector(delta);
-    // The change is made outside ItemEntity::tick, so its velocity comparison
-    // cannot request the immediate motion update for tracking clients.
     item.needs_sync = true;
 }
 /// `FishingHook.pullEntity`: add a tenth of the vector from the hook to its owner.
@@ -173,9 +161,7 @@ fn minecart_hook_targets<'a>(
     carts: impl Iterator<Item = &'a super::minecarts::Minecart> + 'a,
     own_vehicle: Option<u32>,
 ) -> impl Iterator<Item = (u32, Aabb)> + 'a {
-    carts
-        .filter(move |c| Some(c.id) != own_vehicle)
-        .map(|c| (c.id, c.bounds()))
+    carts.filter(move |c| Some(c.id) != own_vehicle).map(|c| (c.id, c.bounds()))
 }
 impl Hook {
     fn hit_entity(&mut self, id: u32, deflects: bool) -> EntityCollision {
@@ -186,13 +172,14 @@ impl Hook {
                 self.last_deflected_by = Some(id);
                 self.needs_sync = true;
             }
-            return EntityCollision::Deflected { first };
+            return EntityCollision::Deflected {
+                first,
+            };
         }
         self.state = State::Hooked(id);
         self.velocity = Vec3::ZERO;
         EntityCollision::Hooked
     }
-
     pub(super) fn bounds(&self) -> Aabb {
         bounds(self.position)
     }
@@ -217,10 +204,8 @@ fn synchronized_random(id: u32, game_time: i64) -> LegacyRandom {
 /// `FishingHook.onSyncedDataUpdated` on DATA_BITING: the downward plunge,
 /// `-0.4F * Mth.nextFloat(syncronizedRandom, 0.6F, 1.0F)`, in float as vanilla.
 fn bite_impulse(r: &mut impl RandomSource) -> f64 {
-    // Mth.nextFloat(random, min, max): `random.nextFloat() * (max - min) + min`.
     f64::from(-0.4f32 * (r.next_float() * (1.0f32 - 0.6f32) + 0.6f32))
 }
-
 /// `FishingHook` constructor's three independent triangle draws.
 fn cast_velocity(y_sin: f32, y_cos: f32, dir_y: f32, random: &mut LegacyRandom) -> Vec3 {
     let v = Vec3::new(f64::from(-y_sin), f64::from(dir_y), f64::from(-y_cos));
@@ -255,11 +240,14 @@ impl Game<'_> {
                 };
                 hook.fish_angle = 12.5;
                 self.catching_fish(&mut hook, [0, 400, 0]);
-                rows.push(serde_json::json!({
-                    "seed": seed, "phase": phase, "nibble": hook.nibble,
-                    "lured": hook.time_until_lured, "hooked": hook.time_until_hooked,
-                    "angle_bits": hook.fish_angle.to_bits() as i32, "next": hook.random.next_long(),
-                }));
+                rows.push(
+                    serde_json::json!(
+                        { "seed" : seed, "phase" : phase, "nibble" : hook.nibble, "lured"
+                        : hook.time_until_lured, "hooked" : hook.time_until_hooked,
+                        "angle_bits" : hook.fish_angle.to_bits() as i32, "next" : hook
+                        .random.next_long(), }
+                    ),
+                );
             }
         }
         rows
@@ -295,42 +283,37 @@ impl Game<'_> {
                 .skip(orb_start)
                 .map(|orb| orb.value)
                 .collect();
-            rows.push(serde_json::json!({
-                "seed": seed, "level_next": self.world.random.next_long(), "items": items, "xp": xp,
-            }));
+            rows.push(
+                serde_json::json!(
+                    { "seed" : seed, "level_next" : self.world.random.next_long(),
+                    "items" : items, "xp" : xp, }
+                ),
+            );
         }
         rows
     }
     /// Exercise `FishingHook.tick` in a still-water block on the server.
     pub(super) fn fishing_bobbing_reference(&mut self) -> Vec<serde_json::Value> {
         let old_position = self.player.as_ref().unwrap().position;
-        let block = [
-            old_position.x.floor() as i32,
-            300,
-            old_position.z.floor() as i32,
-        ];
+        let block = [old_position.x.floor() as i32, 300, old_position.z.floor() as i32];
         let old_block = self.world.block(block[0], block[1], block[2]);
-        let water = self
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:water")
-            .unwrap();
+        let water = self.pack.assets.registry.default_state("minecraft:water").unwrap();
         self.level_set(block, water).unwrap();
         assert_eq!(
-            self.world.block(block[0], block[1], block[2]),
-            water,
+            self.world.block(block[0], block[1], block[2]), water,
             "bobbing fixture water not placed"
         );
         let x = f64::from(block[0]) + 0.5;
         let z = f64::from(block[2]) + 0.5;
         self.player.as_mut().unwrap().position = Vec3::new(x, 300.0, z - 2.0);
-        let old_offhand = self.offhand.replace(ItemStack {
-            item: Arc::from("minecraft:fishing_rod"),
-            count: 1,
-            damage: 0,
-            extra: None,
-        });
+        let old_offhand = self
+            .offhand
+            .replace(ItemStack {
+                item: Arc::from("minecraft:fishing_rod"),
+                count: 1,
+                damage: 0,
+                extra: None,
+            });
         let old_hook = self.hook.take();
         self.world.weather.raining = false;
         let mut rows = Vec::new();
@@ -343,38 +326,35 @@ impl Game<'_> {
             self.hook = Some(hook);
             self.tick_fishing();
             let mut hook = self.hook.take().expect("bobbing hook removed");
-            rows.push(serde_json::json!({
-                "seed": seed,
-                "vx": hook.velocity.x.to_bits() as i64, "vy": hook.velocity.y.to_bits() as i64,
-                "vz": hook.velocity.z.to_bits() as i64, "nibble": hook.nibble, "next": hook.random.next_long(),
-            }));
+            rows.push(
+                serde_json::json!(
+                    { "seed" : seed, "vx" : hook.velocity.x.to_bits() as i64, "vy" : hook
+                    .velocity.y.to_bits() as i64, "vz" : hook.velocity.z.to_bits() as
+                    i64, "nibble" : hook.nibble, "next" : hook.random.next_long(), }
+                ),
+            );
         }
-        // The client must take the same block hit before moving as the server;
-        // otherwise it lands farther away and slides back on the next update.
-        let stone = self
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap();
+        let stone = self.pack.assets.registry.default_state("minecraft:stone").unwrap();
         self.level_set(block, stone).unwrap();
         for (case, motion) in [
             Vec3::new(0.2, -0.4, 0.1),
             Vec3::new(-0.2, -0.4, 0.1),
             Vec3::new(0.0, -0.6, -0.2),
         ]
-        .into_iter()
-        .enumerate()
+            .into_iter()
+            .enumerate()
         {
             let mut state = (Vec3::new(x, 301.1, z), motion, State::Flying, false);
             let mut random = LegacyRandom::new(0);
             for tick in 0..5 {
                 state = self.client_hook_step(state, &mut random);
-                rows.push(serde_json::json!({
-                    "case": case, "tick": tick,
-                    "position": [state.0.x - f64::from(block[0]), state.0.y, state.0.z - f64::from(block[2])],
-                    "motion": [state.1.x, state.1.y, state.1.z],
-                }));
+                rows.push(
+                    serde_json::json!(
+                        { "case" : case, "tick" : tick, "position" : [state.0.x -
+                        f64::from(block[0]), state.0.y, state.0.z - f64::from(block[2])],
+                        "motion" : [state.1.x, state.1.y, state.1.z], }
+                    ),
+                );
             }
         }
         self.hook = old_hook;
@@ -384,21 +364,19 @@ impl Game<'_> {
         rows
     }
     fn holds_rod(&self) -> bool {
-        self.held()
-            .is_some_and(|s| &*s.item == "minecraft:fishing_rod")
-            || self
-                .offhand
-                .as_ref()
-                .is_some_and(|s| &*s.item == "minecraft:fishing_rod")
+        self.held().is_some_and(|s| &*s.item == "minecraft:fishing_rod")
+            || self.offhand.as_ref().is_some_and(|s| &*s.item == "minecraft:fishing_rod")
     }
     /// `FishingRodItem.use`.
     pub(super) fn use_fishing_rod(&mut self, stack: &ItemStack) -> bool {
         if &*stack.item != "minecraft:fishing_rod" {
             return false;
         }
-        // The mods hear a server player's cast or reel-in first.
         if self.player.is_some()
-            && let (Some(uuid), Some(name)) = (self.lan_acting_uuid, self.lan_acting_name.clone())
+            && let (Some(uuid), Some(name)) = (
+                self.lan_acting_uuid,
+                self.lan_acting_name.clone(),
+            )
         {
             let state = match &self.hook {
                 None => 0,
@@ -422,32 +400,20 @@ impl Game<'_> {
             let damage = self.retrieve_hook(stack);
             self.damage_held(damage);
             let pitch = 0.4 / (self.world.random.next_float() * 0.4 + 0.8);
-            self.audio.play(
-                "minecraft:entity.fishing_bobber.retrieve",
-                Some(at),
-                1.0,
-                pitch,
-            );
-            // A rod that broke during retrieval is now an empty ItemStack,
-            // whose use-effects component is absent.
+            self.audio
+                .play("minecraft:entity.fishing_bobber.retrieve", Some(at), 1.0, pitch);
             if let Some(rod) = self.held().cloned() {
                 self.use_vibration(&rod, "minecraft:item_interact_finish");
             }
         } else {
             let pitch = 0.4 / (self.world.random.next_float() * 0.4 + 0.8);
-            self.audio.play(
-                "minecraft:entity.fishing_bobber.throw",
-                Some(at),
-                0.5,
-                pitch,
-            );
-            // FishingHook(player, level, luck, lureSpeed)
+            self.audio
+                .play("minecraft:entity.fishing_bobber.throw", Some(at), 0.5, pitch);
             let lure = stack.enchantment_level("minecraft:lure") as i32 * 5 * 20;
             let luck = stack.enchantment_level("minecraft:luck_of_the_sea") as i32;
             let (yaw, pitch) = (self.yaw, self.pitch);
             let (y_sin, y_cos, dir_y) = cast_direction(yaw, pitch);
             let eye_y = p.position.y + f64::from(p.dimensions.eye_height);
-            // snapTo(x, getEyeY(), z): the hook's feet start at the owner's eye.
             let start = Vec3::new(
                 p.position.x - f64::from(y_sin) * 0.3,
                 eye_y,
@@ -478,7 +444,6 @@ impl Game<'_> {
                 lerp: HookLerp::default(),
                 random,
             });
-            // FishingRodItem.use counts a cast, not a reel-in.
             self.award_stat("used", "minecraft:fishing_rod", 1);
             self.use_vibration(stack, "minecraft:item_interact_start");
         }
@@ -489,13 +454,17 @@ impl Game<'_> {
     fn own_vehicle(&self) -> Option<u32> {
         match self.lan_acting {
             None => self.riding,
-            Some(conn) => self.lan.as_ref().and_then(|h| {
-                h.hub
-                    .guests
-                    .iter()
-                    .find(|g| g.conn == conn)
-                    .and_then(|g| g.vehicle)
-            }),
+            Some(conn) => {
+                self.lan
+                    .as_ref()
+                    .and_then(|h| {
+                        h.hub
+                            .guests
+                            .iter()
+                            .find(|g| g.conn == conn)
+                            .and_then(|g| g.vehicle)
+                    })
+            }
         }
     }
     /// `FishingHook.retrieve`: the rod damage it costs.
@@ -509,7 +478,6 @@ impl Game<'_> {
         let owner = p.position;
         let mut damage = 0;
         if let State::Hooked(id) = hook.state {
-            // pullEntity: 0.1 of the way to the owner.
             let d = Vec3::new(
                 owner.x - hook.position.x,
                 owner.y - hook.position.y,
@@ -522,22 +490,23 @@ impl Game<'_> {
             } else if let Some(item) = self.dropped.iter_mut().find(|i| i.id == id) {
                 pull_item(item, Vec3::new(d.x * 0.1, d.y * 0.1, d.z * 0.1));
                 hooked_item = true;
-            } else if let Some(t) = self.tnts.iter_mut().find(|t| t.id != 0 && t.id == id) {
+            } else if let Some(t) = self
+                .tnts
+                .iter_mut()
+                .find(|t| t.id != 0 && t.id == id)
+            {
                 t.velocity = pulled(t.velocity);
             } else if let Some(a) = self.armor_stands.iter_mut().find(|a| a.id == id) {
                 a.velocity = pulled(a.velocity);
             } else if let Some(b) = self.boats.iter_mut().find(|b| b.id == id) {
                 b.velocity = pulled(b.velocity);
             } else if let Some(c) = self.carts.iter_mut().find(|c| c.id == id) {
-                // `AbstractMinecart` is pickable, so `pullEntity` moves it too.
                 c.velocity = pulled(c.velocity);
             } else if self.creatures.hook_targets.iter().any(|t| t.id == id) {
-                // A player: the hub moves them when the tick ends.
                 self.creatures
                     .hook_pulls
                     .push((id, Vec3::new(d.x * 0.1, d.y * 0.1, d.z * 0.1)));
             }
-            // CriteriaTriggers.FISHING_ROD_HOOKED with no items.
             let hooked = self
                 .mobs
                 .iter()
@@ -546,7 +515,6 @@ impl Game<'_> {
             if let Some(hooked) = hooked {
                 self.trigger_fishing_rod_hooked(rod, &hooked, &[]);
             }
-            // `hookedIn instanceof ItemEntity ? 3 : 5`.
             damage = if hooked_item { 3 } else { 5 };
         } else if hook.nibble > 0 {
             let biome = self.biome_name_at(hook.position);
@@ -556,16 +524,11 @@ impl Game<'_> {
             ) else {
                 return damage;
             };
-            // `withLuck(this.luck + owner.getLuck())`: the rod's Luck of the Sea
-            // plus the owner's luck attribute (the Luck and Bad Luck effects).
             let owner_luck = self
                 .player
                 .as_mut()
                 .and_then(|p| p.attribute("minecraft:luck").ok())
                 .unwrap_or(0.0) as f32;
-            // FishingHook.retrieve calls LootTable.getRandomItems without an
-            // explicit random source. LootContext uses the table's sequence,
-            // or the level random if the table has no sequence.
             let luck = hook.luck as f32 + owner_luck;
             let items = fishing_loot(
                 &loot,
@@ -578,7 +541,6 @@ impl Game<'_> {
             );
             let mut caught = Vec::new();
             for stack in items {
-                // FishingHook.retrieve: fish_caught for each catch in #minecraft:fishes.
                 if self
                     .res
                     .items()
@@ -626,11 +588,8 @@ impl Game<'_> {
                     0,
                 );
                 let xp = hook.random.next_int_bound(6).unwrap_or(0) as u32 + 1;
-                // Vanilla constructs a single orb directly; ExperienceOrb.award
-                // would split it and draw a merge id from the level random.
                 self.add_orb([owner.x, owner.y + 0.5, owner.z + 0.5], xp);
             }
-            // CriteriaTriggers.FISHING_ROD_HOOKED: the hook itself is the entity.
             let bobber = EntityView {
                 kind: "minecraft:fishing_bobber".into(),
                 position: [hook.position.x, hook.position.y, hook.position.z],
@@ -649,11 +608,7 @@ impl Game<'_> {
     pub(super) fn biome_name_at(&self, p: Vec3) -> Option<String> {
         let (x, y, z) = (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
         let c = self.world.chunks.get(&(x >> 4, z >> 4))?;
-        Some(
-            world_biomes!(self).list[c.biome(x, y, z) as usize]
-                .name
-                .clone(),
-        )
+        Some(world_biomes!(self).list[c.biome(x, y, z) as usize].name.clone())
     }
     fn water_height(&self, x: i32, y: i32, z: i32) -> Option<(f32, bool)> {
         let f = self.res.facts().get(self.world.block(x, y, z));
@@ -671,14 +626,13 @@ impl Game<'_> {
     /// getOpenWaterTypeForBlock: 0 above water, 1 inside water, 2 invalid.
     fn open_water_type(&self, x: i32, y: i32, z: i32) -> u8 {
         let f = self.res.facts().get(self.world.block(x, y, z));
-        if self.world.is_air(self.world.block(x, y, z)) || &*f.name == "minecraft:lily_pad" {
+        if self.world.is_air(self.world.block(x, y, z))
+            || &*f.name == "minecraft:lily_pad"
+        {
             return 0;
         }
-        if f.fluid == Fluid::Water
-            && f.fluid_level == 8
-            && !f.fluid_falling
-            && !f.full_collision
-            && !f.legacy_solid
+        if f.fluid == Fluid::Water && f.fluid_level == 8 && !f.fluid_falling
+            && !f.full_collision && !f.legacy_solid
         {
             1
         } else {
@@ -693,11 +647,13 @@ impl Game<'_> {
             for dx in -2..=2 {
                 for dz in -2..=2 {
                     let t = self.open_water_type(b[0] + dx, b[1] + dy, b[2] + dz);
-                    layer = Some(match layer {
-                        None => t,
-                        Some(l) if l == t => l,
-                        Some(_) => 2,
-                    });
+                    layer = Some(
+                        match layer {
+                            None => t,
+                            Some(l) if l == t => l,
+                            Some(_) => 2,
+                        },
+                    );
                 }
             }
             let layer = layer.unwrap_or(2);
@@ -716,11 +672,11 @@ impl Game<'_> {
         let mut speed = 1;
         let above = [b[0], b[1] + 1, b[2]];
         let sky = self.world.light(above[0], above[1], above[2]) >> 4 == 15;
-        // Level.isRainingAt: rain (not snow) reaches the position.
         if h.random.next_float() < 0.25
-            && self.with_level(|b, level, _| {
-                b.is_raining_at(level, BlockPos::new(above[0], above[1], above[2]))
-            })
+            && self
+                .with_level(|b, level, _| {
+                    b.is_raining_at(level, BlockPos::new(above[0], above[1], above[2]))
+                })
         {
             speed += 1;
         }
@@ -737,11 +693,12 @@ impl Game<'_> {
         } else if h.time_until_hooked > 0 {
             h.time_until_hooked -= speed;
             if h.time_until_hooked > 0 {
-                // The fish swimming up: a bubble now and then, and a fishing
-                // particle to each side of its path.
                 h.fish_angle += h.random.triangle(0.0, 9.188) as f32;
                 let angle = h.fish_angle * (std::f64::consts::PI / 180.0) as f32;
-                let (sin, cos) = (trig::sin(f64::from(angle)), trig::cos(f64::from(angle)));
+                let (sin, cos) = (
+                    trig::sin(f64::from(angle)),
+                    trig::cos(f64::from(angle)),
+                );
                 let distance = h.time_until_hooked as f32 * 0.1;
                 let fish = [
                     h.position.x + f64::from(sin * distance),
@@ -761,15 +718,12 @@ impl Game<'_> {
                     }
                 }
             } else {
-                // The mods hear a server player's fish bite, and may call it
-                // off: the wait starts over.
-                if let (Some(uuid), Some(name)) =
-                    (self.lan_acting_uuid, self.lan_acting_name.clone())
-                {
+                if let (Some(uuid), Some(name)) = (
+                    self.lan_acting_uuid,
+                    self.lan_acting_name.clone(),
+                ) {
                     let mut cancel = false;
                     self.native_player_fish(uuid, &name, 1, &mut cancel);
-                    // A bite has no hand of its own: the one holding the rod, the main
-                    // hand first, as `FishingHook.shouldStopFishing` looks.
                     let hand = if self
                         .stack_in(self.selected)
                         .is_some_and(|s| &*s.item == "minecraft:fishing_rod")
@@ -786,13 +740,13 @@ impl Game<'_> {
                     }
                 }
                 let pitch = 1.0 + (h.random.next_float() - h.random.next_float()) * 0.4;
-                self.audio.play(
-                    "minecraft:entity.fishing_bobber.splash",
-                    Some(at),
-                    0.25,
-                    pitch,
-                );
-                // The bite: bubbles and fishing particles around the bobber.
+                self.audio
+                    .play(
+                        "minecraft:entity.fishing_bobber.splash",
+                        Some(at),
+                        0.25,
+                        pitch,
+                    );
                 let at = [h.position.x, h.position.y + 0.5, h.position.z];
                 let count = (1.0 + SIZE as f32 * 20.0) as u32;
                 let spread = [SIZE, 0.0, SIZE];
@@ -812,13 +766,15 @@ impl Game<'_> {
                 tease += (60 - h.time_until_lured) as f32 * 0.01;
             }
             if h.random.next_float() < tease {
-                // A splash where a fish is teasing the bait.
-                let angle = (h.random.next_float() * 360.0) * (std::f64::consts::PI / 180.0) as f32;
+                let angle = (h.random.next_float() * 360.0)
+                    * (std::f64::consts::PI / 180.0) as f32;
                 let distance = h.random.next_float() * 35.0 + 25.0;
                 let fish = [
-                    h.position.x + f64::from(trig::sin(f64::from(angle)) * distance) * 0.1,
+                    h.position.x
+                        + f64::from(trig::sin(f64::from(angle)) * distance) * 0.1,
                     f64::from(h.position.y.floor() as f32 + 1.0),
-                    h.position.z + f64::from(trig::cos(f64::from(angle)) * distance) * 0.1,
+                    h.position.z
+                        + f64::from(trig::cos(f64::from(angle)) * distance) * 0.1,
                 ];
                 if self.water_block(fish) {
                     let count = 2 + h.random.next_int_bound(2).unwrap_or(0) as u32;
@@ -831,16 +787,19 @@ impl Game<'_> {
                 h.time_until_hooked = 20 + h.random.next_int_bound(61).unwrap_or(0);
             }
         } else {
-            h.time_until_lured = 100 + h.random.next_int_bound(501).unwrap_or(0) - h.lure;
+            h.time_until_lured = 100 + h.random.next_int_bound(501).unwrap_or(0)
+                - h.lure;
         }
     }
     /// `catchingFish`'s check below a fish: the block under it is water.
     fn water_block(&self, fish: [f64; 3]) -> bool {
-        let state = self.world.block(
-            fish[0].floor() as i32,
-            (fish[1] - 1.0).floor() as i32,
-            fish[2].floor() as i32,
-        );
+        let state = self
+            .world
+            .block(
+                fish[0].floor() as i32,
+                (fish[1] - 1.0).floor() as i32,
+                fish[2].floor() as i32,
+            );
         &*self.res.facts().get(state).name == "minecraft:water"
     }
     /// `ServerLevel.sendParticles` of a simple particle.
@@ -853,9 +812,7 @@ impl Game<'_> {
         count: u32,
     ) {
         let options = ParticleOptions::simple(kind);
-        self.particles
-            .send_particles(&options, at, spread, speed, count);
-        // The players a server serves are sent them too.
+        self.particles.send_particles(&options, at, spread, speed, count);
         self.lan_send_particles(super::lan_particles::QueuedParticle {
             dimension: self.dim.id(),
             options,
@@ -876,16 +833,12 @@ impl Game<'_> {
         let Some(owner) = self.player.as_ref().map(|p| p.position) else {
             return;
         };
-        // shouldStopFishing: a rod in either hand, within 32 blocks.
-        let d2 = (h.position.x - owner.x).powi(2)
-            + (h.position.y - owner.y).powi(2)
+        let d2 = (h.position.x - owner.x).powi(2) + (h.position.y - owner.y).powi(2)
             + (h.position.z - owner.z).powi(2);
         if !self.holds_rod() || d2 > 1024.0 {
             return;
         }
         h.tick_count += 1;
-        // The players it can catch, as they stand now (the host's own hook;
-        // guests' hooks use the ones taken as their turns start).
         if self.lan_acting.is_none()
             && matches!(h.state, State::Flying | State::Hooked(_))
             && let Some(host) = self.lan.take()
@@ -909,21 +862,20 @@ impl Game<'_> {
         ];
         let liquid = self.water_height(b[0], b[1], b[2]).map_or(0.0, |w| w.0);
         let in_water = liquid > 0.0;
-        // The block a flying bobber meets or rests on this tick (and the face), for
-        // `native_fishing_hook_landed` once the tick is done.
         let rested = h.on_ground;
         let mut landed: Option<([i32; 3], [i32; 3])> = None;
         match h.state {
             State::Flying => {
                 if in_water {
-                    h.velocity =
-                        Vec3::new(h.velocity.x * 0.3, h.velocity.y * 0.2, h.velocity.z * 0.3);
+                    h.velocity = Vec3::new(
+                        h.velocity.x * 0.3,
+                        h.velocity.y * 0.2,
+                        h.velocity.z * 0.3,
+                    );
                     h.state = State::Bobbing;
                     self.hook = Some(h);
                     return;
                 }
-                // checkCollision: find the first block and entity on the movement
-                // segment so a fast hook cannot tunnel or catch through a wall.
                 let to = h.position.add_vector(h.velocity);
                 let block_hit_at = self.hook_block_hit_at(h.position, to);
                 let block_hit = block_hit_at.map(|hit| hit.location);
@@ -934,25 +886,29 @@ impl Game<'_> {
                     h.position,
                     entity_end,
                     entity_hit_margin(h.tick_count),
-                    self.mobs
+                    self
+                        .mobs
                         .iter()
                         .filter(|m| m.alive())
                         .map(|m| (m.id, m.bounds()))
                         .chain(
-                            self.creatures
+                            self
+                                .creatures
                                 .hook_targets
                                 .iter()
                                 .filter(|t| t.conn != owner)
                                 .map(|t| (t.id, t.bounds)),
                         )
                         .chain(
-                            self.armor_stands
+                            self
+                                .armor_stands
                                 .iter()
                                 .filter(|a| a.health > 0.0 && !a.marker)
                                 .map(|a| (a.id, a.bounds())),
                         )
                         .chain(
-                            self.boats
+                            self
+                                .boats
                                 .iter()
                                 .filter(|b| Some(b.id) != own_vehicle)
                                 .map(|b| (b.id, b.bounds())),
@@ -960,7 +916,8 @@ impl Game<'_> {
                         .chain(minecart_hook_targets(self.carts.iter(), own_vehicle))
                         .chain(self.dropped.iter().map(|i| (i.id, i.bounds())))
                         .chain(
-                            self.tnts
+                            self
+                                .tnts
                                 .iter()
                                 .filter(|t| t.id != 0)
                                 .map(|t| (t.id, t.bounds())),
@@ -971,22 +928,18 @@ impl Game<'_> {
                         .mobs
                         .iter()
                         .find(|m| {
-                            m.id == id && m.species() == horizon_client::mobs::Species::Breeze
+                            m.id == id
+                                && m.species() == horizon_client::mobs::Species::Breeze
                         })
                         .map(|m| [m.position.x, m.position.y, m.position.z]);
                     match h.hit_entity(id, breeze.is_some()) {
                         EntityCollision::Deflected { first } => {
                             if first {
-                                self.audio.play(
-                                    "minecraft:entity.breeze.deflect",
-                                    breeze,
-                                    1.0,
-                                    1.0,
-                                );
+                                self.audio
+                                    .play("minecraft:entity.breeze.deflect", breeze, 1.0, 1.0);
                             }
                         }
                         EntityCollision::Hooked => {
-                            // Projectile.onHit on an entity: PROJECTILE_LAND.
                             self.projectile_event(
                                 "minecraft:projectile_land",
                                 Some(horizon_client::mobs::Who::Player),
@@ -998,8 +951,10 @@ impl Game<'_> {
                     }
                 } else if let Some(hit) = block_hit {
                     landed = block_hit_at
-                        .map(|at| ([at.block.x, at.block.y, at.block.z], at.direction.normal()));
-                    // Projectile.onHit on a block: PROJECTILE_LAND.
+                        .map(|at| (
+                            [at.block.x, at.block.y, at.block.z],
+                            at.direction.normal(),
+                        ));
                     self.projectile_event(
                         "minecraft:projectile_land",
                         Some(horizon_client::mobs::Who::Player),
@@ -1009,7 +964,6 @@ impl Game<'_> {
                 }
             }
             State::Hooked(id) => {
-                // updateHookedEntity: ride the hooked mob, player or item at 0.8 of its height.
                 let hooked = self
                     .mobs
                     .iter()
@@ -1021,7 +975,10 @@ impl Game<'_> {
                             .iter()
                             .find(|t| t.id == id)
                             .map(|t| {
-                                let (lo, hi) = (t.bounds.min_position(), t.bounds.max_position());
+                                let (lo, hi) = (
+                                    t.bounds.min_position(),
+                                    t.bounds.max_position(),
+                                );
                                 (
                                     Vec3::new((lo.x + hi.x) / 2.0, lo.y, (lo.z + hi.z) / 2.0),
                                     hi.y - lo.y,
@@ -1029,10 +986,13 @@ impl Game<'_> {
                             })
                     })
                     .or_else(|| {
-                        self.armor_stands.iter().find(|a| a.id == id).map(|a| {
-                            let b = a.bounds();
-                            (a.position, b.max_position().y - b.min_position().y)
-                        })
+                        self.armor_stands
+                            .iter()
+                            .find(|a| a.id == id)
+                            .map(|a| {
+                                let b = a.bounds();
+                                (a.position, b.max_position().y - b.min_position().y)
+                            })
                     })
                     .or_else(|| {
                         self.boats
@@ -1050,7 +1010,10 @@ impl Game<'_> {
                         self.dropped
                             .iter()
                             .find(|i| i.id == id)
-                            .map(|i| (i.position, horizon_client::entities::ItemEntity::WIDTH))
+                            .map(|i| (
+                                i.position,
+                                horizon_client::entities::ItemEntity::WIDTH,
+                            ))
                     })
                     .or_else(|| {
                         self.tnts
@@ -1059,7 +1022,9 @@ impl Game<'_> {
                             .map(|t| (t.position, super::tnt::PrimedTnt::SIZE))
                     });
                 match hooked {
-                    Some((at, height)) => h.position = Vec3::new(at.x, at.y + height * 0.8, at.z),
+                    Some((at, height)) => {
+                        h.position = Vec3::new(at.x, at.y + height * 0.8, at.z);
+                    }
                     None => h.state = State::Flying,
                 }
                 self.hook = Some(h);
@@ -1076,15 +1041,17 @@ impl Game<'_> {
                 if h.nibble <= 0 && h.time_until_hooked <= 0 {
                     h.open_water = true;
                 } else {
-                    h.open_water =
-                        h.open_water && h.out_of_water < 10 && self.calculate_open_water(b);
+                    h.open_water = h.open_water && h.out_of_water < 10
+                        && self.calculate_open_water(b);
                 }
                 if in_water {
                     h.out_of_water = (h.out_of_water - 1).max(0);
                     if h.nibble > 0 {
-                        let mut sync_random = synchronized_random(h.id, self.world.game_time);
-                        let dip = -0.1
-                            * f64::from(sync_random.next_float())
+                        let mut sync_random = synchronized_random(
+                            h.id,
+                            self.world.game_time,
+                        );
+                        let dip = -0.1 * f64::from(sync_random.next_float())
                             * f64::from(sync_random.next_float());
                         h.velocity.y += dip;
                     }
@@ -1102,9 +1069,11 @@ impl Game<'_> {
             binding: self.collision,
             subject: None,
         };
-        if let Ok(moved) = scene.resolve(bounds(h.position), h.velocity, 0.0, h.on_ground) {
-            let horizontal =
-                (moved.x - h.velocity.x).abs() > 1.0e-7 || (moved.z - h.velocity.z).abs() > 1.0e-7;
+        if let Ok(moved) = scene
+            .resolve(bounds(h.position), h.velocity, 0.0, h.on_ground)
+        {
+            let horizontal = (moved.x - h.velocity.x).abs() > 1.0e-7
+                || (moved.z - h.velocity.z).abs() > 1.0e-7;
             h.on_ground = h.velocity.y < 0.0 && moved.y > h.velocity.y;
             h.position = Vec3::new(
                 h.position.x + moved.x,
@@ -1115,14 +1084,18 @@ impl Game<'_> {
                 h.velocity = Vec3::ZERO;
             }
         }
-        self.entity_powder_snow_particles(h.previous, h.position, h.bounds(), h.velocity, false);
+        self.entity_powder_snow_particles(
+            h.previous,
+            h.position,
+            h.bounds(),
+            h.velocity,
+            false,
+        );
         h.velocity = Vec3::new(
             h.velocity.x * 0.92,
             h.velocity.y * 0.92,
             h.velocity.z * 0.92,
         );
-        // A bobber lying on a block (on the ground as the tick began or ends) rests on
-        // the block under its centre, on that block's top.
         if landed.is_none() && h.state == State::Flying && (rested || h.on_ground) {
             let below = [
                 h.position.x.floor() as i32,
@@ -1133,8 +1106,6 @@ impl Game<'_> {
         }
         let id = h.id;
         self.hook = Some(h);
-        // The mods hear a server player's bobber on a block with the bobber in place, so
-        // `native_remove_entity` can take it.
         if let (Some((block, face)), Some(player)) = (landed, self.lan_acting_uuid) {
             let dimension = self.dim.id();
             self.native_fishing_hook_landed(player, id, dimension, block, face);
@@ -1146,11 +1117,12 @@ impl Game<'_> {
         let mut targets = Vec::new();
         for g in &host.hub.guests {
             if host.hub.here(g) && g.loaded && !g.dead && !g.spectator() {
-                targets.push(HookTarget {
-                    id: g.entity_id as u32,
-                    conn: Some(g.conn),
-                    bounds: guest_bounds(g),
-                });
+                targets
+                    .push(HookTarget {
+                        id: g.entity_id as u32,
+                        conn: Some(g.conn),
+                        bounds: guest_bounds(g),
+                    });
             }
         }
         self.creatures.hook_targets = targets;
@@ -1184,29 +1156,31 @@ impl Game<'_> {
     /// (`FishingHookRenderer.getHoldingArm`) while the hook is out.
     pub(super) fn cast_rod(&self) -> Option<&ItemStack> {
         self.hook.as_ref()?;
-        if self.main_hand_rod() {
-            self.held()
-        } else {
-            self.offhand.as_ref()
-        }
+        if self.main_hand_rod() { self.held() } else { self.offhand.as_ref() }
     }
     pub(super) fn main_hand_rod(&self) -> bool {
-        self.held()
-            .is_some_and(|s| &*s.item == "minecraft:fishing_rod")
+        self.held().is_some_and(|s| &*s.item == "minecraft:fishing_rod")
     }
     /// The hook's position this frame.
     fn hook_position(&self, alpha: f64) -> Option<glam::DVec3> {
         let h = self.hook.as_ref()?;
         let lerp = |a: f64, b: f64| a + (b - a) * alpha;
-        Some(glam::DVec3::new(
-            lerp(h.previous.x, h.position.x),
-            lerp(h.previous.y, h.position.y),
-            lerp(h.previous.z, h.position.z),
-        ))
+        Some(
+            glam::DVec3::new(
+                lerp(h.previous.x, h.position.x),
+                lerp(h.previous.y, h.position.y),
+                lerp(h.previous.z, h.position.z),
+            ),
+        )
     }
     /// FishingHookRenderer: the bobbers (this player's and the others' a
     /// server tracks), camera-facing half-block quads centred on the hooks.
-    pub(super) fn fishing_geometry(&self, camera: glam::DVec3, alpha: f64, out: &mut Vec<Vertex>) {
+    pub(super) fn fishing_geometry(
+        &self,
+        camera: glam::DVec3,
+        alpha: f64,
+        out: &mut Vec<Vertex>,
+    ) {
         let hooks: Vec<glam::DVec3> = self
             .hook_position(alpha)
             .into_iter()
@@ -1215,12 +1189,7 @@ impl Game<'_> {
         if hooks.is_empty() {
             return;
         }
-        let Some(r) = self
-            .gui
-            .atlas
-            .sprites
-            .get("entity/fishing/fishing_hook")
-            .copied()
+        let Some(r) = self.gui.atlas.sprites.get("entity/fishing/fishing_hook").copied()
         else {
             return;
         };
@@ -1230,10 +1199,11 @@ impl Game<'_> {
         let s = 0.25;
         let uv = [[r.u0, r.v1], [r.u1, r.v1], [r.u1, r.v0], [r.u0, r.v0]];
         for p in hooks {
-            let light =
-                self.world
-                    .light(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
-            let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
+            let light = self
+                .world
+                .light(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
+            let packed = (u32::from(light >> 4) * 16)
+                | ((u32::from(light & 15) * 16) << 8);
             let corners = [
                 p - right * s - up * s,
                 p + right * s - up * s,
@@ -1248,7 +1218,6 @@ impl Game<'_> {
                     layer: 0,
                     color: 0xFFFF_FFFF,
                     light: packed,
-
                     glint_uv: [0.0, 0.0],
                 });
             }
@@ -1258,9 +1227,53 @@ impl Game<'_> {
     /// from a quarter block above the hook to the rod in its owner's hand,
     /// `width` pixels wide (`Window.getAppropriateLineWidth`).
     pub(super) fn fishing_line(&self, alpha: f64, size: [u32; 2]) -> Vec<Line> {
-        let own = self
-            .hook_position(alpha)
-            .zip(self.rod_hand_position(alpha, size));
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn light_overlay_lines(
+                game: &crate::game::Game<'_>,
+                alpha: f64,
+                size: [u32; 2],
+            ) -> core::ops::ControlFlow<Vec<Line>> {
+                if !::horizon_client_render::mod_list::native_gate("light_overlay") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                if !crate::game::mod_light_overlay_glue::should_render_overlay(game) {
+                    return core::ops::ControlFlow::Continue(());
+                }
+                let own = game
+                    .hook_position(alpha)
+                    .zip(game.rod_hand_position(alpha, size));
+                let width = horizon_client::gfx::outline_width(size[0]);
+                let mut lines = Vec::new();
+                for (hook, hand) in own.into_iter().chain(game.remote_hook_ends(alpha)) {
+                    let offset = (hand - (hook + glam::DVec3::new(0.0, 0.25, 0.0)))
+                        .as_vec3();
+                    let point = |a: f32| {
+                        let y = offset.y * (a * a + a) * 0.5 + 0.25;
+                        hook + glam::Vec3::new(offset.x * a, y, offset.z * a).as_dvec3()
+                    };
+                    lines
+                        .extend(
+                            (0..16)
+                                .map(|i| Line {
+                                    start: point(i as f32 / 16.0).to_array(),
+                                    end: point((i + 1) as f32 / 16.0).to_array(),
+                                    color: 0xFF00_0000,
+                                    width,
+                                }),
+                        );
+                }
+                crate::game::mod_light_overlay_glue::append_overlay_lines(
+                    game,
+                    &mut lines,
+                    width,
+                );
+                core::ops::ControlFlow::Break(lines)
+            }
+            light_overlay_lines(&*self, alpha, size)
+        } {
+            return __horizon_mixins_return;
+        }
+        let own = self.hook_position(alpha).zip(self.rod_hand_position(alpha, size));
         let width = horizon_client::gfx::outline_width(size[0]);
         let mut lines = Vec::new();
         for (hook, hand) in own.into_iter().chain(self.remote_hook_ends(alpha)) {
@@ -1269,12 +1282,16 @@ impl Game<'_> {
                 let y = offset.y * (a * a + a) * 0.5 + 0.25;
                 hook + glam::Vec3::new(offset.x * a, y, offset.z * a).as_dvec3()
             };
-            lines.extend((0..16).map(|i| Line {
-                start: point(i as f32 / 16.0).to_array(),
-                end: point((i + 1) as f32 / 16.0).to_array(),
-                color: 0xFF00_0000,
-                width,
-            }));
+            lines
+                .extend(
+                    (0..16)
+                        .map(|i| Line {
+                            start: point(i as f32 / 16.0).to_array(),
+                            end: point((i + 1) as f32 / 16.0).to_array(),
+                            color: 0xFF00_0000,
+                            width,
+                        }),
+                );
         }
         lines
     }
@@ -1284,24 +1301,26 @@ impl Game<'_> {
         let p = self.player.as_ref()?;
         let right_arm = self.main_hand_rod() != self.settings.main_hand_left;
         let invert: f32 = if right_arm { 1.0 } else { -1.0 };
-        let swing = trig::sin(f64::from(
-            self.swing.animation(alpha as f32).sqrt() * std::f32::consts::PI,
-        ));
+        let swing = trig::sin(
+            f64::from(self.swing.animation(alpha as f32).sqrt() * std::f32::consts::PI),
+        );
         let feet = self.previous_position.lerp(p.position, alpha);
-        let eye = glam::DVec3::new(feet.x, feet.y + f64::from(p.dimensions.eye_height), feet.z);
+        let eye = glam::DVec3::new(
+            feet.x,
+            feet.y + f64::from(p.dimensions.eye_height),
+            feet.z,
+        );
         if self.camera_type.first_person() {
             let fov = self.settings.fov as i32 as f32;
-            // Camera.getNearPlane(fov).getPointOnPlane(invert * 0.525, -0.1).
             let aspect = f64::from(size[0]) / f64::from(size[1].max(1));
-            let height =
-                (f64::from(fov * (std::f64::consts::PI / 180.0) as f32) / 2.0).tan() * 0.05;
+            let height = (f64::from(fov * (std::f64::consts::PI / 180.0) as f32) / 2.0)
+                .tan() * 0.05;
             let forward = glam::DVec3::from_array(view_vector(self.yaw, self.pitch));
             let left = -forward.cross(glam::DVec3::Y).normalize_or_zero();
             let up = forward.cross(left).normalize_or_zero();
             let point = forward * 0.05 + up * (height * -0.1)
                 - left * (height * aspect * f64::from(invert * 0.525));
             let point = point * (960.0 / f64::from(fov));
-            // Vec3.yRot(swing * 0.5), then xRot(-swing * 0.7).
             let (s, c) = (
                 f64::from(trig::sin(f64::from(swing * 0.5))),
                 f64::from(trig::cos(f64::from(swing * 0.5))),
@@ -1323,22 +1342,22 @@ impl Game<'_> {
             Some(eye + point)
         } else {
             let model = self.player_model.as_ref()?;
-            let body =
-                horizon_client::camera::lerp(alpha as f32, model.previous_body_yaw, model.body_yaw);
+            let body = horizon_client::camera::lerp(
+                alpha as f32,
+                model.previous_body_yaw,
+                model.body_yaw,
+            );
             let angle = f64::from(body * (std::f64::consts::PI / 180.0) as f32);
             let (sin, cos) = (f64::from(trig::sin(angle)), f64::from(trig::cos(angle)));
             let right = f64::from(invert) * 0.35;
-            let crouch = if p.pose == Pose::Crouching {
-                -0.1875
-            } else {
-                0.0
-            };
+            let crouch = if p.pose == Pose::Crouching { -0.1875 } else { 0.0 };
             Some(
-                eye + glam::DVec3::new(
-                    -cos * right - sin * 0.8,
-                    crouch - 0.45,
-                    -sin * right + cos * 0.8,
-                ),
+                eye
+                    + glam::DVec3::new(
+                        -cos * right - sin * 0.8,
+                        crouch - 0.45,
+                        -sin * right + cos * 0.8,
+                    ),
             )
         }
     }
@@ -1348,29 +1367,28 @@ impl Game<'_> {
     pub(super) fn hooks_status(&self) -> Vec<serde_json::Value> {
         let at = |p: Vec3| [p.x, p.y, p.z];
         let own = self.hook.iter().map(|h| (h.id, 0, h.position));
-        let others = self
-            .remote_hooks
-            .iter()
-            .map(|h| (h.id, h.owner, h.position));
+        let others = self.remote_hooks.iter().map(|h| (h.id, h.owner, h.position));
         own.chain(others)
             .map(|(id, owner, p)| {
-                serde_json::json!({"id": id, "kind": "minecraft:fishing_bobber", "owner": owner, "position": at(p)})
+                serde_json::json!(
+                    { "id" : id, "kind" : "minecraft:fishing_bobber", "owner" : owner,
+                    "position" : at(p) }
+                )
             })
             .collect()
     }
     /// The hook for `horizon-ctl status`.
     pub(super) fn hook_status(&self) -> Option<serde_json::Value> {
         let h = self.hook.as_ref()?;
-        Some(serde_json::json!({
-            "state": format!("{:?}", h.state),
-            "nibble": h.nibble,
-            "lured_in": h.time_until_lured,
-            "hooked_in": h.time_until_hooked,
-            "open_water": h.open_water,
-        }))
+        Some(
+            serde_json::json!(
+                { "state" : format!("{:?}", h.state), "nibble" : h.nibble, "lured_in" : h
+                .time_until_lured, "hooked_in" : h.time_until_hooked, "open_water" : h
+                .open_water, }
+            ),
+        )
     }
 }
-
 /// A hook a server tracks to this client (`FishingHook.recreateFromPacket`)
 /// that another player cast: drawn where the server puts it, its line
 /// running to that player's hand.
@@ -1385,14 +1403,12 @@ pub(super) struct RemoteHook {
     lerp: HookLerp,
     pub(super) random: LegacyRandom,
 }
-
 /// The `onGround` of a server's update (`handleMoveEntity`), except that a
 /// hook resting on the ground stays so while the update does not lift it: the
 /// server's tracker can send the flag a tick behind the landing.
 fn resting(was: bool, at: Vec3, target: [f64; 3], sent: bool) -> bool {
     sent || (was && target[1] <= at.y + 1.0e-3)
 }
-
 /// `LinearInterpolationHandler`: where a server's update has a hook heading
 /// and the steps left (`DEFAULT_INTERPOLATION_STEPS` 3).
 #[derive(Default)]
@@ -1434,7 +1450,6 @@ impl HookLerp {
         }
     }
 }
-
 impl Hook {
     pub(super) fn id(&self) -> u32 {
         self.id
@@ -1456,7 +1471,6 @@ impl RemoteHook {
         self.lerp.start(target);
     }
 }
-
 impl Hook {
     /// This client's own hook as its server tracks it: drawn, never ticked here.
     fn remote(id: u32, at: Vec3) -> Self {
@@ -1488,11 +1502,12 @@ impl Hook {
     /// DATA_BITING when they differ from their defaults.
     fn track(&self, owner: i32, out: &mut States) {
         let p = self.position;
-        let e = out.add(
-            self.id as i32,
-            super::lan::entity_uuid(self.id),
-            "minecraft:fishing_bobber",
-        );
+        let e = out
+            .add(
+                self.id as i32,
+                super::lan::entity_uuid(self.id),
+                "minecraft:fishing_bobber",
+            );
         e.position = [p.x, p.y, p.z];
         e.velocity = [self.velocity.x, self.velocity.y, self.velocity.z];
         e.on_ground = self.on_ground;
@@ -1506,7 +1521,6 @@ impl Hook {
         }
     }
 }
-
 impl Game<'_> {
     /// The hooks guests track: each player's in the level.
     pub(super) fn lan_hook_states(
@@ -1521,35 +1535,38 @@ impl Game<'_> {
             }
         }
     }
-
     /// `handleAddEntity` for a fishing bobber: this player's own becomes its
     /// hook (`Player.fishing`), another player's is drawn on its line to them.
-    pub(super) fn spawn_remote_hook(&mut self, id: u32, at: Vec3, velocity: Vec3, owner: i32) {
+    pub(super) fn spawn_remote_hook(
+        &mut self,
+        id: u32,
+        at: Vec3,
+        velocity: Vec3,
+        owner: i32,
+    ) {
         let own = self.remote.as_ref().map(|r| r.entity_id);
         if own == Some(owner) {
             let mut hook = Hook::remote(id, at);
             hook.velocity = velocity;
             self.hook = Some(hook);
         } else {
-            self.remote_hooks.push(RemoteHook {
-                id,
-                owner: owner as u32,
-                position: at,
-                previous: at,
-                velocity,
-                state: State::Flying,
-                on_ground: false,
-                lerp: HookLerp::default(),
-                random: LegacyRandom::new(unique_seed()),
-            });
+            self.remote_hooks
+                .push(RemoteHook {
+                    id,
+                    owner: owner as u32,
+                    position: at,
+                    previous: at,
+                    velocity,
+                    state: State::Flying,
+                    on_ground: false,
+                    lerp: HookLerp::default(),
+                    random: LegacyRandom::new(unique_seed()),
+                });
         }
     }
-
     /// `FishingHook.onSyncedDataUpdated`: this player's hook is biting
     /// (DATA_BITING), which `status` shows as a nibble.
     pub(super) fn remote_hook_data(&mut self, id: u32, values: &[(u8, i32, Value)]) {
-        // DATA_HOOKED_ENTITY (the hooked id plus one, 0 for none): a hook on a
-        // client follows what it hooked (`FishingHook.onSyncedDataUpdated`).
         let time = self.world.game_time;
         let hooked = |value: &Value| match value {
             Value::Int(v) if *v > 0 => State::Hooked(*v as u32 - 1),
@@ -1565,7 +1582,9 @@ impl Game<'_> {
                     (9, Value::Bool(biting)) => {
                         h.nibble = i32::from(*biting);
                         if *biting {
-                            h.velocity.y = bite_impulse(&mut synchronized_random(h.id, time));
+                            h.velocity.y = bite_impulse(
+                                &mut synchronized_random(h.id, time),
+                            );
                         }
                     }
                     (8, value) => h.state = hooked(value),
@@ -1577,7 +1596,9 @@ impl Game<'_> {
                 match (index, value) {
                     (9, Value::Bool(biting)) => {
                         if *biting {
-                            h.velocity.y = bite_impulse(&mut synchronized_random(h.id, time));
+                            h.velocity.y = bite_impulse(
+                                &mut synchronized_random(h.id, time),
+                            );
                         }
                     }
                     (8, value) => h.state = hooked(value),
@@ -1586,7 +1607,6 @@ impl Game<'_> {
             }
         }
     }
-
     /// `Entity.lerpMotion` for a hook a server tracks: the motion its own tick
     /// moves it on with between the tracker's updates.
     pub(super) fn remote_hook_motion(&mut self, id: u32, v: Vec3) -> bool {
@@ -1602,7 +1622,6 @@ impl Game<'_> {
         }
         true
     }
-
     /// `FishingHook.tick` on a client: the interpolation step towards the
     /// server's last update, then its own movement between the tracker's
     /// updates (every five ticks), floating in water and riding what it
@@ -1615,10 +1634,11 @@ impl Game<'_> {
             h.previous = h.position;
             h.position = h.lerp.step(h.position);
             let before = h.position;
-            (h.position, h.velocity, h.state, h.on_ground) = self.client_hook_step(
-                (h.position, h.velocity, h.state, h.on_ground),
-                &mut h.random,
-            );
+            (h.position, h.velocity, h.state, h.on_ground) = self
+                .client_hook_step(
+                    (h.position, h.velocity, h.state, h.on_ground),
+                    &mut h.random,
+                );
             h.lerp.moved(h.position.subtract(before));
             self.hook = Some(h);
         }
@@ -1627,40 +1647,48 @@ impl Game<'_> {
             h.previous = h.position;
             h.position = h.lerp.step(h.position);
             let before = h.position;
-            (h.position, h.velocity, h.state, h.on_ground) = self.client_hook_step(
-                (h.position, h.velocity, h.state, h.on_ground),
-                &mut h.random,
-            );
+            (h.position, h.velocity, h.state, h.on_ground) = self
+                .client_hook_step(
+                    (h.position, h.velocity, h.state, h.on_ground),
+                    &mut h.random,
+                );
             h.lerp.moved(h.position.subtract(before));
         }
         self.remote_hooks = hooks;
     }
-
     /// `FishingHook.checkCollision` clips blocks on both sides of the connection.
     fn hook_block_hit(&self, from: Vec3, to: Vec3) -> Option<Vec3> {
         self.hook_block_hit_at(from, to).map(|hit| hit.location)
     }
     /// [`Self::hook_block_hit`] with the block and the face it meets.
-    fn hook_block_hit_at(&self, from: Vec3, to: Vec3) -> Option<horizon_core::geometry::BlockHit> {
+    fn hook_block_hit_at(
+        &self,
+        from: Vec3,
+        to: Vec3,
+    ) -> Option<horizon_core::geometry::BlockHit> {
         let mut scene = SceneCollisions {
             world: &self.world,
             binding: self.collision,
             subject: None,
         };
-        traverse_blocks(from, to, 1024, |p: BlockPos| {
-            let state = self.world.block(p.x, p.y, p.z);
-            if self.res.facts().is_air(state) {
-                return None;
-            }
-            self.collision
-                .collision_shape(&mut scene, state, [p.x, p.y, p.z])
-                .ok()?
-                .clip(from, to, p)
-        })
-        .ok()
-        .flatten()
+        traverse_blocks(
+                from,
+                to,
+                1024,
+                |p: BlockPos| {
+                    let state = self.world.block(p.x, p.y, p.z);
+                    if self.res.facts().is_air(state) {
+                        return None;
+                    }
+                    self.collision
+                        .collision_shape(&mut scene, state, [p.x, p.y, p.z])
+                        .ok()?
+                        .clip(from, to, p)
+                },
+            )
+            .ok()
+            .flatten()
     }
-
     /// `FishingHook.tick`: one tick of movement without the fishing (the
     /// server's): position, motion, state and whether it rests on the ground.
     fn client_hook_step(
@@ -1677,21 +1705,24 @@ impl Game<'_> {
         let in_water = liquid > 0.0;
         match state {
             State::Flying if in_water => {
-                velocity = Vec3::new(velocity.x * 0.3, velocity.y * 0.2, velocity.z * 0.3);
+                velocity = Vec3::new(
+                    velocity.x * 0.3,
+                    velocity.y * 0.2,
+                    velocity.z * 0.3,
+                );
                 return (position, velocity, State::Bobbing, on_ground);
             }
-            // A landed hook: the server stopped it dead (zero motion) and sends no
-            // more than the odd update; it does not fall on from here.
             State::Flying if velocity == Vec3::ZERO && on_ground => {
                 return (position, velocity, state, on_ground);
             }
             State::Flying => {
-                if let Some(hit) = self.hook_block_hit(position, position.add_vector(velocity)) {
+                if let Some(hit) = self
+                    .hook_block_hit(position, position.add_vector(velocity))
+                {
                     velocity = rebound(velocity, hit, position);
                 }
             }
             State::Hooked(id) => {
-                // updateHookedEntity: at 0.8 of the hooked entity's height.
                 let hooked = if self
                     .remote
                     .as_ref()
@@ -1715,21 +1746,27 @@ impl Game<'_> {
                             self.dropped
                                 .iter()
                                 .find(|i| i.id == id)
-                                .map(|i| (i.position, horizon_client::entities::ItemEntity::WIDTH))
+                                .map(|i| (
+                                    i.position,
+                                    horizon_client::entities::ItemEntity::WIDTH,
+                                ))
                         })
                 };
                 return match hooked {
-                    Some((at, height)) => (
-                        Vec3::new(at.x, at.y + height * 0.8, at.z),
-                        Vec3::ZERO,
-                        state,
-                        on_ground,
-                    ),
+                    Some((at, height)) => {
+                        (
+                            Vec3::new(at.x, at.y + height * 0.8, at.z),
+                            Vec3::ZERO,
+                            state,
+                            on_ground,
+                        )
+                    }
                     None => (position, velocity, State::Flying, on_ground),
                 };
             }
             State::Bobbing => {
-                let mut force = position.y + velocity.y - f64::from(b[1]) - f64::from(liquid);
+                let mut force = position.y + velocity.y - f64::from(b[1])
+                    - f64::from(liquid);
                 if force.abs() < 0.01 {
                     force += force.signum() * 0.1;
                 }
@@ -1750,8 +1787,8 @@ impl Game<'_> {
             subject: None,
         };
         if let Ok(moved) = scene.resolve(bounds(position), velocity, 0.0, on_ground) {
-            let horizontal =
-                (moved.x - velocity.x).abs() > 1.0e-7 || (moved.z - velocity.z).abs() > 1.0e-7;
+            let horizontal = (moved.x - velocity.x).abs() > 1.0e-7
+                || (moved.z - velocity.z).abs() > 1.0e-7;
             on_ground = velocity.y < 0.0 && moved.y > velocity.y;
             position = Vec3::new(
                 position.x + moved.x,
@@ -1765,7 +1802,6 @@ impl Game<'_> {
         velocity = Vec3::new(velocity.x * 0.92, velocity.y * 0.92, velocity.z * 0.92);
         (position, velocity, state, on_ground)
     }
-
     /// Takes the server's fishing bobber `id` out of the level in place, for
     /// `native_remove_entity`: the bobber of the player in place, or another of this
     /// level's players' (out of reach during a guest's turn, when the hub is taken out).
@@ -1802,21 +1838,18 @@ impl Game<'_> {
             None => false,
         }
     }
-
     pub(super) fn remove_remote_hook(&mut self, id: u32) {
         if self.remote.is_some() && self.hook.as_ref().is_some_and(|h| h.id == id) {
             self.hook = None;
         }
         self.remote_hooks.retain(|h| h.id != id);
     }
-
     pub(super) fn clear_remote_hooks(&mut self) {
         if self.remote.is_some() {
             self.hook = None;
         }
         self.remote_hooks.clear();
     }
-
     /// Other players' hooks: the bobber and its line to the owner's hand
     /// (`FishingHookRenderer.getPlayerHandPos` in third person), as
     /// (hook, hand) this frame.
@@ -1839,8 +1872,10 @@ impl Game<'_> {
                     owner.body_yaw,
                 );
                 let angle = f64::from(body * (std::f64::consts::PI / 180.0) as f32);
-                let (sin, cos) = (f64::from(trig::sin(angle)), f64::from(trig::cos(angle)));
-                // The right arm; a crouching owner's eyes are lower.
+                let (sin, cos) = (
+                    f64::from(trig::sin(angle)),
+                    f64::from(trig::cos(angle)),
+                );
                 let eye = owner.eye_y() - owner.position.y;
                 let hand = feet
                     + glam::DVec3::new(
@@ -1853,7 +1888,6 @@ impl Game<'_> {
             .collect()
     }
 }
-
 /// `FishingHook(Player, Level, int, int)`: `(ySin, yCos, y)` of the cast direction, using
 /// `Mth.sin`/`Mth.cos` (the 65536-entry table), so straight down gives `xCos == -0.0`, y `-5`.
 fn cast_direction(yaw: f32, pitch: f32) -> (f32, f32, f32) {
@@ -1863,11 +1897,11 @@ fn cast_direction(yaw: f32, pitch: f32) -> (f32, f32, f32) {
     let (x_cos, x_sin) = (-trig::cos(pa), trig::sin(pa));
     (y_sin, y_cos, (-(x_sin / x_cos)).clamp(-5.0, 5.0))
 }
-
 #[cfg(test)]
 mod tests {
-    use super::{Hook, cast_direction, entity_hit_margin, first_entity_hit, pull_item, rebound};
-
+    use super::{
+        Hook, cast_direction, entity_hit_margin, first_entity_hit, pull_item, rebound,
+    };
     /// Compare the production loot selector to a real FishingHook.retrieve oracle.
     #[test]
     #[ignore = "requires prepared resources and the vanilla fishing reference"]
@@ -1876,10 +1910,13 @@ mod tests {
         use horizon_world::loot::{LootData, PackOverlay};
         let resources = std::env::var_os("HORIZON_FISHING_RESOURCES").unwrap();
         let path = std::env::var_os("HORIZON_FISHING_REFERENCE").unwrap();
-        let rows: Vec<serde_json::Value> =
-            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(
+                &std::fs::read(path).unwrap(),
+            )
+            .unwrap();
         assert_eq!(rows.len(), 5, "missing vanilla retrieval cases");
-        let loot = LootData::load(std::path::Path::new(&resources), &PackOverlay::NONE).unwrap();
+        let loot = LootData::load(std::path::Path::new(&resources), &PackOverlay::NONE)
+            .unwrap();
         for row in rows {
             let seed = row["sequence_seed"].as_i64().unwrap();
             let mut sequences = horizon_client::random_sequences::RandomSequences::default();
@@ -1894,11 +1931,13 @@ mod tests {
                 true,
             );
             let drops = row["drops"].as_array().unwrap();
-            let expected_items: Vec<_> = drops.iter().filter(|d| d.get("item").is_some()).collect();
+            let expected_items: Vec<_> = drops
+                .iter()
+                .filter(|d| d.get("item").is_some())
+                .collect();
             assert_eq!(row["damage"].as_i64(), Some(1), "seed {seed}");
             assert!(
-                !expected_items.is_empty(),
-                "missing vanilla catch for seed {seed}"
+                ! expected_items.is_empty(), "missing vanilla catch for seed {seed}"
             );
             assert_eq!(items.len(), expected_items.len(), "seed {seed}");
             let mut hook_random = LegacyRandom::new(row["hook_seed"].as_i64().unwrap());
@@ -1906,29 +1945,24 @@ mod tests {
                 assert_eq!(item.item, expected["item"].as_str().unwrap(), "seed {seed}");
                 assert_eq!(i64::from(item.count), expected["count"].as_i64().unwrap());
                 let xp = hook_random.next_int_bound(6).unwrap() + 1;
-                assert!(
-                    drops
-                        .iter()
-                        .any(|d| d["xp"].as_i64() == Some(i64::from(xp)))
-                );
+                assert!(drops.iter().any(| d | d["xp"].as_i64() == Some(i64::from(xp))));
             }
             assert_eq!(
-                hook_random.next_long(),
-                row["hook_next"].as_i64().unwrap(),
+                hook_random.next_long(), row["hook_next"].as_i64().unwrap(),
                 "seed {seed}"
             );
             assert_eq!(
-                sequences
-                    .get("minecraft:gameplay/fishing", seed)
-                    .next_long(),
-                row["sequence_next"].as_i64().unwrap(),
-                "seed {seed}"
+                sequences.get("minecraft:gameplay/fishing", seed).next_long(),
+                row["sequence_next"].as_i64().unwrap(), "seed {seed}"
             );
         }
         let casts: Vec<serde_json::Value> = serde_json::from_slice(
-            &std::fs::read(std::env::var_os("HORIZON_FISHING_CAST_REFERENCE").unwrap()).unwrap(),
-        )
-        .unwrap();
+                &std::fs::read(
+                        std::env::var_os("HORIZON_FISHING_CAST_REFERENCE").unwrap(),
+                    )
+                    .unwrap(),
+            )
+            .unwrap();
         assert_eq!(casts.len(), 5, "missing vanilla cast cases");
         for row in casts {
             let mut random = LegacyRandom::new(row["seed"].as_i64().unwrap());
@@ -1953,24 +1987,20 @@ mod tests {
         let mut hook = Hook::remote(1, Vec3::ZERO);
         hook.velocity = Vec3::new(2.0, -0.4, 1.0);
         assert_eq!(
-            hook.hit_entity(10, true),
-            EntityCollision::Deflected { first: true }
+            hook.hit_entity(10, true), EntityCollision::Deflected { first : true }
         );
         assert_eq!(hook.state, State::Flying);
         assert!(hook.needs_sync);
-        assert_eq!(hook.velocity, Vec3::new(-1.0, 0.2, -0.5));
+        assert_eq!(hook.velocity, Vec3::new(- 1.0, 0.2, - 0.5));
         assert_eq!(
-            hook.hit_entity(10, true),
-            EntityCollision::Deflected { first: false }
+            hook.hit_entity(10, true), EntityCollision::Deflected { first : false }
         );
-        assert_eq!(hook.velocity, Vec3::new(-1.0, 0.2, -0.5));
+        assert_eq!(hook.velocity, Vec3::new(- 1.0, 0.2, - 0.5));
         assert_eq!(
-            hook.hit_entity(11, true),
-            EntityCollision::Deflected { first: true }
+            hook.hit_entity(11, true), EntityCollision::Deflected { first : true }
         );
-        assert_eq!(hook.velocity, Vec3::new(0.5, -0.1, 0.25));
+        assert_eq!(hook.velocity, Vec3::new(0.5, - 0.1, 0.25));
     }
-
     #[test]
     fn ordinary_targets_still_hook_and_a_deflection_is_tracked_immediately() {
         use super::{EntityCollision, Hook, State};
@@ -1981,22 +2011,25 @@ mod tests {
         hook.track(99, &mut states);
         let state = &states.as_slice()[0];
         assert!(state.needs_sync);
-        assert_eq!(state.velocity, [-1.0, -0.0, -0.0]);
-        assert!(!state.meta.iter().any(|entry| entry.0 == 8));
+        assert_eq!(state.velocity, [- 1.0, - 0.0, - 0.0]);
+        assert!(! state.meta.iter().any(| entry | entry.0 == 8));
         assert_eq!(hook.hit_entity(20, false), EntityCollision::Hooked);
         assert_eq!(hook.state, State::Hooked(20));
         assert_eq!(hook.velocity, Vec3::ZERO);
     }
-
     #[test]
     #[ignore = "run by tools/test_breeze_hook_parity.py"]
     fn breeze_hook_parity_fixture() {
         use super::{EntityCollision, Hook, State};
         use std::io::Write;
-        let input =
-            std::fs::read_to_string(std::env::var("HORIZON_BREEZE_HOOK_INPUT").unwrap()).unwrap();
-        let mut out =
-            std::fs::File::create(std::env::var("HORIZON_BREEZE_HOOK_OUTPUT").unwrap()).unwrap();
+        let input = std::fs::read_to_string(
+                std::env::var("HORIZON_BREEZE_HOOK_INPUT").unwrap(),
+            )
+            .unwrap();
+        let mut out = std::fs::File::create(
+                std::env::var("HORIZON_BREEZE_HOOK_OUTPUT").unwrap(),
+            )
+            .unwrap();
         for line in input.lines() {
             let parts: Vec<_> = line.split_whitespace().collect();
             let mut hook = Hook::remote(1, Vec3::ZERO);
@@ -2008,39 +2041,36 @@ mod tests {
             let mut trace = Vec::new();
             for target in &parts[4..] {
                 hook.needs_sync = false;
-                let response = hook.hit_entity(target.parse::<u32>().unwrap() + 10, true);
-                let sounds = i32::from(matches!(
-                    response,
-                    EntityCollision::Deflected { first: true }
-                ));
+                let response = hook
+                    .hit_entity(target.parse::<u32>().unwrap() + 10, true);
+                let sounds = i32::from(
+                    matches!(response, EntityCollision::Deflected { first : true }),
+                );
                 let landed = i32::from(matches!(response, EntityCollision::Hooked));
-                trace.push(format!(
-                    "{:016x},{:016x},{:016x}:{sounds}:{landed}:{}:{}",
-                    hook.velocity.x.to_bits(),
-                    hook.velocity.y.to_bits(),
-                    hook.velocity.z.to_bits(),
-                    i32::from(hook.needs_sync),
-                    i32::from(matches!(hook.state, State::Hooked(_)))
-                ));
+                trace
+                    .push(
+                        format!(
+                            "{:016x},{:016x},{:016x}:{sounds}:{landed}:{}:{}", hook
+                            .velocity.x.to_bits(), hook.velocity.y.to_bits(), hook
+                            .velocity.z.to_bits(), i32::from(hook.needs_sync),
+                            i32::from(matches!(hook.state, State::Hooked(_)))
+                        ),
+                    );
             }
             writeln!(out, "{}", trace.join(" ")).unwrap();
         }
     }
-
     use horizon_client::{entities::ItemEntity, items::ItemStack};
     use horizon_core::geometry::{Aabb, Vec3};
-
     #[test]
     fn casting_straight_down_aims_down_and_straight_up_aims_up() {
-        assert_eq!(cast_direction(0.0, 90.0).2, -5.0);
-        assert_eq!(cast_direction(123.0, 89.9).2, -5.0);
-        assert_eq!(cast_direction(0.0, -90.0).2, 5.0);
+        assert_eq!(cast_direction(0.0, 90.0).2, - 5.0);
+        assert_eq!(cast_direction(123.0, 89.9).2, - 5.0);
+        assert_eq!(cast_direction(0.0, - 90.0).2, 5.0);
         assert_eq!(cast_direction(0.0, 0.0).2, 0.0);
     }
-
     #[test]
     fn cast_direction_uses_the_vanilla_sine_table() {
-        // pitch 45: y = -(sin(-a) / -cos(-a)) with table entries built independently.
         let a = f64::from(-45.0_f32 * std::f32::consts::PI / 180.0);
         let table = |i: i64| ((i & 65535) as f64 / 10430.378350470453).sin() as f32;
         let (s, c) = (
@@ -2048,17 +2078,15 @@ mod tests {
             -table((a * 10430.378350470453 + 16384.0) as i64),
         );
         let (_, _, y) = cast_direction(0.0, 45.0);
-        assert!((y - (-(s / c))).abs() < 1e-3, "{y}");
+        assert!((y - (- (s / c))).abs() < 1e-3, "{y}");
     }
-
     /// `HitResult.distanceTo` is squared: a hit 0.5 away rebounds at 0.25.
     #[test]
     fn a_block_hit_rebounds_by_the_squared_distance() {
         let v = Vec3::new(0.0, 0.0, -2.0);
         let hit = Vec3::new(0.0, 0.0, -0.5);
-        assert_eq!(rebound(v, hit, Vec3::ZERO), Vec3::new(0.0, 0.0, -0.25));
+        assert_eq!(rebound(v, hit, Vec3::ZERO), Vec3::new(0.0, 0.0, - 0.25));
     }
-
     #[test]
     fn reeling_an_item_requests_an_immediate_motion_update() {
         let mut item = ItemEntity {
@@ -2085,65 +2113,57 @@ mod tests {
             stuck: Vec3::ZERO,
             was_touching_water: false,
         };
-
         pull_item(&mut item, Vec3::new(0.5, 0.1, -0.2));
-
         assert!((item.velocity.x - 0.7).abs() < 1.0e-12);
         assert!((item.velocity.y - 0.1).abs() < 1.0e-12);
         assert!((item.velocity.z + 0.3).abs() < 1.0e-12);
         assert!(item.needs_sync);
     }
-
     #[test]
     fn a_flying_hook_hits_a_small_target_between_ticks() {
         let target = Aabb::new(Vec3::new(0.45, -0.1, -0.1), Vec3::new(0.7, 0.15, 0.1));
-
-        assert!(super::segment_entry(Vec3::ZERO, Vec3::new(0.8, 0.0, 0.0), target).is_some());
-        assert!(super::segment_entry(Vec3::ZERO, Vec3::new(0.4, 0.0, 0.0), target).is_none());
+        assert!(
+            super::segment_entry(Vec3::ZERO, Vec3::new(0.8, 0.0, 0.0), target).is_some()
+        );
+        assert!(
+            super::segment_entry(Vec3::ZERO, Vec3::new(0.4, 0.0, 0.0), target).is_none()
+        );
     }
-
     #[test]
     fn a_flying_hook_uses_vanillas_growing_entity_hit_margin() {
         let start = Vec3::ZERO;
         let end = Vec3::new(1.0, 0.0, 0.0);
         let target = Aabb::new(Vec3::new(0.5, 0.31, -0.1), Vec3::new(0.7, 0.5, 0.1));
-
         assert_eq!(entity_hit_margin(2), 0.0);
         assert_eq!(entity_hit_margin(8), 0.3);
         assert_eq!(
-            first_entity_hit(start, end, entity_hit_margin(8), [(1, target)]),
-            None
+            first_entity_hit(start, end, entity_hit_margin(8), [(1, target)]), None
         );
-        let within_margin = Aabb::new(Vec3::new(0.5, 0.29, -0.1), Vec3::new(0.7, 0.5, 0.1));
+        let within_margin = Aabb::new(
+            Vec3::new(0.5, 0.29, -0.1),
+            Vec3::new(0.7, 0.5, 0.1),
+        );
         assert_eq!(
             first_entity_hit(start, end, entity_hit_margin(8), [(1, within_margin)]),
             Some(1)
         );
     }
-
     #[test]
     fn a_flying_hook_does_not_hit_a_target_it_starts_inside() {
         let target = Aabb::new(Vec3::new(-0.1, -0.1, -0.1), Vec3::new(0.7, 0.15, 0.1));
-
         assert_eq!(
             first_entity_hit(Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0), 0.0, [(1, target)]),
             None
         );
     }
-
     #[test]
     fn a_flying_hook_uses_the_first_target_along_its_path() {
         let start = Vec3::ZERO;
         let end = Vec3::new(1.0, 0.0, 0.0);
         let near = Aabb::new(Vec3::new(0.45, -0.1, -0.1), Vec3::new(0.7, 0.15, 0.1));
         let far = Aabb::new(Vec3::new(0.8, -0.1, -0.1), Vec3::new(0.95, 0.15, 0.1));
-
-        assert_eq!(
-            first_entity_hit(start, end, 0.0, [(2, far), (1, near)]),
-            Some(1)
-        );
+        assert_eq!(first_entity_hit(start, end, 0.0, [(2, far), (1, near)]), Some(1));
     }
-
     #[test]
     fn bite_triggers_initial_downward_plunge_impulse() {
         for _ in 0..100 {
@@ -2152,22 +2172,18 @@ mod tests {
             hook.trigger_bite(0);
             assert!(
                 hook.velocity.y < 0.0,
-                "vertical velocity should be negative on bite, got {}",
-                hook.velocity.y
+                "vertical velocity should be negative on bite, got {}", hook.velocity.y
             );
             assert!(
-                hook.velocity.y <= -0.24 && hook.velocity.y >= -0.40,
-                "vertical velocity {} not between -0.24 and -0.40",
-                hook.velocity.y
+                hook.velocity.y <= - 0.24 && hook.velocity.y >= - 0.40,
+                "vertical velocity {} not between -0.24 and -0.40", hook.velocity.y
             );
             assert!(
-                hook.nibble >= 20 && hook.nibble <= 40,
-                "nibble {} not in 20..=40",
-                hook.nibble
+                hook.nibble >= 20 && hook.nibble <= 40, "nibble {} not in 20..=40", hook
+                .nibble
             );
         }
     }
-
     /// A minecart is pickable (`AbstractMinecart.isPickable`), so the hook
     /// meets it. The cart the owner rides is the same vehicle and is skipped.
     #[test]
@@ -2177,16 +2193,12 @@ mod tests {
         let ridden = Minecart::new(3, CartKind::Chest, Vec3::new(0.2, 0.0, 0.0));
         let boxes = super::minecart_hook_targets([&cart, &ridden].into_iter(), Some(3));
         assert_eq!(
-            first_entity_hit(Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0), 0.0, boxes),
-            Some(7)
+            first_entity_hit(Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0), 0.0, boxes), Some(7)
         );
     }
-
     /// `FishingHook.pullEntity` scales the hook-to-owner vector by 0.1.
     #[test]
     fn reeling_pulls_a_hooked_minecart_a_tenth_of_the_way() {
-        // Still cart at the origin, owner 10 east and 2 up: +1 x and +0.2 y,
-        // on top of the cart's own 0.5.
         let pulled = super::pull_hooked(
             Vec3::new(0.5, 0.0, 0.0),
             Vec3::ZERO,

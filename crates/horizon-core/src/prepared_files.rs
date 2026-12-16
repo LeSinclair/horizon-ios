@@ -27,7 +27,6 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
 };
-
 /// The file, in the prepared folder's root.
 pub const FILE_NAME: &str = "horizon-data.bin";
 /// The file it checks its preparation against.
@@ -40,32 +39,27 @@ const MAGIC: [u8; 8] = *b"HZDATA\0\0";
 const VERSION: u32 = 2;
 const HEADER: usize = 40;
 const ENTRY: usize = 24;
-
 /// Whether `name` (from the root) is a file this holds: under its folders,
 /// and not a sound (hundreds of MB, read one at a time while playing).
 fn holds_file(name: &str) -> bool {
     holds_folder(name) && !name.ends_with(".ogg")
 }
-
 /// Whether `dir` (from the root) is one of the folders this holds, or under one.
 fn holds_folder(dir: &str) -> bool {
     FOLDERS
         .iter()
         .any(|f| dir == *f || dir.strip_prefix(f).is_some_and(|r| r.starts_with('/')))
 }
-
 struct Entry {
     name: (u32, u32),
     data: (u64, u64),
 }
-
 /// An open `horizon-data.bin`.
 pub struct PreparedFiles {
     file: File,
     names: Box<str>,
     entries: Box<[Entry]>,
 }
-
 impl PreparedFiles {
     fn name(&self, entry: &Entry) -> &str {
         &self.names[entry.name.0 as usize..][..entry.name.1 as usize]
@@ -77,10 +71,7 @@ impl PreparedFiles {
     }
     /// At most the first `max` bytes of `name`, as [`PreparedFiles::read`].
     pub fn read_head(&self, name: &str, max: u64) -> Option<io::Result<Vec<u8>>> {
-        let i = self
-            .entries
-            .binary_search_by(|e| self.name(e).cmp(name))
-            .ok()?;
+        let i = self.entries.binary_search_by(|e| self.name(e).cmp(name)).ok()?;
         let (offset, len) = self.entries[i].data;
         let mut bytes = vec![0; len.min(max) as usize];
         Some(read_at(&self.file, &mut bytes, offset).map(|()| bytes))
@@ -93,10 +84,9 @@ impl PreparedFiles {
             return None;
         }
         let prefix = format!("{dir}/");
-        let start = self
-            .entries
-            .partition_point(|e| self.name(e) < prefix.as_str());
-        let names: Vec<&str> = self.entries[start..]
+        let start = self.entries.partition_point(|e| self.name(e) < prefix.as_str());
+        let names: Vec<&str> = self
+            .entries[start..]
             .iter()
             .map(|e| self.name(e))
             .take_while(|n| n.starts_with(&prefix))
@@ -105,7 +95,6 @@ impl PreparedFiles {
     }
     fn open(root: &Path) -> io::Result<Option<Self>> {
         let path = root.join(FILE_NAME);
-        // A mirror's link to another root's file.
         if fs::symlink_metadata(&path)?.file_type().is_symlink() {
             return Ok(None);
         }
@@ -113,15 +102,24 @@ impl PreparedFiles {
         let size = file.metadata()?.len();
         let mut header = [0; HEADER];
         file.read_exact(&mut header)?;
-        let u32_at = |at: usize| u32::from_le_bytes(header[at..at + 4].try_into().unwrap());
-        let u64_at = |at: usize| u64::from_le_bytes(header[at..at + 8].try_into().unwrap());
+        let u32_at = |at: usize| u32::from_le_bytes(
+            header[at..at + 4].try_into().unwrap(),
+        );
+        let u64_at = |at: usize| u64::from_le_bytes(
+            header[at..at + 8].try_into().unwrap(),
+        );
         if header[..8] != MAGIC || u32_at(8) != VERSION {
             return Ok(None);
         }
-        let (count, root_len, source_len, pool_len) =
-            (u32_at(12) as u64, u64_at(16), u64_at(24), u64_at(32));
+        let (count, root_len, source_len, pool_len) = (
+            u32_at(12) as u64,
+            u64_at(16),
+            u64_at(24),
+            u64_at(32),
+        );
         let index_len = count * ENTRY as u64;
-        let index_end = HEADER as u64 + pad(root_len) + pad(source_len) + index_len + pad(pool_len);
+        let index_end = HEADER as u64 + pad(root_len) + pad(source_len) + index_len
+            + pad(pool_len);
         if index_end > size {
             return Ok(None);
         }
@@ -160,16 +158,11 @@ impl PreparedFiles {
             names: names.into(),
             entries,
         };
-        // Every name in the pool, in strict order; every file's bytes inside the file.
         let mut last: Option<&str> = None;
         for e in files.entries.iter() {
             let (at, len) = (e.name.0 as usize, e.name.1 as usize);
             let name = files.names.get(at..at + len);
-            let in_file = e
-                .data
-                .0
-                .checked_add(e.data.1)
-                .is_some_and(|end| end <= size);
+            let in_file = e.data.0.checked_add(e.data.1).is_some_and(|end| end <= size);
             if name.is_none_or(|n| last.is_some_and(|l| l >= n)) || !in_file {
                 return Ok(None);
             }
@@ -178,7 +171,6 @@ impl PreparedFiles {
         Ok(Some(files))
     }
 }
-
 /// `root`'s file, opened once per process; `None` when it has no usable one.
 pub fn open(root: &Path) -> Option<Arc<PreparedFiles>> {
     type Opened = Vec<(PathBuf, Option<Arc<PreparedFiles>>)>;
@@ -202,32 +194,30 @@ pub fn open(root: &Path) -> Option<Arc<PreparedFiles>> {
     opened.push((root.to_owned(), files.clone()));
     files
 }
-
 /// The file holding `path` (a file or folder under a prepared root) and
 /// `path` from that root; `None` when no root above it has a usable file.
 pub fn find(path: &Path) -> Option<(Arc<PreparedFiles>, String)> {
-    path.ancestors().skip(1).find_map(|root| {
-        // Only a root holding one of the folders: no lookup for other paths.
-        let rel = path.strip_prefix(root).ok()?;
-        let rel = rel.to_str()?.replace(std::path::MAIN_SEPARATOR, "/");
-        holds_folder(&rel).then_some(())?;
-        Some((open(root)?, rel))
-    })
+    path.ancestors()
+        .skip(1)
+        .find_map(|root| {
+            let rel = path.strip_prefix(root).ok()?;
+            let rel = rel.to_str()?.replace(std::path::MAIN_SEPARATOR, "/");
+            holds_folder(&rel).then_some(())?;
+            Some((open(root)?, rel))
+        })
 }
-
 /// `path`'s bytes: from its prepared root's data file when that holds it,
 /// where a file the data file doesn't have is missing (`NotFound`, without
 /// asking the disk: a texture's `.mcmeta` or LabPBR maps, mostly absent);
 /// else from the disk.
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
     match find(path) {
-        Some((files, rel)) if holds_file(&rel) => files
-            .read(&rel)
-            .unwrap_or_else(|| Err(io::ErrorKind::NotFound.into())),
+        Some((files, rel)) if holds_file(&rel) => {
+            files.read(&rel).unwrap_or_else(|| Err(io::ErrorKind::NotFound.into()))
+        }
         _ => fs::read(path),
     }
 }
-
 /// The files under `dir` (a folder of a prepared root) and its subfolders, as
 /// `/`-separated paths from `dir` in name order, from the root's data file
 /// without listing the disk: empty when it holds none there. `None` when no
@@ -235,34 +225,54 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
 pub fn files_under(dir: &Path) -> Option<Vec<String>> {
     let (files, rel) = find(dir)?;
     let names = files.list(&rel).unwrap_or_default();
-    Some(
-        names
-            .into_iter()
-            .map(|name| name[rel.len() + 1..].to_owned())
-            .collect(),
-    )
+    Some(names.into_iter().map(|name| name[rel.len() + 1..].to_owned()).collect())
 }
-
 /// At most the first `max` bytes of `path`, from where [`read`] takes them:
 /// a header, without reading the whole file.
 pub fn read_head(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     match find(path) {
-        Some((files, rel)) if holds_file(&rel) => files
-            .read_head(&rel, max)
-            .unwrap_or_else(|| Err(io::ErrorKind::NotFound.into())),
+        Some((files, rel)) if holds_file(&rel) => {
+            files
+                .read_head(&rel, max)
+                .unwrap_or_else(|| Err(io::ErrorKind::NotFound.into()))
+        }
         _ => {
             let mut bytes = Vec::new();
-            io::Read::read_to_end(&mut io::Read::take(File::open(path)?, max), &mut bytes)?;
+            io::Read::read_to_end(
+                &mut io::Read::take(File::open(path)?, max),
+                &mut bytes,
+            )?;
             Ok(bytes)
         }
     }
 }
-
 /// [`read`] as UTF-8 text.
 pub fn read_to_string(path: &Path) -> io::Result<String> {
-    String::from_utf8(read(path)?).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+        fn mcmeta(path: &Path) -> std::ops::ControlFlow<io::Result<String>> {
+            match hz_animatica_meta::standing_in(path) {
+                Some(text) => std::ops::ControlFlow::Break(Ok(text)),
+                None => std::ops::ControlFlow::Continue(()),
+            }
+        }
+        mcmeta(path)
+    } {
+        return __horizon_mixins_return;
+    }
+    if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+        fn mcmeta(path: &Path) -> std::ops::ControlFlow<io::Result<String>> {
+            match hz_moremcmeta_meta::standing_in(path) {
+                Some(text) => std::ops::ControlFlow::Break(Ok(text)),
+                None => std::ops::ControlFlow::Continue(()),
+            }
+        }
+        mcmeta(path)
+    } {
+        return __horizon_mixins_return;
+    }
+    String::from_utf8(read(path)?)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
-
 /// Write `root`'s file from its folders: through a temporary file renamed
 /// into place, so a reader sees the old file or the new one. Nothing is
 /// written for a root without `horizon-resources.json`.
@@ -276,20 +286,15 @@ pub fn write(root: &Path) -> io::Result<()> {
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
     let pool_len: usize = files.iter().map(|(n, _, _)| n.len()).sum();
-    let data_start = HEADER as u64
-        + pad(root_bytes.len() as u64)
-        + pad(source.len() as u64)
-        + (files.len() * ENTRY) as u64
-        + pad(pool_len as u64);
+    let data_start = HEADER as u64 + pad(root_bytes.len() as u64)
+        + pad(source.len() as u64) + (files.len() * ENTRY) as u64 + pad(pool_len as u64);
     let tmp = root.join(format!("{FILE_NAME}.{}.tmp", std::process::id()));
     let result = (|| {
         let mut out = BufWriter::new(File::create(&tmp)?);
         out.write_all(&MAGIC)?;
         out.write_all(&VERSION.to_le_bytes())?;
         out.write_all(
-            &u32::try_from(files.len())
-                .map_err(io::Error::other)?
-                .to_le_bytes(),
+            &u32::try_from(files.len()).map_err(io::Error::other)?.to_le_bytes(),
         )?;
         for len in [root_bytes.len(), source.len(), pool_len] {
             out.write_all(&(len as u64).to_le_bytes())?;
@@ -307,23 +312,16 @@ pub fn write(root: &Path) -> io::Result<()> {
         }
         write_padded(
             &mut out,
-            files
-                .iter()
-                .flat_map(|(n, _, _)| n.bytes())
-                .collect::<Vec<_>>()
-                .as_slice(),
+            files.iter().flat_map(|(n, _, _)| n.bytes()).collect::<Vec<_>>().as_slice(),
         )?;
         for (_, path, len) in &files {
             let bytes = fs::read(path)?;
-            // Changed since it was listed: the offsets would be wrong.
             if bytes.len() as u64 != *len {
                 return Err(io::Error::other(format!("{} changed", path.display())));
             }
             out.write_all(&bytes)?;
         }
-        out.into_inner()
-            .map_err(io::IntoInnerError::into_error)?
-            .sync_all()?;
+        out.into_inner().map_err(io::IntoInnerError::into_error)?.sync_all()?;
         fs::rename(&tmp, root.join(FILE_NAME))
     })();
     if result.is_err() {
@@ -331,10 +329,13 @@ pub fn write(root: &Path) -> io::Result<()> {
     }
     result
 }
-
 /// The files under `dir` (named `name` from the root) this holds, with their
 /// paths and sizes.
-fn walk(dir: &Path, name: &str, out: &mut Vec<(String, PathBuf, u64)>) -> io::Result<()> {
+fn walk(
+    dir: &Path,
+    name: &str,
+    out: &mut Vec<(String, PathBuf, u64)>,
+) -> io::Result<()> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -344,7 +345,6 @@ fn walk(dir: &Path, name: &str, out: &mut Vec<(String, PathBuf, u64)>) -> io::Re
         let entry = entry?;
         let path = entry.path();
         let Some(file_name) = entry.file_name().to_str().map(str::to_owned) else {
-            // A name a reader of the file couldn't ask for: list the folder instead.
             return Err(io::Error::other(format!("{} is not UTF-8", path.display())));
         };
         let child = format!("{name}/{file_name}");
@@ -357,16 +357,13 @@ fn walk(dir: &Path, name: &str, out: &mut Vec<(String, PathBuf, u64)>) -> io::Re
     }
     Ok(())
 }
-
 fn pad(len: u64) -> u64 {
     len.next_multiple_of(8)
 }
-
 fn write_padded(out: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
     out.write_all(bytes)?;
     out.write_all(&[0; 8][..(pad(bytes.len() as u64) as usize - bytes.len())])
 }
-
 #[cfg(unix)]
 fn read_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
     std::os::unix::fs::FileExt::read_exact_at(file, buf, offset)
@@ -395,14 +392,13 @@ fn read_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
     file.seek(io::SeekFrom::Start(offset))?;
     file.read_exact(buf)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
     /// A prepared root with a few files, as `horizon-prepare` leaves it.
     fn root(tag: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("hz-prepared-{tag}-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("hz-prepared-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         for (name, bytes) in [
             (SOURCE, &b"{\"client_sha256\":\"a\"}"[..]),
@@ -411,10 +407,7 @@ mod tests {
             ("data/minecraft/tags/item/logs.json", b"[1,2,3]"),
             ("assets/minecraft/textures/block/stone.png", b"\x89PNG..."),
             ("assets/minecraft/sounds/ambient/cave1.ogg", b"OggS"),
-            (
-                "worldgen/structure/minecraft/fossil/spine_1.nbt",
-                b"\x1f\x8b",
-            ),
+            ("worldgen/structure/minecraft/fossil/spine_1.nbt", b"\x1f\x8b"),
             ("worldgen/biomes.json", b"{}"),
             ("facts.json", b"{}"),
         ] {
@@ -424,7 +417,6 @@ mod tests {
         }
         root
     }
-
     /// Every file of its folders reads back as the folder has it; the sounds
     /// and the top-level tables are left to the folder.
     #[test]
@@ -439,38 +431,26 @@ mod tests {
             "assets/minecraft/textures/block/stone.png",
         ] {
             assert_eq!(
-                files.read(name).unwrap().unwrap(),
-                fs::read(root.join(name)).unwrap()
+                files.read(name).unwrap().unwrap(), fs::read(root.join(name)).unwrap()
             );
         }
-        assert!(
-            files
-                .read("assets/minecraft/sounds/ambient/cave1.ogg")
-                .is_none()
-        );
+        assert!(files.read("assets/minecraft/sounds/ambient/cave1.ogg").is_none());
         assert!(files.read("facts.json").is_none());
         assert!(files.read("worldgen/biomes.json").is_none());
         assert_eq!(
-            files
-                .read("worldgen/structure/minecraft/fossil/spine_1.nbt")
-                .unwrap()
-                .unwrap(),
-            b"\x1f\x8b"
+            files.read("worldgen/structure/minecraft/fossil/spine_1.nbt").unwrap()
+            .unwrap(), b"\x1f\x8b"
         );
         assert!(files.read("data/minecraft/recipe/missing.json").is_none());
         assert_eq!(
             files.list("data/minecraft/recipe").unwrap(),
-            [
-                "data/minecraft/recipe/brewing/awkward.json",
-                "data/minecraft/recipe/stick.json"
-            ]
+            ["data/minecraft/recipe/brewing/awkward.json",
+            "data/minecraft/recipe/stick.json"]
         );
-        // `recipe` is not a prefix of `recipes`.
         assert!(files.list("data/minecraft/recipes").is_none());
         assert!(files.list("worldgen").is_none());
         let _ = fs::remove_dir_all(&root);
     }
-
     /// A file from another preparation, damaged, or a link from another
     /// root's mirror is not used: the folder is read instead.
     #[test]
@@ -478,43 +458,31 @@ mod tests {
         let root = root("stale");
         write(&root).unwrap();
         fs::write(root.join(SOURCE), b"{\"client_sha256\":\"b\"}").unwrap();
-        assert!(
-            PreparedFiles::open(&root).unwrap().is_none(),
-            "another preparation"
-        );
-
+        assert!(PreparedFiles::open(& root).unwrap().is_none(), "another preparation");
         write(&root).unwrap();
         let bin = root.join(FILE_NAME);
         let bytes = fs::read(&bin).unwrap();
         fs::write(&bin, &bytes[..bytes.len() - 3]).unwrap();
-        assert!(PreparedFiles::open(&root).unwrap().is_none(), "cut short");
-
+        assert!(PreparedFiles::open(& root).unwrap().is_none(), "cut short");
         write(&root).unwrap();
-        // A mirror of the root (a resource pack's, a content mod's) holding a
-        // copy of its file and its horizon-resources.json.
-        let mirror =
-            std::env::temp_dir().join(format!("hz-prepared-mirror-{}", std::process::id()));
+        let mirror = std::env::temp_dir()
+            .join(format!("hz-prepared-mirror-{}", std::process::id()));
         let _ = fs::remove_dir_all(&mirror);
         fs::create_dir_all(&mirror).unwrap();
         fs::copy(&bin, mirror.join(FILE_NAME)).unwrap();
         fs::copy(root.join(SOURCE), mirror.join(SOURCE)).unwrap();
-        assert!(
-            PreparedFiles::open(&mirror).unwrap().is_none(),
-            "another root's copy"
-        );
+        assert!(PreparedFiles::open(& mirror).unwrap().is_none(), "another root's copy");
         #[cfg(unix)]
         {
             fs::remove_file(mirror.join(FILE_NAME)).unwrap();
             std::os::unix::fs::symlink(&bin, mirror.join(FILE_NAME)).unwrap();
             assert!(
-                PreparedFiles::open(&mirror).unwrap().is_none(),
-                "another root's link"
+                PreparedFiles::open(& mirror).unwrap().is_none(), "another root's link"
             );
         }
         let _ = fs::remove_dir_all(&mirror);
         let _ = fs::remove_dir_all(&root);
     }
-
     /// A folder's files come from the file, without the disk: one added since
     /// isn't listed (as `read` doesn't find it), and a folder it holds nothing
     /// in is empty. Outside its folders, the disk is walked.
@@ -524,22 +492,20 @@ mod tests {
         write(&root).unwrap();
         fs::write(root.join("assets/minecraft/textures/block/added.png"), b"x").unwrap();
         assert_eq!(
-            files_under(&root.join("assets/minecraft/textures")).unwrap(),
+            files_under(& root.join("assets/minecraft/textures")).unwrap(),
             ["block/stone.png"]
         );
         assert_eq!(
-            files_under(&root.join("worldgen/structure")).unwrap(),
+            files_under(& root.join("worldgen/structure")).unwrap(),
             ["minecraft/fossil/spine_1.nbt"]
         );
         assert!(
-            files_under(&root.join("assets/minecraft/textures/entity"))
-                .unwrap()
-                .is_empty()
+            files_under(& root.join("assets/minecraft/textures/entity")).unwrap()
+            .is_empty()
         );
-        assert_eq!(files_under(&root.join("worldgen")), None);
+        assert_eq!(files_under(& root.join("worldgen")), None);
         let _ = fs::remove_dir_all(&root);
     }
-
     /// `find` gives the file and the path from its root for a folder under a
     /// root that has one, and nothing elsewhere.
     #[test]
@@ -550,12 +516,10 @@ mod tests {
         assert_eq!(rel, "data/minecraft/recipe");
         let (_, rel) = find(&root.join("worldgen/structure/minecraft")).unwrap();
         assert_eq!(rel, "worldgen/structure/minecraft");
-        // The top-level tables beside the structures stay on the disk.
-        assert!(find(&root.join("worldgen")).is_none());
-        assert!(find(&root.join("worldgen/biomes.json")).is_none());
+        assert!(find(& root.join("worldgen")).is_none());
+        assert!(find(& root.join("worldgen/biomes.json")).is_none());
         let _ = fs::remove_dir_all(&root);
     }
-
     /// Under a root with a file, a file it holds reads from it and a file it
     /// doesn't is missing even when the disk has one now; a file outside its
     /// folders, or a sound, reads from the disk.
@@ -565,22 +529,73 @@ mod tests {
         write(&root).unwrap();
         let stick = root.join("data/minecraft/recipe/stick.json");
         fs::write(&stick, b"changed on disk").unwrap();
-        assert_eq!(read(&stick).unwrap(), b"{\"stick\":1}");
+        assert_eq!(read(& stick).unwrap(), b"{\"stick\":1}");
         let added = root.join("assets/minecraft/textures/block/stone_n.png");
         fs::write(&added, b"added after").unwrap();
-        assert_eq!(read(&added).unwrap_err().kind(), io::ErrorKind::NotFound);
-        assert_eq!(read(&root.join("facts.json")).unwrap(), b"{}");
+        assert_eq!(read(& added).unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(read(& root.join("facts.json")).unwrap(), b"{}");
         let sound = root.join("assets/minecraft/sounds/ambient/cave1.ogg");
-        assert_eq!(read(&sound).unwrap(), b"OggS");
-        assert_eq!(read_to_string(&stick).unwrap(), "{\"stick\":1}");
-        // A header: from the file for what it holds, from the disk for the rest.
-        assert_eq!(read_head(&stick, 4).unwrap(), b"{\"st");
-        assert_eq!(read_head(&stick, 100).unwrap(), b"{\"stick\":1}");
-        assert_eq!(read_head(&sound, 2).unwrap(), b"Og");
-        assert_eq!(
-            read_head(&added, 2).unwrap_err().kind(),
-            io::ErrorKind::NotFound
-        );
+        assert_eq!(read(& sound).unwrap(), b"OggS");
+        assert_eq!(read_to_string(& stick).unwrap(), "{\"stick\":1}");
+        assert_eq!(read_head(& stick, 4).unwrap(), b"{\"st");
+        assert_eq!(read_head(& stick, 100).unwrap(), b"{\"stick\":1}");
+        assert_eq!(read_head(& sound, 2).unwrap(), b"Og");
+        assert_eq!(read_head(& added, 2).unwrap_err().kind(), io::ErrorKind::NotFound);
         let _ = fs::remove_dir_all(&root);
+    }
+}
+pub mod hz_animatica_meta {
+    use std::path::Path;
+    use std::sync::Mutex;
+    /// The changed textures: resource path (`assets/<ns>/textures/<path>.png`) and image size.
+    static TARGETS: Mutex<Vec<(String, u32, u32)>> = Mutex::new(Vec::new());
+    pub fn set(targets: Vec<(String, u32, u32)>) {
+        *TARGETS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = targets;
+    }
+    /// The stand-in text for `path` (a `.png.mcmeta`), when its texture is changed and the file
+    /// does not exist.
+    pub fn standing_in(path: &Path) -> Option<String> {
+        let text = path.to_str()?;
+        let png = text.strip_suffix(".mcmeta")?;
+        if !png.ends_with(".png") {
+            return None;
+        }
+        let targets = TARGETS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if targets.is_empty() {
+            return None;
+        }
+        let png = Path::new(png);
+        let (_, w, h) = targets.iter().find(|(t, _, _)| png.ends_with(t))?;
+        if super::read(path).is_ok() {
+            return None;
+        }
+        Some(format!(r#"{{"animation":{{"width":{w},"height":{h}}}}}"#))
+    }
+}
+pub mod hz_moremcmeta_meta {
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    static STAND_INS: Mutex<Option<HashMap<PathBuf, String>>> = Mutex::new(None);
+    pub fn set(stand_ins: HashMap<PathBuf, String>) {
+        *STAND_INS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(
+            stand_ins,
+        );
+    }
+    /// The stand-in for `path` (a `.png.mcmeta` that does not exist).
+    pub fn standing_in(path: &Path) -> Option<String> {
+        if path.extension()? != "mcmeta" {
+            return None;
+        }
+        let text = STAND_INS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()?
+            .get(path)?
+            .clone();
+        if super::read(path).is_ok() {
+            return None;
+        }
+        Some(text)
     }
 }

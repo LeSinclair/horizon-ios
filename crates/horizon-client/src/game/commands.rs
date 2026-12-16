@@ -20,7 +20,6 @@ mod test_locate;
 mod test_runs;
 mod text_commands;
 mod world_cmds;
-
 use super::{Dim, Game, Screen, chat::PLAYER_NAME};
 use horizon_client::{
     command::{
@@ -29,15 +28,12 @@ use horizon_client::{
         vanilla::{self, DIFFICULTIES},
     },
     gamerules::{self, Value},
-    items::ItemStack,
-    text::{self, Style, Text},
+    items::ItemStack, text::{self, Style, Text},
 };
 use horizon_core::{geometry::Vec3, random::RandomSource};
 use horizon_protocol::packets::play::{self, Clientbound as C};
 use horizon_world::registry::BlockStateId;
-
 pub(super) type R<T> = Result<T, CommandError>;
-
 /// An entity a selector found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Target {
@@ -83,7 +79,6 @@ pub(super) enum Target {
 fn entity_pitch(pitch: f32) -> f32 {
     (pitch % 360.0).clamp(-90.0, 90.0)
 }
-
 /// An entity of a type Horizon does not simulate: its compound lives in the
 /// entity memory (`persist.raw`), its position and rotation here.
 #[derive(Clone, Debug)]
@@ -108,11 +103,7 @@ fn texts(args: &[Text]) -> Vec<Text> {
 }
 /// Java's String.valueOf(float/double) for the values commands print.
 fn java_float(v: f64) -> String {
-    if v == v.trunc() && v.abs() < 1.0e7 {
-        format!("{v:.1}")
-    } else {
-        format!("{v}")
-    }
+    if v == v.trunc() && v.abs() < 1.0e7 { format!("{v:.1}") } else { format!("{v}") }
 }
 /// String.format(Locale.ROOT, "%.<decimals>f"): Java rounds the shortest
 /// decimal text half-up, which `{:.N}` (exact value, half-even) does not.
@@ -130,11 +121,7 @@ fn rotation_in((lo, hi): (Option<f64>, Option<f64>), angle: f32) -> bool {
     let min = wrap_degrees(lo.unwrap_or(0.0) as f32);
     let max = wrap_degrees(hi.unwrap_or(359.0) as f32);
     let angle = wrap_degrees(angle);
-    if min > max {
-        angle >= min || angle <= max
-    } else {
-        angle >= min && angle <= max
-    }
+    if min > max { angle >= min || angle <= max } else { angle >= min && angle <= max }
 }
 /// `Mth.wrapDegrees`.
 fn wrap_degrees(angle: f32) -> f32 {
@@ -147,7 +134,6 @@ fn wrap_degrees(angle: f32) -> f32 {
         wrapped
     }
 }
-
 /// The network id of a target that is no player: its entity id.
 fn non_player_entity_id(t: Target) -> Option<i32> {
     let (Target::Mob(id)
@@ -168,8 +154,7 @@ fn non_player_entity_id(t: Target) -> Option<i32> {
     | Target::Rocket(id)
     | Target::Trident(id)
     | Target::Spawner(id)
-    | Target::Cloud(id)) = t
-    else {
+    | Target::Cloud(id)) = t else {
         return None;
     };
     i32::try_from(id).ok()
@@ -178,31 +163,67 @@ impl Game<'_> {
     /// `native_player_level_change` for a level that was `from` before an experience change.
     pub(super) fn native_player_level_changed(&mut self, from: i32) {
         let to = self.experience.level;
-        if from != to
-            && !horizon_client::mod_api::mods().is_empty()
-            && let (Some(player), Some(name)) = (self.lan_acting_uuid, self.lan_acting_name.clone())
+        if from != to && !horizon_client::mod_api::mods().is_empty()
+            && let (Some(player), Some(name)) = (
+                self.lan_acting_uuid,
+                self.lan_acting_name.clone(),
+            )
         {
             self.native_player_level_change(player, &name, from, to);
         }
     }
-
     /// `PlayerXpEvent.XpChange` for a `Player.giveExperiencePoints` of `amount`
     /// points: the amount to give, or `None` when a mod cancelled it.
     pub(super) fn xp_change(&mut self, amount: i32) -> Option<i32> {
         if horizon_client::mod_api::mods().is_empty() {
             return Some(amount);
         }
-        let (Some(player), Some(name)) = (self.lan_acting_uuid, self.lan_acting_name.clone())
-        else {
+        let (Some(player), Some(name)) = (
+            self.lan_acting_uuid,
+            self.lan_acting_name.clone(),
+        ) else {
             return Some(amount);
         };
         let (mut amount, mut cancel) = (amount, false);
         self.native_player_xp_change(player, &name, &mut amount, &mut cancel);
         (!cancel).then_some(amount)
     }
-
     /// Commands.performCommand for a line without its slash.
     pub(super) fn run_command(&mut self, command: &str) -> bool {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn command_head(
+                game: &mut crate::game::Game<'_>,
+                command: &str,
+            ) -> core::ops::ControlFlow<bool> {
+                if !::horizon_client_render::mod_list::native_gate("veinminer") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                match game.veinminer_command(command) {
+                    Some(result) => core::ops::ControlFlow::Break(result),
+                    None => core::ops::ControlFlow::Continue(()),
+                }
+            }
+            command_head(&mut *self, command)
+        } {
+            return __horizon_mixins_return;
+        }
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn command_head(
+                game: &mut crate::game::Game<'_>,
+                command: &str,
+            ) -> core::ops::ControlFlow<bool> {
+                if !::horizon_client_render::mod_list::native_gate("worldedit") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                match game.worldedit_command(command) {
+                    Some(result) => core::ops::ControlFlow::Break(result),
+                    None => core::ops::ControlFlow::Continue(()),
+                }
+            }
+            command_head(&mut *self, command)
+        } {
+            return __horizon_mixins_return;
+        }
         if self.client_mod_command(command) {
             return true;
         }
@@ -228,7 +249,6 @@ impl Game<'_> {
                 self.command_failure(e.message);
             }
         }
-        // InventoryChangeTrigger fires as slots change, not on the next tick.
         if self.player.is_some() {
             self.check_inventory_trigger();
         }
@@ -265,17 +285,17 @@ impl Game<'_> {
             .unwrap_or(0);
         context.push(&input[start..cursor]);
         if cursor < input.len() {
-            context.push(
-                Text::literal(&input[cursor..])
-                    .with_color(text::RED)
-                    .underlined(),
-            );
+            context
+                .push(
+                    Text::literal(&input[cursor..]).with_color(text::RED).underlined(),
+                );
         }
-        context.push(
-            Text::translate("command.context.here", &[])
-                .with_color(text::RED)
-                .italic(),
-        );
+        context
+            .push(
+                Text::translate("command.context.here", &[])
+                    .with_color(text::RED)
+                    .italic(),
+            );
         self.command_failure(context.with_color(text::GRAY).with_style(&suggest));
     }
     /// CommandSourceStack.sendFailure: red text.
@@ -340,17 +360,15 @@ impl Game<'_> {
     /// operator when `send_command_feedback` and for a dedicated server's console when
     /// `log_admin_commands`. Queued: `send_admin_feedback` sends it.
     pub(super) fn broadcast_source_to_admins(&mut self, name: Text, message: Text) {
-        if message
-            .translation_key()
-            .is_some_and(|k| admin::QUIET.contains(&k))
-        {
+        if message.translation_key().is_some_and(|k| admin::QUIET.contains(&k)) {
             return;
         }
         let line = Text::translate("chat.type.admin", &[name, message])
             .with_color(text::GRAY)
             .italic();
         let ops = self.ui.rules.bool("send_command_feedback");
-        let console = self.options.dedicated.is_some() && self.ui.rules.bool("log_admin_commands");
+        let console = self.options.dedicated.is_some()
+            && self.ui.rules.bool("log_admin_commands");
         if ops || console {
             self.admin_feedback.push((line, ops, console));
         }
@@ -365,31 +383,26 @@ impl Game<'_> {
     pub(super) fn broadcast_to_admins(&mut self, message: Text) {
         let informs = match self.console_broadcast {
             Some(broadcast) => broadcast,
-            // While a guest acts the host's LanHost is out of `self.lan`.
             None => self.lan_acting.is_some() || self.lan.is_some(),
         };
         if !informs
-            || message
-                .translation_key()
-                .is_some_and(|k| admin::QUIET.contains(&k))
+            || message.translation_key().is_some_and(|k| admin::QUIET.contains(&k))
         {
             return;
         }
         let ops = self.ui.rules.bool("send_command_feedback");
-        // MinecraftServer.sendSystemMessage, unless the server is the source.
-        let console = self.console_broadcast.is_none()
-            && self.lan_acting.is_some()
+        let console = self.console_broadcast.is_none() && self.lan_acting.is_some()
             && self.options.dedicated.is_some()
             && self.ui.rules.bool("log_admin_commands");
         if !ops && !console {
             return;
         }
-        // getDisplayName: the entity the command runs as (`execute as`), or
-        // the server's own source, "Server".
         let who = match self.command_source.and_then(|s| s.entity) {
             Some(entity) => self.target_name(entity),
             None if self.console_broadcast.is_some() => {
-                Text::literal(if self.rcon_source { "Rcon" } else { "Server" }.to_owned())
+                Text::literal(
+                    if self.rcon_source { "Rcon" } else { "Server" }.to_owned(),
+                )
             }
             None => self.player_display_name(),
         };
@@ -405,18 +418,17 @@ impl Game<'_> {
         let Some(uuid) = self.lan_acting_uuid else {
             return self.target_name(Target::Player);
         };
-        self.target_name(Target::Player).with_component_fields(vec![
-            (
-                "click_event".into(),
-                serde_json::json!({"action": "suggest_command", "command": format!("/tell {name} ")}),
-            ),
-            (
-                "hover_event".into(),
-                serde_json::json!({"action": "show_entity", "id": "minecraft:player",
-                    "uuid": horizon_protocol::crypto::uuid_string(uuid), "name": name}),
-            ),
-            ("insertion".into(), name.into()),
-        ])
+        self.target_name(Target::Player)
+            .with_component_fields(
+                vec![
+                    ("click_event".into(), serde_json::json!({ "action" :
+                    "suggest_command", "command" : format!("/tell {name} ") }),),
+                    ("hover_event".into(), serde_json::json!({ "action" : "show_entity",
+                    "id" : "minecraft:player", "uuid" :
+                    horizon_protocol::crypto::uuid_string(uuid), "name" : name }),),
+                    ("insertion".into(), name.into()),
+                ],
+            )
     }
     fn source_position(&self) -> [f64; 3] {
         if let Some(s) = &self.command_source {
@@ -430,13 +442,11 @@ impl Game<'_> {
     /// MinecraftServer.createCommandSourceStack's position: the corner of
     /// the respawn block (`Vec3.atLowerCornerOf`).
     pub(super) fn server_position(&self) -> [f64; 3] {
-        self.spawn.map_or([0.0, 64.0, 0.0], |s| {
-            [s.x.floor(), s.y.floor(), s.z.floor()]
-        })
+        self.spawn
+            .map_or([0.0, 64.0, 0.0], |s| { [s.x.floor(), s.y.floor(), s.z.floor()] })
     }
     fn source_rotation(&self) -> [f32; 2] {
-        self.command_source
-            .map_or([self.yaw, self.pitch], |s| s.rot)
+        self.command_source.map_or([self.yaw, self.pitch], |s| s.rot)
     }
     /// LocalCoordinates use the anchored position; world coordinates the position.
     pub(super) fn resolve_coords(&self, c: &Coordinates) -> [f64; 3] {
@@ -460,10 +470,11 @@ impl Game<'_> {
         let c = self
             .coords(ctx, name)
             .ok_or_else(|| err("argument.pos.missing.int", &[]))?;
-        // BlockPos.containing(getPosition)
         let p = self.resolve_coords(&c).map(|v| v.floor() as i32);
         let dimension = self.command_source.map_or(self.dim, |s| s.dimension);
-        if dimension != self.dim || !self.world.chunks.contains_key(&(p[0] >> 4, p[2] >> 4)) {
+        if dimension != self.dim
+            || !self.world.chunks.contains_key(&(p[0] >> 4, p[2] >> 4))
+        {
             return Err(err("argument.pos.unloaded", &[]));
         }
         if p[1] < self.world.bottom_y() || p[1] >= self.world.top_y() {
@@ -477,8 +488,6 @@ impl Game<'_> {
             _ => None,
         }
     }
-    // ---- entities -------------------------------------------------------
-
     /// The level `t` is in (`Entity.level`): a server's players have their
     /// own, which need not be the one in place; everything else is in the
     /// level in place.
@@ -493,125 +502,153 @@ impl Game<'_> {
     }
     pub(super) fn target_position(&self, t: Target) -> Option<[f64; 3]> {
         match t {
-            Target::Player => self
-                .player
-                .as_ref()
-                .map(|p| [p.position.x, p.position.y, p.position.z]),
+            Target::Player => {
+                self.player.as_ref().map(|p| [p.position.x, p.position.y, p.position.z])
+            }
             Target::Guest(conn) => self.command_guest(conn).map(|g| g.position),
-            Target::Mob(id) => self
-                .mobs
-                .iter()
-                .find(|m| m.id == id)
-                .map(|m| [m.position.x, m.position.y, m.position.z]),
-            Target::Item(id) => self
-                .dropped
-                .iter()
-                .find(|i| i.id == id)
-                .map(|i| [i.position.x, i.position.y, i.position.z]),
-            Target::Orb(id) => self
-                .orbs
-                .iter()
-                .find(|o| o.id == id)
-                .map(|o| [o.position.x, o.position.y, o.position.z]),
-            Target::Projectile(id) => self
-                .creatures
-                .projectiles
-                .iter()
-                .find(|a| a.id == id)
-                .map(|a| [a.position.x, a.position.y, a.position.z]),
-            Target::Stand(id) => self
-                .armor_stands
-                .iter()
-                .find(|a| a.id == id)
-                .map(|a| [a.position.x, a.position.y, a.position.z]),
-            Target::Frame(id) => self.item_frames.iter().find(|f| f.id == id).map(|f| {
-                let (lo, hi) = f.bounds();
-                [
-                    (lo[0] + hi[0]) / 2.0,
-                    (lo[1] + hi[1]) / 2.0,
-                    (lo[2] + hi[2]) / 2.0,
-                ]
-            }),
-            Target::Painting(id) => self.paintings.iter().find(|p| p.id == id).map(|p| {
-                let (lo, hi) = p.bounds();
-                [
-                    (lo[0] + hi[0]) / 2.0,
-                    (lo[1] + hi[1]) / 2.0,
-                    (lo[2] + hi[2]) / 2.0,
-                ]
-            }),
-            Target::Boat(id) => self
-                .boats
-                .iter()
-                .find(|b| b.id == id)
-                .map(|b| [b.position.x, b.position.y, b.position.z]),
-            Target::Cart(id) => self
-                .carts
-                .iter()
-                .find(|c| c.id == id)
-                .map(|c| [c.position.x, c.position.y, c.position.z]),
-            Target::Other(id) => self
-                .others
-                .iter()
-                .find(|o| o.id == id)
-                .map(|o| [o.position.x, o.position.y, o.position.z]),
-            Target::Crystal(id) => self
-                .crystals
-                .iter()
-                .find(|c| c.id == id)
-                .map(|c| [c.position.x, c.position.y, c.position.z]),
-            Target::Dragon(id) => self
-                .dragon
-                .as_ref()
-                .filter(|d| d.id == id)
-                .map(|d| [d.position.x, d.position.y, d.position.z]),
-            Target::Tnt(id) => self
-                .tnts
-                .iter()
-                .find(|t| t.id == id)
-                .map(|t| [t.position.x, t.position.y, t.position.z]),
-            Target::Falling(id) => self
-                .falling
-                .iter()
-                .find(|f| f.id == id)
-                .map(|f| [f.position.x, f.position.y, f.position.z]),
-            Target::Rocket(id) => self
-                .rockets
-                .iter()
-                .find(|r| r.id == id)
-                .map(|r| [r.position.x, r.position.y, r.position.z]),
-            Target::Cloud(id) => self.breath_clouds.iter().find(|c| c.id == id).map(|c| c.at),
-            Target::Trident(id) => self
-                .tridents
-                .iter()
-                .find(|t| t.id == id)
-                .map(|t| [t.position.x, t.position.y, t.position.z]),
-            Target::Fangs(id) => self.fangs.list.iter().find(|f| f.id == id).map(|f| f.pos),
-            Target::Spawner(id) => self
-                .ominous_spawners
-                .iter()
-                .find(|s| s.id == id)
-                .map(|s| s.position),
+            Target::Mob(id) => {
+                self.mobs
+                    .iter()
+                    .find(|m| m.id == id)
+                    .map(|m| [m.position.x, m.position.y, m.position.z])
+            }
+            Target::Item(id) => {
+                self.dropped
+                    .iter()
+                    .find(|i| i.id == id)
+                    .map(|i| [i.position.x, i.position.y, i.position.z])
+            }
+            Target::Orb(id) => {
+                self.orbs
+                    .iter()
+                    .find(|o| o.id == id)
+                    .map(|o| [o.position.x, o.position.y, o.position.z])
+            }
+            Target::Projectile(id) => {
+                self.creatures
+                    .projectiles
+                    .iter()
+                    .find(|a| a.id == id)
+                    .map(|a| [a.position.x, a.position.y, a.position.z])
+            }
+            Target::Stand(id) => {
+                self.armor_stands
+                    .iter()
+                    .find(|a| a.id == id)
+                    .map(|a| [a.position.x, a.position.y, a.position.z])
+            }
+            Target::Frame(id) => {
+                self.item_frames
+                    .iter()
+                    .find(|f| f.id == id)
+                    .map(|f| {
+                        let (lo, hi) = f.bounds();
+                        [
+                            (lo[0] + hi[0]) / 2.0,
+                            (lo[1] + hi[1]) / 2.0,
+                            (lo[2] + hi[2]) / 2.0,
+                        ]
+                    })
+            }
+            Target::Painting(id) => {
+                self.paintings
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map(|p| {
+                        let (lo, hi) = p.bounds();
+                        [
+                            (lo[0] + hi[0]) / 2.0,
+                            (lo[1] + hi[1]) / 2.0,
+                            (lo[2] + hi[2]) / 2.0,
+                        ]
+                    })
+            }
+            Target::Boat(id) => {
+                self.boats
+                    .iter()
+                    .find(|b| b.id == id)
+                    .map(|b| [b.position.x, b.position.y, b.position.z])
+            }
+            Target::Cart(id) => {
+                self.carts
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map(|c| [c.position.x, c.position.y, c.position.z])
+            }
+            Target::Other(id) => {
+                self.others
+                    .iter()
+                    .find(|o| o.id == id)
+                    .map(|o| [o.position.x, o.position.y, o.position.z])
+            }
+            Target::Crystal(id) => {
+                self.crystals
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map(|c| [c.position.x, c.position.y, c.position.z])
+            }
+            Target::Dragon(id) => {
+                self.dragon
+                    .as_ref()
+                    .filter(|d| d.id == id)
+                    .map(|d| [d.position.x, d.position.y, d.position.z])
+            }
+            Target::Tnt(id) => {
+                self.tnts
+                    .iter()
+                    .find(|t| t.id == id)
+                    .map(|t| [t.position.x, t.position.y, t.position.z])
+            }
+            Target::Falling(id) => {
+                self.falling
+                    .iter()
+                    .find(|f| f.id == id)
+                    .map(|f| [f.position.x, f.position.y, f.position.z])
+            }
+            Target::Rocket(id) => {
+                self.rockets
+                    .iter()
+                    .find(|r| r.id == id)
+                    .map(|r| [r.position.x, r.position.y, r.position.z])
+            }
+            Target::Cloud(id) => {
+                self.breath_clouds.iter().find(|c| c.id == id).map(|c| c.at)
+            }
+            Target::Trident(id) => {
+                self.tridents
+                    .iter()
+                    .find(|t| t.id == id)
+                    .map(|t| [t.position.x, t.position.y, t.position.z])
+            }
+            Target::Fangs(id) => {
+                self.fangs.list.iter().find(|f| f.id == id).map(|f| f.pos)
+            }
+            Target::Spawner(id) => {
+                self.ominous_spawners.iter().find(|s| s.id == id).map(|s| s.position)
+            }
         }
     }
     pub(super) fn target_type(&self, t: Target) -> String {
         match t {
             Target::Player | Target::Guest(_) => "minecraft:player".into(),
-            Target::Mob(id) => self
-                .mobs
-                .iter()
-                .find(|m| m.id == id)
-                .map_or_else(String::new, |m| {
-                    horizon_client::command::args::normalize(&m.kind.id)
-                }),
+            Target::Mob(id) => {
+                self.mobs
+                    .iter()
+                    .find(|m| m.id == id)
+                    .map_or_else(
+                        String::new,
+                        |m| { horizon_client::command::args::normalize(&m.kind.id) },
+                    )
+            }
             Target::Item(_) => "minecraft:item".into(),
             Target::Orb(_) => "minecraft:experience_orb".into(),
-            Target::Projectile(id) => self
-                .creatures
-                .projectiles
-                .iter()
-                .find(|p| p.id == id)
-                .map_or_else(String::new, |p| p.kind.id().into()),
+            Target::Projectile(id) => {
+                self.creatures
+                    .projectiles
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map_or_else(String::new, |p| p.kind.id().into())
+            }
             Target::Stand(_) => "minecraft:armor_stand".into(),
             Target::Frame(id) => {
                 if self.item_frames.iter().any(|f| f.id == id && f.glow) {
@@ -621,21 +658,24 @@ impl Game<'_> {
                 }
             }
             Target::Painting(_) => "minecraft:painting".into(),
-            Target::Boat(id) => self
-                .boats
-                .iter()
-                .find(|b| b.id == id)
-                .map_or_else(|| "minecraft:oak_boat".into(), |b| b.entity_type()),
-            Target::Cart(id) => self
-                .carts
-                .iter()
-                .find(|c| c.id == id)
-                .map_or_else(|| "minecraft:minecart".into(), |c| c.kind.id().into()),
-            Target::Other(id) => self
-                .others
-                .iter()
-                .find(|o| o.id == id)
-                .map_or_else(String::new, |o| o.kind.clone()),
+            Target::Boat(id) => {
+                self.boats
+                    .iter()
+                    .find(|b| b.id == id)
+                    .map_or_else(|| "minecraft:oak_boat".into(), |b| b.entity_type())
+            }
+            Target::Cart(id) => {
+                self.carts
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map_or_else(|| "minecraft:minecart".into(), |c| c.kind.id().into())
+            }
+            Target::Other(id) => {
+                self.others
+                    .iter()
+                    .find(|o| o.id == id)
+                    .map_or_else(String::new, |o| o.kind.clone())
+            }
             Target::Crystal(_) => "minecraft:end_crystal".into(),
             Target::Dragon(_) => "minecraft:ender_dragon".into(),
             Target::Tnt(_) => "minecraft:tnt".into(),
@@ -661,17 +701,16 @@ impl Game<'_> {
                     return self.player_text(name, uuid);
                 }
                 match self.score.board.players_team(name) {
-                    // PlayerTeam.formatNameForTeam.
                     Some(team) => team.formatted_name(Text::literal(name)),
                     None => Text::literal(name),
                 }
             }
-            Target::Guest(conn) => match self.command_guest(conn) {
-                Some(g) => self.player_text(&g.name, g.uuid),
-                None => Text::empty(),
-            },
-            // ItemEntity.getName: its CustomName, else the stack's item name
-            // (`getItemName`: `minecraft:item_name`, else the item's own).
+            Target::Guest(conn) => {
+                match self.command_guest(conn) {
+                    Some(g) => self.player_text(&g.name, g.uuid),
+                    None => Text::empty(),
+                }
+            }
             Target::Item(id) => {
                 if let Some(c) = self.persist_raw(id).and_then(|r| r.get("CustomName")) {
                     return horizon_client::scoreboard::comp_text(
@@ -687,8 +726,6 @@ impl Game<'_> {
                     }
                 }
             }
-            // FallingBlockEntity.getTypeName: `entity.minecraft.falling_block_type`
-            // with the block's name.
             Target::Falling(id) => {
                 let block = self
                     .falling
@@ -699,15 +736,19 @@ impl Game<'_> {
                 let block = Text::translate(&format!("block.{block}"), &[]);
                 Text::translate("entity.minecraft.falling_block_type", &[block])
             }
-            Target::Mob(id) => self.mobs.iter().find(|m| m.id == id).map_or_else(
-                || Text::translate("entity.", &[]),
-                |m| match self.mob_team_of(m) {
-                    Some(team) => team.formatted_name(m.command_name()),
-                    None => m.command_name(),
-                },
-            ),
+            Target::Mob(id) => {
+                self.mobs
+                    .iter()
+                    .find(|m| m.id == id)
+                    .map_or_else(
+                        || Text::translate("entity.", &[]),
+                        |m| match self.mob_team_of(m) {
+                            Some(team) => team.formatted_name(m.command_name()),
+                            None => m.command_name(),
+                        },
+                    )
+            }
             other => {
-                // Entity.getDisplayName: the CustomName component, else the type.
                 let custom = match other {
                     Target::Stand(id)
                     | Target::Frame(id)
@@ -716,7 +757,9 @@ impl Game<'_> {
                     | Target::Cart(id)
                     | Target::Other(id)
                     | Target::Fangs(id)
-                    | Target::Cloud(id) => self.persist_raw(id).and_then(|r| r.get("CustomName")),
+                    | Target::Cloud(id) => {
+                        self.persist_raw(id).and_then(|r| r.get("CustomName"))
+                    }
                     _ => None,
                 };
                 if let Some(c) = custom {
@@ -747,10 +790,8 @@ impl Game<'_> {
         };
         let mut source_candidates: Vec<Target> = Vec::new();
         match (s.kind, self.command_source) {
-            // @s: the executing entity (none for a server source).
             ('s', Some(source)) => source_candidates.extend(source.entity),
             ('s', None) => source_candidates.extend(self.source_entity()),
-            // A guest in place is among the players, in join order.
             _ if self.player.is_some() && self.lan_acting.is_none() => {
                 source_candidates.push(Target::Player);
             }
@@ -760,14 +801,7 @@ impl Game<'_> {
             source_candidates.extend(self.player_candidates(s));
         }
         let source_dim = self.dim;
-        // A selector with a spatial constraint reaches the level the command
-        // runs in only; an unbounded one reaches every loaded level
-        // (EntitySelector.findEntities).
-        let dims = if s.world_limited() {
-            vec![source_dim]
-        } else {
-            self.loaded_dims()
-        };
+        let dims = if s.world_limited() { vec![source_dim] } else { self.loaded_dims() };
         let mut out: Vec<(Target, f64)> = Vec::new();
         for dim in dims {
             let back = self.enter_command_level(dim);
@@ -788,16 +822,14 @@ impl Game<'_> {
             Sort::Furthest => out.sort_by(|a, b| b.1.total_cmp(&a.1)),
             Sort::Random => {
                 for i in (1..out.len()).rev() {
-                    let j = self.world.random.next_int_bound(i as i32 + 1).unwrap_or(0) as usize;
+                    let j = self.world.random.next_int_bound(i as i32 + 1).unwrap_or(0)
+                        as usize;
                     out.swap(i, j);
                 }
             }
             Sort::Arbitrary => {}
         }
-        out.into_iter()
-            .take(s.limit.max(1))
-            .map(|(t, _)| t)
-            .collect()
+        out.into_iter().take(s.limit.max(1)).map(|(t, _)| t).collect()
     }
     /// The candidates of the level in place that pass the selector
     /// (EntitySelector.getPredicate).
@@ -815,7 +847,6 @@ impl Game<'_> {
             .filter_map(|t| {
                 let p = self.target_position(t)?;
                 let ty = self.target_type(t);
-                // type=: every positive must match, no negative may match.
                 for (want, neg) in &s.types {
                     let matches = if let Some(tag) = want.strip_prefix('#') {
                         self.entity_tag_matches(tag, &ty)
@@ -826,10 +857,8 @@ impl Game<'_> {
                         return None;
                     }
                 }
-                if !s.include_entities
-                    && !t.is_player()
-                    && s.types.iter().all(|(w, n)| *n || w != &ty)
-                    && s.kind != 'e'
+                if !s.include_entities && !t.is_player()
+                    && s.types.iter().all(|(w, n)| *n || w != &ty) && s.kind != 'e'
                     && s.kind != 'n'
                 {
                     return None;
@@ -844,14 +873,18 @@ impl Game<'_> {
                     return None;
                 }
                 let player = match t {
-                    Target::Player => Some((level, if creative { "creative" } else { "survival" })),
+                    Target::Player => {
+                        Some((level, if creative { "creative" } else { "survival" }))
+                    }
                     Target::Guest(conn) => self.guest_level_and_mode(conn),
                     _ => None,
                 };
                 if let Some((lo, hi)) = s.level
-                    && player.is_none_or(|(level, _)| {
-                        lo.is_some_and(|l| level < l) || hi.is_some_and(|h| level > h)
-                    })
+                    && player
+                        .is_none_or(|(level, _)| {
+                            lo.is_some_and(|l| level < l)
+                                || hi.is_some_and(|h| level > h)
+                        })
                 {
                     return None;
                 }
@@ -860,24 +893,18 @@ impl Game<'_> {
                         return None;
                     }
                 }
-                let d2 = (p[0] - origin[0]).powi(2)
-                    + (p[1] - origin[1]).powi(2)
+                let d2 = (p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2)
                     + (p[2] - origin[2]).powi(2);
                 if let Some((lo, hi)) = s.distance
                     && (lo.is_some_and(|l| d2 < l * l) || hi.is_some_and(|h| d2 > h * h))
                 {
                     return None;
                 }
-                // x_rotation is the pitch, y_rotation the yaw (getXRot, getYRot).
                 let [yaw, pitch] = self.target_rotation(t);
-                if let Some(range) = s.x_rotation
-                    && !rotation_in(range, pitch)
-                {
+                if let Some(range) = s.x_rotation && !rotation_in(range, pitch) {
                     return None;
                 }
-                if let Some(range) = s.y_rotation
-                    && !rotation_in(range, yaw)
-                {
+                if let Some(range) = s.y_rotation && !rotation_in(range, yaw) {
                     return None;
                 }
                 if s.delta.iter().any(Option::is_some) {
@@ -887,7 +914,6 @@ impl Game<'_> {
                             return None;
                         }
                     } else {
-                        // Unmodeled boxes retain their previous point fallback.
                         for i in 0..3 {
                             let (a, b) = (
                                 origin[i].min(origin[i] + d[i]),
@@ -910,26 +936,27 @@ impl Game<'_> {
     pub(in crate::game) fn level_candidates(&self) -> Vec<Target> {
         use super::entity::{Entity as _, entity_lists_of, for_each_entity};
         let mut candidates = Vec::new();
-        for_each_entity!(entity_lists_of!(self), entity => {
-            candidates.extend(entity.selector_target());
-        });
+        for_each_entity!(
+            entity_lists_of!(self), entity => { candidates.extend(entity
+            .selector_target()); }
+        );
         candidates.extend(self.item_frames.iter().map(|f| Target::Frame(f.id)));
         candidates.extend(self.paintings.iter().map(|p| Target::Painting(p.id)));
         candidates.extend(self.others.iter().map(|o| Target::Other(o.id)));
         candidates.extend(self.fangs.list.iter().map(|f| Target::Fangs(f.id)));
-        // The End crystals and the dragon (EndCrystal and EnderDragon
-        // are entities of their own).
         candidates.extend(self.crystals.iter().map(|c| Target::Crystal(c.id)));
         if let Some(d) = &self.dragon {
             candidates.push(Target::Dragon(d.id));
         }
         candidates.extend(self.ominous_spawners.iter().map(|s| Target::Spawner(s.id)));
-        candidates.extend(
-            self.breath_clouds
-                .iter()
-                .filter(|c| c.id != 0)
-                .map(|c| Target::Cloud(c.id)),
-        );
+        candidates
+            .extend(
+                self
+                    .breath_clouds
+                    .iter()
+                    .filter(|c| c.id != 0)
+                    .map(|c| Target::Cloud(c.id)),
+            );
         candidates
     }
     /// The loaded levels, in the order the server holds them: the
@@ -969,19 +996,20 @@ impl Game<'_> {
             Target::Spawner(id),
             Target::Cloud(id),
         ]
-        .into_iter()
-        .find(|t| self.level_holds(*t))
+            .into_iter()
+            .find(|t| self.level_holds(*t))
     }
     /// `ServerLevel.getEntity`: whether the level in place still holds the
     /// entity a target names. Discard removes mobs from lookup immediately.
     fn level_holds(&self, t: Target) -> bool {
         match t {
-            // A player is in no level of its own.
             Target::Player | Target::Guest(_) => true,
             Target::Mob(id) => self.mobs.iter().any(|m| m.id == id && !m.removed),
             Target::Item(id) => self.dropped.iter().any(|i| i.id == id),
             Target::Orb(id) => self.orbs.iter().any(|o| o.id == id),
-            Target::Projectile(id) => self.creatures.projectiles.iter().any(|p| p.id == id),
+            Target::Projectile(id) => {
+                self.creatures.projectiles.iter().any(|p| p.id == id)
+            }
             Target::Stand(id) => self.armor_stands.iter().any(|a| a.id == id),
             Target::Frame(id) => self.item_frames.iter().any(|f| f.id == id),
             Target::Painting(id) => self.paintings.iter().any(|p| p.id == id),
@@ -1027,11 +1055,18 @@ impl Game<'_> {
         None
     }
     fn entity_tag_matches(&self, tag: &str, ty: &str) -> bool {
-        let path = self.options.resources.join(format!(
-            "data/minecraft/tags/entity_type/{}.json",
-            tag.trim_start_matches("minecraft:")
-        ));
-        serde_json::from_slice::<serde_json::Value>(&std::fs::read(path).unwrap_or_default())
+        let path = self
+            .options
+            .resources
+            .join(
+                format!(
+                    "data/minecraft/tags/entity_type/{}.json", tag
+                    .trim_start_matches("minecraft:")
+                ),
+            );
+        serde_json::from_slice::<
+            serde_json::Value,
+        >(&std::fs::read(path).unwrap_or_default())
             .ok()
             .is_some_and(|v| {
                 v["values"]
@@ -1040,7 +1075,12 @@ impl Game<'_> {
             })
     }
     /// EntityArgument.getEntities / getPlayers / getEntity / getPlayer.
-    pub(super) fn entities(&mut self, ctx: &Context, name: &str, players: bool) -> R<Vec<Target>> {
+    pub(super) fn entities(
+        &mut self,
+        ctx: &Context,
+        name: &str,
+        players: bool,
+    ) -> R<Vec<Target>> {
         let Some(Arg::Entity(s)) = ctx.get(name).cloned() else {
             return Ok(vec![self.implied_player()]);
         };
@@ -1050,19 +1090,19 @@ impl Game<'_> {
             .filter(|t| !players || t.is_player())
             .collect();
         if found.is_empty() {
-            return Err(err(
-                if players {
-                    "argument.entity.notfound.player"
-                } else {
-                    "argument.entity.notfound.entity"
-                },
-                &[],
-            ));
+            return Err(
+                err(
+                    if players {
+                        "argument.entity.notfound.player"
+                    } else {
+                        "argument.entity.notfound.entity"
+                    },
+                    &[],
+                ),
+            );
         }
         Ok(found)
     }
-    // ---- dispatch -------------------------------------------------------
-
     fn execute_command(&mut self, id: &str, ctx: &Context) -> R<i32> {
         match id {
             "help" => self.cmd_help(ctx),
@@ -1071,22 +1111,24 @@ impl Game<'_> {
                 let Some(Arg::GameMode(m)) = ctx.get("gamemode") else {
                     return Ok(0);
                 };
-                self.set_default_game_mode(match m {
-                    horizon_client::command::args::GameMode::Survival => 0,
-                    horizon_client::command::args::GameMode::Creative => 1,
-                    horizon_client::command::args::GameMode::Adventure => 2,
-                    horizon_client::command::args::GameMode::Spectator => 3,
-                });
-                self.feedback(Text::translate(
-                    "commands.defaultgamemode.success",
-                    &[Text::translate(&format!("gameMode.{}", m.name()), &[])],
-                ));
+                self.set_default_game_mode(
+                    match m {
+                        horizon_client::command::args::GameMode::Survival => 0,
+                        horizon_client::command::args::GameMode::Creative => 1,
+                        horizon_client::command::args::GameMode::Adventure => 2,
+                        horizon_client::command::args::GameMode::Spectator => 3,
+                    },
+                );
+                self.feedback(
+                    Text::translate(
+                        "commands.defaultgamemode.success",
+                        &[Text::translate(&format!("gameMode.{}", m.name()), &[])],
+                    ),
+                );
                 Ok(0)
             }
             "give" => self.cmd_give(ctx),
-            "teleport.location"
-            | "teleport.destination"
-            | "teleport.targets.location"
+            "teleport.location" | "teleport.destination" | "teleport.targets.location"
             | "teleport.targets.destination" => self.cmd_teleport(id, ctx),
             id if id.starts_with("time.") => self.cmd_time(id, ctx),
             id if id.starts_with("raid.") => self.cmd_raid(id, ctx),
@@ -1108,7 +1150,9 @@ impl Game<'_> {
             "seed" => {
                 let seed = self.level.seed.to_string();
                 let value = Text::copyable(seed);
-                self.feedback_unbroadcast(Text::translate("commands.seed.success", &[value]));
+                self.feedback_unbroadcast(
+                    Text::translate("commands.seed.success", &[value]),
+                );
                 Ok(self.level.seed as i32)
             }
             "spawnpoint" => self.cmd_spawnpoint(ctx),
@@ -1151,10 +1195,11 @@ impl Game<'_> {
             "particle" => self.cmd_particle(ctx),
             id if id.starts_with("attribute.") => {
                 let result = self.cmd_attribute(id, ctx);
-                // AttributeInstance.setDirty: the entity reacts when it ticks.
                 if result.is_ok()
-                    && matches!(ctx.get("attribute"), Some(Arg::Resource(a)) if a == "minecraft:waypoint_transmit_range")
-                    && !id.ends_with("get")
+                    && matches!(
+                        ctx.get("attribute"), Some(Arg::Resource(a)) if a ==
+                        "minecraft:waypoint_transmit_range"
+                    ) && !id.ends_with("get")
                     && let Ok(t) = self.entities(ctx, "target", false)
                 {
                     let target = self.waypoint_target(t[0]);
@@ -1181,12 +1226,8 @@ impl Game<'_> {
             id if id.starts_with("bossbar.") => self.cmd_bossbar(id, ctx),
             id if id.starts_with("data.") => self.cmd_data(id, ctx),
             id if id.starts_with("tag.") => self.cmd_tag(id, ctx),
-            id if id.starts_with("scoreboard.")
-                || id.starts_with("team.")
-                || id.starts_with("trigger") =>
-            {
-                self.cmd_scoreboard(id, ctx)
-            }
+            id if id.starts_with("scoreboard.") || id.starts_with("team.")
+                || id.starts_with("trigger") => self.cmd_scoreboard(id, ctx),
             "locate.structure" | "locate.biome" => self.cmd_locate(id, ctx),
             "locate.poi" => self.cmd_locate_poi(ctx),
             "warden_spawn_tracker.clear" | "warden_spawn_tracker.set" => {
@@ -1220,7 +1261,9 @@ impl Game<'_> {
                 let usage = d.smart_usage(last, level);
                 let prefix = &command[..parse.context.range.1.min(command.len())];
                 for (_, line) in &usage {
-                    self.feedback_unbroadcast(Text::literal(format!("/{prefix} {line}")));
+                    self.feedback_unbroadcast(
+                        Text::literal(format!("/{prefix} {line}")),
+                    );
                 }
                 if usage.is_empty() {
                     self.feedback_unbroadcast(Text::literal(format!("/{prefix}")));
@@ -1234,7 +1277,6 @@ impl Game<'_> {
         if self.mode == mode {
             return false;
         }
-        // A server player's change is heard by the mods first, who may keep it.
         if let Some(uuid) = self.lan_acting_uuid {
             let name = self.acting_player_name().to_owned();
             let mut cancel = false;
@@ -1267,47 +1309,55 @@ impl Game<'_> {
         let mut count = 0;
         for t in targets {
             let mode_name = Text::translate(&format!("gameMode.{}", mode.name()), &[]);
-            // GameModeCommand.logGamemodeChange: the source's own entity.
             let own = self.source_entity() == Some(t);
             let told = !own && self.ui.rules.bool("send_command_feedback");
-            let changed = self.for_player(t, |g| {
-                if !g.set_game_mode(mode) {
-                    return false;
-                }
-                if told {
-                    g.system_message(Text::translate(
-                        "gameMode.changed",
-                        std::slice::from_ref(&mode_name),
-                    ));
-                }
-                true
-            });
+            let changed = self
+                .for_player(
+                    t,
+                    |g| {
+                        if !g.set_game_mode(mode) {
+                            return false;
+                        }
+                        if told {
+                            g.system_message(
+                                Text::translate(
+                                    "gameMode.changed",
+                                    std::slice::from_ref(&mode_name),
+                                ),
+                            );
+                        }
+                        true
+                    },
+                );
             if changed != Some(true) {
                 continue;
             }
             count += 1;
             if own {
-                self.feedback(Text::translate(
-                    "commands.gamemode.success.self",
-                    &[mode_name],
-                ));
+                self.feedback(
+                    Text::translate("commands.gamemode.success.self", &[mode_name]),
+                );
             } else {
-                self.feedback(Text::translate(
-                    "commands.gamemode.success.other",
-                    &[self.target_name(t), mode_name],
-                ));
+                self.feedback(
+                    Text::translate(
+                        "commands.gamemode.success.other",
+                        &[self.target_name(t), mode_name],
+                    ),
+                );
             }
         }
         Ok(count)
     }
     /// ItemStack.getDisplayName of one `item` with no components.
     pub(super) fn item_display_name(&self, item: &str) -> Text {
-        self.stack_display_name(&ItemStack {
-            item: item.into(),
-            count: 1,
-            damage: 0,
-            extra: None,
-        })
+        self.stack_display_name(
+            &ItemStack {
+                item: item.into(),
+                count: 1,
+                damage: 0,
+                extra: None,
+            },
+        )
     }
     /// `ItemStack.getDisplayName`: the hover name (custom name in italics,
     /// a written book's title, a potion's effect name, else the item's
@@ -1319,10 +1369,8 @@ impl Game<'_> {
         let custom = s.data().and_then(|data| data.custom_name.as_ref());
         let hover = if let Some(c) = custom {
             horizon_client::component::name_text(c)
-        } else if let Some(name) = s.data().and_then(|d| d.other("minecraft:item_name")) {
-            // `ItemStack.getItemName`: the `item_name` component wins over the
-            // item's own name (`Item.getName`), so a datapack's or a server's
-            // renaming shows here as it does on the tooltip's first line.
+        } else if let Some(name) = s.data().and_then(|d| d.other("minecraft:item_name"))
+        {
             horizon_client::component::name_text(name)
         } else if let Some(title) = s
             .data()
@@ -1332,11 +1380,8 @@ impl Game<'_> {
         {
             Text::literal(title)
         } else if matches!(
-            item,
-            "minecraft:potion"
-                | "minecraft:splash_potion"
-                | "minecraft:lingering_potion"
-                | "minecraft:tipped_arrow"
+            item, "minecraft:potion" | "minecraft:splash_potion" |
+            "minecraft:lingering_potion" | "minecraft:tipped_arrow"
         ) && s.potion().is_some()
         {
             Text::translate(
@@ -1346,12 +1391,10 @@ impl Game<'_> {
         } else if item == "minecraft:shield"
             && let Some(color) = s.data().and_then(|d| d.base_color.as_deref())
         {
-            // `ShieldItem.getName`: the banner's base colour names the shield.
             Text::translate(&format!("item.minecraft.shield.{color}"), &[])
         } else if let Some(head) = horizon_client::item_tooltip::player_head_name(s) {
             head.text()
         } else {
-            // Item.getDescriptionId: a block item's is the block's.
             let (namespace, path) = item.split_once(':').unwrap_or(("minecraft", item));
             let key = format!("item.{namespace}.{path}");
             let key = if self.pack.names.get(&key).is_some() {
@@ -1361,7 +1404,6 @@ impl Game<'_> {
             };
             Text::translate(&key, &[])
         };
-        // Component.empty().append(getHoverName()), italic for a custom name.
         let mut name = Text::empty().append(hover);
         if custom.is_some() {
             name = name.italic();
@@ -1384,8 +1426,7 @@ impl Game<'_> {
             "epic" => text::LIGHT_PURPLE,
             _ => text::WHITE,
         };
-        // HoverEvent.ShowItem: the count only when it is not one.
-        let mut shown = serde_json::json!({"action": "show_item", "id": item});
+        let mut shown = serde_json::json!({ "action" : "show_item", "id" : item });
         if s.count != 1 {
             shown["count"] = s.count.into();
         }
@@ -1394,19 +1435,22 @@ impl Game<'_> {
             .with_component_fields(vec![("hover_event".into(), shown)])
     }
     pub(super) fn item_rarity(&self, item: &str) -> String {
-        static RARITY: std::sync::OnceLock<std::collections::HashMap<String, String>> =
-            std::sync::OnceLock::new();
-        let map = RARITY.get_or_init(|| {
-            horizon_world::item_defaults::read(&self.options.resources)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|(k, c)| c["minecraft:rarity"].as_str().map(|r| (k, r.to_owned())))
-                .collect()
-        });
+        static RARITY: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
+        let map = RARITY
+            .get_or_init(|| {
+                horizon_world::item_defaults::read(&self.options.resources)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|(k, c)| {
+                        c["minecraft:rarity"].as_str().map(|r| (k, r.to_owned()))
+                    })
+                    .collect()
+            });
         map.get(item).cloned().unwrap_or_else(|| "common".into())
     }
     fn cmd_give(&mut self, ctx: &Context) -> R<i32> {
-        let Some(Arg::Item(ItemInput { id, components, .. })) = ctx.get("item").cloned() else {
+        let Some(Arg::Item(ItemInput { id, components, .. })) = ctx.get("item").cloned()
+        else {
             return Ok(0);
         };
         let (damage, extra) = match components
@@ -1420,99 +1464,99 @@ impl Game<'_> {
         let count = Self::int(ctx, "count").unwrap_or(1);
         let targets = self.entities(ctx, "targets", true)?;
         let max_stack = self.items().get(&id).map_or(64, |i| i.max_stack) as i32;
-        // A native mod's item can stack far past vanilla's 99: saturate rather
-        // than overflow on a size near i32::MAX.
         let limit = max_stack.saturating_mul(100);
         if count > limit {
-            return Err(CommandError::new(Text::translate(
-                "commands.give.failed.toomanyitems",
-                &[
-                    Text::literal(limit.to_string()),
-                    self.item_display_name(&id),
-                ],
-            )));
+            return Err(
+                CommandError::new(
+                    Text::translate(
+                        "commands.give.failed.toomanyitems",
+                        &[Text::literal(limit.to_string()), self.item_display_name(&id)],
+                    ),
+                ),
+            );
         }
-        // An air stack is empty: nothing is given (but the message still is).
         let empty = id == "minecraft:air";
         for &t in targets.iter().filter(|_| !empty) {
-            // The player's UUID, which an item they could not hold is set to.
             let conn = match t {
                 Target::Guest(conn) => Some(conn),
                 _ => self.lan_acting,
             };
             let uuid = match conn {
-                Some(conn) => self
-                    .command_guest(conn)
-                    .map(|g| horizon_client::lan::playerdata::uuid_ints(g.uuid)),
+                Some(conn) => {
+                    self.command_guest(conn)
+                        .map(|g| horizon_client::lan::playerdata::uuid_ints(g.uuid))
+                }
                 None => Some(self.level.ensure_player_uuid()),
             };
-            self.for_player(t, |g| {
-                let mut remaining = count;
-                while remaining > 0 {
-                    let size = remaining.min(max_stack);
-                    remaining -= size;
-                    let left = g.give(ItemStack {
-                        item: id.as_str().into(),
-                        count: size as u32,
-                        damage,
-                        extra: extra.clone(),
-                    });
-                    // At the player who gets them.
-                    let p = g
-                        .target_position(Target::Player)
-                        .unwrap_or(g.source_position());
-                    if let Some(rest) = left {
-                        // Inventory full: Player.createItemStackToDrop (thrown from
-                        // the eyes), then setNoPickUpDelay and setTarget(player).
-                        let eye = g.eye_position().unwrap_or([
-                            p[0],
-                            p[1] + g.target_eye_height(Target::Player),
-                            p[2],
-                        ]);
-                        g.throw_from_eyes(rest, eye, false);
-                        if let Some(item) = g.just_spawned_item() {
-                            item.thrower = None;
-                            item.pickup_delay = 0;
-                            item.target = uuid;
+            self.for_player(
+                t,
+                |g| {
+                    let mut remaining = count;
+                    while remaining > 0 {
+                        let size = remaining.min(max_stack);
+                        remaining -= size;
+                        let left = g
+                            .give(ItemStack {
+                                item: id.as_str().into(),
+                                count: size as u32,
+                                damage,
+                                extra: extra.clone(),
+                            });
+                        let p = g
+                            .target_position(Target::Player)
+                            .unwrap_or(g.source_position());
+                        if let Some(rest) = left {
+                            let eye = g
+                                .eye_position()
+                                .unwrap_or([
+                                    p[0],
+                                    p[1] + g.target_eye_height(Target::Player),
+                                    p[2],
+                                ]);
+                            g.throw_from_eyes(rest, eye, false);
+                            if let Some(item) = g.just_spawned_item() {
+                                item.thrower = None;
+                                item.pickup_delay = 0;
+                                item.target = uuid;
+                            }
+                        } else {
+                            let r = &mut g.world.random;
+                            let pitch = ((r.next_float() - r.next_float()) * 0.7 + 1.0)
+                                * 2.0;
+                            g.audio
+                                .play("minecraft:entity.item.pickup", Some(p), 0.2, pitch);
                         }
-                    } else {
-                        let r = &mut g.world.random;
-                        let pitch = ((r.next_float() - r.next_float()) * 0.7 + 1.0) * 2.0;
-                        g.audio
-                            .play("minecraft:entity.item.pickup", Some(p), 0.2, pitch);
                     }
-                }
-                // containerMenu.broadcastChanges: InventoryChangeTrigger
-                // (and its announcement) comes before the command's message.
-                if g.player.is_some() {
-                    g.check_inventory_trigger();
-                }
-            });
+                    if g.player.is_some() {
+                        g.check_inventory_trigger();
+                    }
+                },
+            );
         }
-        // The prototype stack: one item.
-        let name = self.stack_display_name(&ItemStack {
-            item: id.as_str().into(),
-            count: 1,
-            damage,
-            extra: extra.clone(),
-        });
+        let name = self
+            .stack_display_name(
+                &ItemStack {
+                    item: id.as_str().into(),
+                    count: 1,
+                    damage,
+                    extra: extra.clone(),
+                },
+            );
         let message = if targets.len() == 1 {
             Text::translate(
                 "commands.give.success.single",
-                &[
-                    Text::literal(count.to_string()),
-                    name,
-                    self.target_name(targets[0]),
-                ],
+                &[Text::literal(count.to_string()), name, self.target_name(targets[0])],
             )
         } else {
             Text::translate(
                 "commands.give.success.multiple",
-                &texts(&[
-                    Text::literal(count.to_string()),
-                    name,
-                    Text::literal(targets.len().to_string()),
-                ]),
+                &texts(
+                    &[
+                        Text::literal(count.to_string()),
+                        name,
+                        Text::literal(targets.len().to_string()),
+                    ],
+                ),
             )
         };
         self.feedback(message);
@@ -1525,8 +1569,11 @@ impl Game<'_> {
         rotation: Option<[f32; 2]>,
         turn_riders: bool,
     ) {
-        // An entity in another level is teleported in the level that holds it.
-        let _ = self.in_target_level(t, |g| g.teleport_to_in_level(t, pos, rotation, turn_riders));
+        let _ = self
+            .in_target_level(
+                t,
+                |g| g.teleport_to_in_level(t, pos, rotation, turn_riders),
+            );
     }
     pub(super) fn teleport_to_in_level(
         &mut self,
@@ -1537,28 +1584,19 @@ impl Game<'_> {
     ) {
         use super::entity::Entity;
         let from = self.target_position(t);
-        // Entity.calculatePassengerTransition compares a rider's angle with the
-        // vehicle's own, so the vehicle's angles are read before the teleport,
-        // beside its position.
         let from_rotation = self.target_rotation(t);
         let v = Vec3::new(pos[0], pos[1], pos[2]);
-        // The riders turn from the unclamped angles (calculatePassengerTransition
-        // adds their offset to the transition's, each rider's own setXRot clamps).
         let requested = rotation;
-        // PositionMoveRotation.calculateAbsolute clamps pitch before setXRot.
         let rotation = rotation.map(|[yaw, pitch]| [yaw, pitch.clamp(-90.0, 90.0)]);
         match t {
             Target::Guest(_) => {
-                self.for_player(t, |g| {
-                    g.teleport_to(Target::Player, pos, rotation, turn_riders)
-                });
+                self.for_player(
+                    t,
+                    |g| { g.teleport_to(Target::Player, pos, rotation, turn_riders) },
+                );
             }
             Target::Player => {
-                // ServerPlayer.teleport: removeVehicle before placing the player.
                 self.stop_riding();
-                // A server's player teleported within their level is placed
-                // there at once: the arrival they were waiting for elsewhere
-                // in it (whose chunks lose their tickets) is abandoned.
                 if let Some(conn) = self.lan_acting {
                     horizon_client::lan::hub::teleport_cause(Some("command"));
                     self.server_trips.retain(|trip| !trip.is(conn));
@@ -1582,8 +1620,6 @@ impl Game<'_> {
                         self.pitch = entity_pitch(pitch);
                     }
                 }
-                // A server player's teleport is told to the mods once their
-                // move is in the hub (`leave_guest`).
                 if let (Some(conn), Some(uuid), Some(name), Some(from)) = (
                     self.lan_acting,
                     self.lan_acting_uuid,
@@ -1602,16 +1638,10 @@ impl Game<'_> {
                 }
             }
             Target::Mob(id) => {
-                // Entity.teleport: stopRiding() before the entity is placed,
-                // which a command's transition always does (a command's
-                // transition is never asPassenger). A rider moved without this
-                // is seated again by the next sync, so nothing moves.
                 self.dismount_mob(id);
                 if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
                     m.position = v;
                     m.previous = v;
-                    // Entity.teleportSetPosition: setYRot, setYHeadRot, setXRot
-                    // (clamped to -90..90), then setOldRot.
                     if let Some([yaw, pitch]) = rotation {
                         if yaw.is_finite() {
                             m.yaw = yaw;
@@ -1645,7 +1675,12 @@ impl Game<'_> {
                 }
             }
             Target::Projectile(id) => {
-                if let Some(a) = self.creatures.projectiles.iter_mut().find(|a| a.id == id) {
+                if let Some(a) = self
+                    .creatures
+                    .projectiles
+                    .iter_mut()
+                    .find(|a| a.id == id)
+                {
                     a.position = v;
                     a.previous = v;
                     if let Some(r) = rotation {
@@ -1657,8 +1692,6 @@ impl Game<'_> {
                 if let Some(a) = self.armor_stands.iter_mut().find(|a| a.id == id) {
                     a.position = v;
                     a.previous = v;
-                    // Entity.teleport's stopRiding(), as for a mob: a stand a
-                    // server seats on a vehicle (a name tag hologram) leaves it.
                     a.vehicle = None;
                     if let Some(r) = rotation {
                         Entity::set_rotation(a, r);
@@ -1761,28 +1794,29 @@ impl Game<'_> {
                     c.at = pos;
                 }
             }
-            // Wall-mounted entities do not move.
             Target::Frame(_) | Target::Painting(_) => {}
         }
-        // Entity.teleportSameDimension: the riders go with their vehicle at
-        // once, by the offset it took and the turn it was given.
         if let (Some(from), Some(to)) = (from, self.target_position(t)) {
-            let placed = requested.filter(|_| turn_riders).map(|after| {
-                super::vehicle_teleport::PlacedRotation {
-                    before: from_rotation,
-                    after,
-                }
-            });
+            let placed = requested
+                .filter(|_| turn_riders)
+                .map(|after| {
+                    super::vehicle_teleport::PlacedRotation {
+                        before: from_rotation,
+                        after,
+                    }
+                });
             self.teleport_passengers(t, from, to, placed);
         }
         if self.options.dedicated.is_some()
-            && let (Some(entity), Some(from), Some(to)) =
-                (self.network_entity_id(t), from, self.target_position(t))
+            && let (Some(entity), Some(from), Some(to)) = (
+                self.network_entity_id(t),
+                from,
+                self.target_position(t),
+            )
         {
             self.native_entity_teleport(self.dim.id(), entity as u32, from, to);
         }
     }
-
     /// A server's player teleported into another level than theirs
     /// (ServerPlayer.teleport): queued to move after the command. False
     /// when `t` is not a player in another level.
@@ -1850,15 +1884,18 @@ impl Game<'_> {
         let packet = C::PlayerLookAt(play::PlayerLookAt {
             from: i32::from(from_eyes),
             target,
-            entity: entity.and_then(|(e, eyes)| {
-                Some(play::LookAtEntity {
-                    id: self.network_entity_id(e)?,
-                    anchor: i32::from(eyes),
-                })
-            }),
+            entity: entity
+                .and_then(|(e, eyes)| {
+                    Some(play::LookAtEntity {
+                        id: self.network_entity_id(e)?,
+                        anchor: i32::from(eyes),
+                    })
+                }),
         });
         match t {
-            Target::Player if self.lan_acting.is_some() => self.guest_packets.push(packet),
+            Target::Player if self.lan_acting.is_some() => {
+                self.guest_packets.push(packet)
+            }
             Target::Guest(conn) => {
                 if let Some(host) = self.lan.as_ref() {
                     host.hub.send_to(conn, &packet);
@@ -1872,30 +1909,32 @@ impl Game<'_> {
             self.entities(ctx, "targets", false)?
         } else {
             vec![
-                self.source_entity()
-                    .ok_or_else(|| err("permissions.requires.entity", &[]))?,
+                self.source_entity().ok_or_else(|| err("permissions.requires.entity", &
+                [])) ?,
             ]
         };
         if id.ends_with("destination") {
             let dest = self.entities(ctx, "destination", false)?[0];
             let (pos, level, rotation, destination_name) = self
-                .in_target_level(dest, |game| {
-                    (
-                        game.target_position(dest).unwrap_or(game.source_position()),
-                        game.target_level(dest),
-                        Some(game.target_rotation(dest).map(wrap_degrees)),
-                        game.target_name(dest),
-                    )
-                })
+                .in_target_level(
+                    dest,
+                    |game| {
+                        (
+                            game.target_position(dest).unwrap_or(game.source_position()),
+                            game.target_level(dest),
+                            Some(game.target_rotation(dest).map(wrap_degrees)),
+                            game.target_name(dest),
+                        )
+                    },
+                )
                 .ok_or_else(|| err("argument.entity.notfound.entity", &[]))?;
-            let target_name = (targets.len() == 1).then(|| {
-                self.in_target_level(targets[0], |game| game.target_name(targets[0]))
-                    .unwrap_or_else(Text::empty)
-            });
+            let target_name = (targets.len() == 1)
+                .then(|| {
+                    self.in_target_level(targets[0], |game| game.target_name(targets[0]))
+                        .unwrap_or_else(Text::empty)
+                });
             for &t in &targets {
                 if !self.teleport_across(t, level, pos, rotation, true)? {
-                    // TeleportCommand.teleportToEntity: the destination's angles,
-                    // which the riders turn to as well.
                     self.teleport_to(t, pos, rotation, true);
                 }
             }
@@ -1913,9 +1952,7 @@ impl Game<'_> {
             self.feedback(message);
             return Ok(targets.len() as i32);
         }
-        let pos = self
-            .position_arg(ctx, "location")
-            .unwrap_or(self.source_position());
+        let pos = self.position_arg(ctx, "location").unwrap_or(self.source_position());
         if !(-30_000_000.0..30_000_000.0).contains(&pos[0])
             || !(-30_000_000.0..30_000_000.0).contains(&pos[2])
             || !(-20_000_000.0..20_000_000.0).contains(&pos[1])
@@ -1923,35 +1960,34 @@ impl Game<'_> {
             return Err(err("commands.teleport.invalidPosition", &[]));
         }
         let rotation = match ctx.get("rotation") {
-            Some(Arg::Coords(c @ Coordinates::World(axes))) => Some((
-                c.rotation(self.source_rotation()),
-                [axes[0].relative, axes[1].relative],
-            )),
+            Some(Arg::Coords(c @ Coordinates::World(axes))) => {
+                Some((
+                    c.rotation(self.source_rotation()),
+                    [axes[0].relative, axes[1].relative],
+                ))
+            }
             _ => None,
         };
-        // facing: look from the new position at a location or entity.
-        let facing = self.position_arg(ctx, "facingLocation").or_else(|| {
-            let Some(Arg::Entity(_)) = ctx.get("facingEntity") else {
-                return None;
-            };
-            None
-        });
+        let facing = self
+            .position_arg(ctx, "facingLocation")
+            .or_else(|| {
+                let Some(Arg::Entity(_)) = ctx.get("facingEntity") else {
+                    return None;
+                };
+                None
+            });
         let mut facing_entity = None;
         let facing = match (facing, ctx.get("facingEntity")) {
             (Some(f), _) => Some(f),
             (None, Some(_)) => {
                 let e = self.entities(ctx, "facingEntity", false)?[0];
-                // EntityAnchorArgument.Anchor.apply: the feet, or the eyes.
                 let eyes = matches!(ctx.get("facingAnchor"), Some(Arg::Anchor(true)));
                 facing_entity = Some((e, eyes));
                 let eye_height = if eyes { self.target_eye_height(e) } else { 0.0 };
-                self.target_position(e)
-                    .map(|p| [p[0], p[1] + eye_height, p[2]])
+                self.target_position(e).map(|p| [p[0], p[1] + eye_height, p[2]])
             }
             _ => None,
         };
-        // Entity.lookAt: from the source's anchor (the feet, unless `anchored
-        // eyes`) on the teleported entity, so the eyes depend on the target.
         let anchored_eyes = self.command_source.is_some_and(|s| s.eyes);
         let look_at = |this: &Self, t: Target| {
             let f = facing?;
@@ -1962,43 +1998,39 @@ impl Game<'_> {
             };
             Some(world_cmds::look_at([pos[0], eye, pos[2]], f))
         };
-        // A server's player in another level than the source's (`execute
-        // in`, the console's Overworld) moves there (ServerPlayer.teleport
-        // into another level), after the command.
         let source_level = match self.command_source.and_then(|s| s.level) {
             Some(level) => level,
             None if self.source_entity().is_none() => super::Dim::Overworld,
             None => self.dim,
         };
-        let target_name = (targets.len() == 1).then(|| {
-            self.in_target_level(targets[0], |game| game.target_name(targets[0]))
-                .unwrap_or_else(Text::empty)
-        });
+        let target_name = (targets.len() == 1)
+            .then(|| {
+                self.in_target_level(targets[0], |game| game.target_name(targets[0]))
+                    .unwrap_or_else(Text::empty)
+            });
         for &t in &targets {
-            // `facing` teleports with the rotation unchanged (Relative.ROTATION,
-            // no turn for the riders), then LookAt.perform turns the target alone.
             let looked = look_at(self, t);
             let turn_riders = looked.is_none();
-            let rotation = looked.or_else(|| {
-                let (angles, relative) = rotation?;
-                let current = self
-                    .in_target_level(t, |game| game.target_rotation(t))
-                    .unwrap_or([0.0, 0.0]);
-                // performTeleport wraps relative deltas before calculateAbsolute
-                // adds them back; wrapping the resolved pitch changes its clamp.
-                Some(std::array::from_fn(|axis| {
-                    if relative[axis] {
-                        current[axis] + wrap_degrees(angles[axis] - current[axis])
-                    } else {
-                        wrap_degrees(angles[axis])
-                    }
-                }))
-            });
+            let rotation = looked
+                .or_else(|| {
+                    let (angles, relative) = rotation?;
+                    let current = self
+                        .in_target_level(t, |game| game.target_rotation(t))
+                        .unwrap_or([0.0, 0.0]);
+                    Some(
+                        std::array::from_fn(|axis| {
+                            if relative[axis] {
+                                current[axis] + wrap_degrees(angles[axis] - current[axis])
+                            } else {
+                                wrap_degrees(angles[axis])
+                            }
+                        }),
+                    )
+                });
             if self.teleport_across(t, source_level, pos, rotation, turn_riders)? {
                 continue;
             }
             self.teleport_to(t, pos, rotation, turn_riders);
-            // LookAt.perform after a successful teleportTo.
             if let Some(f) = facing {
                 self.send_player_look_at(t, anchored_eyes, f, facing_entity);
             }
@@ -2031,23 +2063,14 @@ impl Game<'_> {
         if clock == "minecraft:overworld" {
             self.world.day_time = total;
         } else {
-            self.ui
-                .command_clocks
-                .entry(clock.to_owned())
-                .or_default()
-                .0 = total;
+            self.ui.command_clocks.entry(clock.to_owned()).or_default().0 = total;
         }
     }
     fn command_clock_state(&mut self, clock: &str) -> &mut super::chat::WorldClock {
         if clock == "minecraft:overworld" {
             &mut self.ui.clock
         } else {
-            &mut self
-                .ui
-                .command_clocks
-                .entry(clock.to_owned())
-                .or_default()
-                .1
+            &mut self.ui.command_clocks.entry(clock.to_owned()).or_default().1
         }
     }
     /// `TimeCommand.getDefaultClock`: explicit registered clocks and dimension defaults are
@@ -2058,16 +2081,19 @@ impl Game<'_> {
             self.feedback_unbroadcast(Text::tr("commands.time.query.gametime", &[&t]));
             return Ok((t % i64::from(i32::MAX)) as i32);
         }
-        // `time of <clock>` names the clock; otherwise the dimension's default clock.
         let clock = match ctx.get("clock") {
             Some(Arg::Resource(c)) => c.clone(),
-            _ => match self.dim {
-                Dim::Overworld => "minecraft:overworld".to_owned(),
-                Dim::End => "minecraft:the_end".to_owned(),
-                Dim::Nether => {
-                    return Err(err("commands.time.no_default_clock", &[&self.dim.id()]));
+            _ => {
+                match self.dim {
+                    Dim::Overworld => "minecraft:overworld".to_owned(),
+                    Dim::End => "minecraft:the_end".to_owned(),
+                    Dim::Nether => {
+                        return Err(
+                            err("commands.time.no_default_clock", &[&self.dim.id()]),
+                        );
+                    }
                 }
-            },
+            }
         };
         let total = self.command_clock_time(&clock);
         match id {
@@ -2091,37 +2117,48 @@ impl Game<'_> {
                 };
                 let Some(m) = (clock == "minecraft:overworld")
                     .then(|| self.ui.markers.get(&marker).copied())
-                    .flatten()
-                else {
-                    return Err(err(
-                        "commands.time.no_time_marker_found",
-                        &[&marker, &clock],
-                    ));
+                    .flatten() else {
+                    return Err(
+                        err("commands.time.no_time_marker_found", &[&marker, &clock]),
+                    );
                 };
                 if m.occurs_at(total) {
-                    return Err(err(
-                        "commands.time.set.already_at_time_marker",
-                        &[&clock, &marker],
-                    ));
+                    return Err(
+                        err(
+                            "commands.time.set.already_at_time_marker",
+                            &[&clock, &marker],
+                        ),
+                    );
                 }
                 let target = m.resolve(total);
                 let mut cancel = false;
-                self.native_time_skip(self.dim.id(), total, target, "command", &mut cancel);
+                self.native_time_skip(
+                    self.dim.id(),
+                    total,
+                    target,
+                    "command",
+                    &mut cancel,
+                );
                 if !cancel {
                     self.set_command_clock_time(&clock, target);
                     self.command_clock_state(&clock).partial = 0.0;
                 }
-                self.feedback(Text::tr(
-                    "commands.time.set.time_marker",
-                    &[&clock, &marker],
-                ));
+                self.feedback(
+                    Text::tr("commands.time.set.time_marker", &[&clock, &marker]),
+                );
                 Ok((self.command_clock_time(&clock) % i64::from(i32::MAX)) as i32)
             }
             "time.add" => {
                 let t = i64::from(Self::int(ctx, "time").unwrap_or(0));
                 let target = (total + t).max(0);
                 let mut cancel = false;
-                self.native_time_skip(self.dim.id(), total, target, "command", &mut cancel);
+                self.native_time_skip(
+                    self.dim.id(),
+                    total,
+                    target,
+                    "command",
+                    &mut cancel,
+                );
                 if !cancel {
                     self.set_command_clock_time(&clock, target);
                 }
@@ -2132,24 +2169,28 @@ impl Game<'_> {
             "time.pause" | "time.resume" => {
                 let pause = id == "time.pause";
                 if self.command_clock_state(&clock).paused == pause {
-                    return Err(err(
-                        if pause {
-                            "commands.time.pause.already_paused"
-                        } else {
-                            "commands.time.pause.already_running"
-                        },
-                        &[&clock],
-                    ));
+                    return Err(
+                        err(
+                            if pause {
+                                "commands.time.pause.already_paused"
+                            } else {
+                                "commands.time.pause.already_running"
+                            },
+                            &[&clock],
+                        ),
+                    );
                 }
                 self.command_clock_state(&clock).paused = pause;
-                self.feedback(Text::tr(
-                    if pause {
-                        "commands.time.pause"
-                    } else {
-                        "commands.time.resume"
-                    },
-                    &[&clock],
-                ));
+                self.feedback(
+                    Text::tr(
+                        if pause {
+                            "commands.time.pause"
+                        } else {
+                            "commands.time.resume"
+                        },
+                        &[&clock],
+                    ),
+                );
                 Ok(1)
             }
             "time.rate" => {
@@ -2158,23 +2199,26 @@ impl Game<'_> {
                     _ => 1.0,
                 };
                 if self.command_clock_state(&clock).rate == rate {
-                    return Err(err(
-                        "commands.time.rate.already_same",
-                        &[&clock, &java_float(f64::from(rate))],
-                    ));
+                    return Err(
+                        err(
+                            "commands.time.rate.already_same",
+                            &[&clock, &java_float(f64::from(rate))],
+                        ),
+                    );
                 }
                 self.command_clock_state(&clock).rate = rate;
-                self.feedback(Text::tr(
-                    "commands.time.rate",
-                    &[&clock, &java_float(f64::from(rate))],
-                ));
+                self.feedback(
+                    Text::tr(
+                        "commands.time.rate",
+                        &[&clock, &java_float(f64::from(rate))],
+                    ),
+                );
                 Ok(1)
             }
             "time.query.time" => {
-                self.feedback_unbroadcast(Text::tr(
-                    "commands.time.query.absolute",
-                    &[&clock, &total],
-                ));
+                self.feedback_unbroadcast(
+                    Text::tr("commands.time.query.absolute", &[&clock, &total]),
+                );
                 Ok((total % i64::from(i32::MAX)) as i32)
             }
             "time.query.timeline" | "time.query.repetition" => {
@@ -2183,26 +2227,28 @@ impl Game<'_> {
                 };
                 let Some(period) = (clock == "minecraft:overworld")
                     .then(|| self.ui.timelines.get(&timeline).copied())
-                    .flatten()
-                else {
-                    return Err(err(
-                        "commands.time.wrong_timeline_for_clock",
-                        &[&timeline, &clock],
-                    ));
+                    .flatten() else {
+                    return Err(
+                        err(
+                            "commands.time.wrong_timeline_for_clock",
+                            &[&timeline, &clock],
+                        ),
+                    );
                 };
                 if id == "time.query.timeline" {
                     let ticks = period.map_or(total, |p| total.rem_euclid(p));
-                    self.feedback_unbroadcast(Text::tr(
-                        "commands.time.query.timeline",
-                        &[&timeline, &ticks],
-                    ));
+                    self.feedback_unbroadcast(
+                        Text::tr("commands.time.query.timeline", &[&timeline, &ticks]),
+                    );
                     Ok(ticks as i32)
                 } else {
                     let reps = period.map_or(0, |p| total / p);
-                    self.feedback_unbroadcast(Text::tr(
-                        "commands.time.query.timeline.repetitions",
-                        &[&timeline, &reps],
-                    ));
+                    self.feedback_unbroadcast(
+                        Text::tr(
+                            "commands.time.query.timeline.repetitions",
+                            &[&timeline, &reps],
+                        ),
+                    );
                     Ok(reps as i32)
                 }
             }
@@ -2217,7 +2263,8 @@ impl Game<'_> {
         let (key, clear, time, raining, thundering) = if ctx.has("clear") {
             (
                 "commands.weather.set.clear",
-                duration.unwrap_or_else(|| sample(12_000, 180_000, &mut self.world.random)),
+                duration
+                    .unwrap_or_else(|| sample(12_000, 180_000, &mut self.world.random)),
                 0,
                 false,
                 false,
@@ -2226,7 +2273,8 @@ impl Game<'_> {
             (
                 "commands.weather.set.rain",
                 0,
-                duration.unwrap_or_else(|| sample(12_000, 24_000, &mut self.world.random)),
+                duration
+                    .unwrap_or_else(|| sample(12_000, 24_000, &mut self.world.random)),
                 true,
                 false,
             )
@@ -2234,7 +2282,8 @@ impl Game<'_> {
             (
                 "commands.weather.set.thunder",
                 0,
-                duration.unwrap_or_else(|| sample(3_600, 15_600, &mut self.world.random)),
+                duration
+                    .unwrap_or_else(|| sample(3_600, 15_600, &mut self.world.random)),
                 true,
                 true,
             )
@@ -2254,15 +2303,8 @@ impl Game<'_> {
         self.native_thunder_change(self.dim.id(), thundering, &mut cancel_thunder);
         if cancel {
             let w = &mut self.world.weather;
-            (
-                w.clear_time,
-                w.rain_time,
-                w.thunder_time,
-                w.raining,
-                w.thundering,
-            ) = previous;
+            (w.clear_time, w.rain_time, w.thunder_time, w.raining, w.thundering) = previous;
         } else {
-            // ServerLevel.setWeatherParameters.
             let w = &mut self.world.weather;
             w.clear_time = clear;
             w.rain_time = time;
@@ -2278,34 +2320,17 @@ impl Game<'_> {
         Ok(duration.unwrap_or(-1))
     }
     pub(super) fn kill_target(&mut self, t: Target) {
-        // An entity in another level is killed in the level that holds it.
         let _ = self.in_target_level(t, |g| g.kill_target_in_level(t));
     }
     fn kill_target_in_level(&mut self, t: Target) {
-        // Entity.kill (BlockAttachedEntity.kill; ArmorStand's generic_kill hit,
-        // which bypasses its invulnerability; a vehicle is no LivingEntity):
-        // removed, then ENTITY_DIE by the entity itself. Mobs post theirs as
-        // they die, the crystal and the dragon on their own paths, and an item
-        // entity can dampen it (ItemEntity.dampensVibrations), so it is not here.
         let died = matches!(
-            t,
-            Target::Stand(_)
-                | Target::Frame(_)
-                | Target::Painting(_)
-                | Target::Boat(_)
-                | Target::Cart(_)
-                | Target::Orb(_)
-                | Target::Projectile(_)
-                | Target::Fangs(_)
-                | Target::Tnt(_)
-                | Target::Falling(_)
-                | Target::Rocket(_)
-                | Target::Trident(_)
-                | Target::Spawner(_)
-                | Target::Cloud(_)
+            t, Target::Stand(_) | Target::Frame(_) | Target::Painting(_) |
+            Target::Boat(_) | Target::Cart(_) | Target::Orb(_) | Target::Projectile(_) |
+            Target::Fangs(_) | Target::Tnt(_) | Target::Falling(_) | Target::Rocket(_) |
+            Target::Trident(_) | Target::Spawner(_) | Target::Cloud(_)
         )
-        .then(|| self.target_position(t))
-        .flatten();
+            .then(|| self.target_position(t))
+            .flatten();
         match t {
             Target::Guest(_) => {
                 self.for_player(t, |g| g.kill_target(Target::Player));
@@ -2318,8 +2343,6 @@ impl Game<'_> {
             }
             Target::Mob(id) => {
                 if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
-                    // LivingEntity.kill: a generic_kill hit of Float.MAX_VALUE,
-                    // which its death message tells.
                     if m.alive() {
                         m.record_damage(
                             horizon_client::mobs::Damage::of(
@@ -2349,15 +2372,18 @@ impl Game<'_> {
             }
             Target::Stand(id) => self.armor_stands.retain(|a| a.id != id),
             Target::Frame(id) => {
-                // ItemFrame.onKilled.
-                if let Some(frame) = self.item_frames.iter().find(|f| f.id == id).cloned() {
+                if let Some(frame) = self
+                    .item_frames
+                    .iter()
+                    .find(|f| f.id == id)
+                    .cloned()
+                {
                     self.remove_framed_map(&frame);
                 }
                 self.item_frames.retain(|f| f.id != id);
             }
             Target::Painting(id) => self.paintings.retain(|p| p.id != id),
             Target::Boat(id) => {
-                // AbstractBoat.remove: a killed boat drops its lead.
                 if let Some(i) = self.boats.iter().position(|b| b.id == id) {
                     self.release_vehicle_container(id);
                     let b = self.boats.remove(i);
@@ -2379,7 +2405,6 @@ impl Game<'_> {
             Target::Spawner(id) => self.ominous_spawners.retain(|s| s.id != id),
             Target::Cloud(id) => self.breath_clouds.retain(|c| c.id != id),
         }
-        // The orbs marked for removal are gone (Entity.kill removes them).
         self.orbs.retain(|o| o.age < u32::MAX / 2);
         if let Some(at) = died {
             self.entity_killed_event(at, false);
@@ -2394,7 +2419,6 @@ impl Game<'_> {
         };
         let mut names: Vec<Text> = Vec::new();
         for &t in &targets {
-            // The name of an entity in another level is read there.
             let name = match self.in_target_level(t, |g| g.target_name(t)) {
                 Some(name) => name,
                 None => self.target_name(t),
@@ -2418,16 +2442,10 @@ impl Game<'_> {
         let Some(Arg::Resource(kind)) = ctx.get("entity").cloned() else {
             return Ok(0);
         };
-        // ResourceArgument.getSummonableEntityType.
-        if matches!(
-            kind.as_str(),
-            "minecraft:player" | "minecraft:fishing_bobber"
-        ) {
+        if matches!(kind.as_str(), "minecraft:player" | "minecraft:fishing_bobber") {
             return Err(err("entity.not_summonable", &[&kind]));
         }
-        let pos = self
-            .position_arg(ctx, "pos")
-            .unwrap_or(self.source_position());
+        let pos = self.position_arg(ctx, "pos").unwrap_or(self.source_position());
         let block_y = pos[1].floor() as i32;
         if !(-30_000_000.0..30_000_000.0).contains(&pos[0])
             || !(-20_000_000..20_000_000).contains(&block_y)
@@ -2435,17 +2453,16 @@ impl Game<'_> {
         {
             return Err(err("commands.summon.invalidPosition", &[]));
         }
-        if self.ui.difficulty == 0 && !horizon_client::mobs::finalize::allowed_in_peaceful(&kind) {
+        if self.ui.difficulty == 0
+            && !horizon_client::mobs::finalize::allowed_in_peaceful(&kind)
+        {
             return Err(err("commands.summon.failed.peaceful", &[]));
         }
         let short = kind.trim_start_matches("minecraft:").to_owned();
         if let Some(Arg::Str(nbt)) = ctx.get("nbt").cloned() {
-            // With an NBT argument the entity is built from it, unfinalized.
             let before = self.spawned_mark();
             let name = match self.summon_with_nbt(&kind, pos, &nbt)? {
                 Some(target) => self.target_name(target),
-                // Spawned as a kind no command target stands for (primed
-                // TNT, falling blocks, projectiles): its type's name.
                 None if self.spawned_mark() != before => {
                     Text::translate(&entity_name_key(&kind), &[])
                 }
@@ -2462,30 +2479,27 @@ impl Game<'_> {
         } else {
             match short.as_str() {
                 "item" => {
-                    // An item entity needs an item; vanilla spawns an empty one that despawns.
                     return Err(err("commands.summon.failed", &[]));
                 }
                 "experience_orb" => {
-                    // `new ExperienceOrb(level, pos, Vec3.ZERO, 0)`, unstuck
-                    // like any other orb spawn.
                     let at = self.unstuck_orb(pos);
                     self.next_entity += 1;
-                    self.orbs.push(horizon_client::entities::ExperienceOrb {
-                        rotation: [0.0, 0.0],
-                        join: Default::default(),
-                        no_gravity: false,
-                        id: self.next_entity,
-                        position: Vec3::new(at[0], at[1], at[2]),
-                        previous: Vec3::new(at[0], at[1], at[2]),
-                        velocity: Vec3::new(0.0, 0.0, 0.0),
-                        value: 0,
-                        age: 0,
-                        on_ground: false,
-                        count: 1,
-                        ticks: 0,
-                        health: 5,
-                    });
-                    // tryAddFreshEntityWithPassengers refused: ERROR_DUPLICATE_UUID.
+                    self.orbs
+                        .push(horizon_client::entities::ExperienceOrb {
+                            rotation: [0.0, 0.0],
+                            join: Default::default(),
+                            no_gravity: false,
+                            id: self.next_entity,
+                            position: Vec3::new(at[0], at[1], at[2]),
+                            previous: Vec3::new(at[0], at[1], at[2]),
+                            velocity: Vec3::new(0.0, 0.0, 0.0),
+                            value: 0,
+                            age: 0,
+                            on_ground: false,
+                            count: 1,
+                            ticks: 0,
+                            health: 5,
+                        });
                     if !self.native_joins_flush(false, self.next_entity) {
                         return Err(err("commands.summon.failed.uuid", &[]));
                     }
@@ -2497,27 +2511,31 @@ impl Game<'_> {
                         pos[1].floor() as i32,
                         pos[2].floor() as i32,
                     ];
-                    if !self.lightning_strike_allowed(self.lan_acting_uuid, block, "command") {
+                    if !self
+                        .lightning_strike_allowed(self.lan_acting_uuid, block, "command")
+                    {
                         return Err(err("commands.summon.failed", &[]));
                     }
                     self.spawn_bolt(pos, false);
                     name = Text::translate("entity.minecraft.lightning_bolt", &[]);
                 }
                 "end_crystal" => {
-                    // EndCrystal's constructor takes an id from the entity
-                    // counter, and the crystal is shown with its base.
                     self.next_entity += 1;
                     let at = Vec3::new(pos[0], pos[1], pos[2]);
                     let drawn = self.world.random.next_int_bound(100_000).unwrap_or(0);
-                    self.crystals.push(super::dragon::Crystal {
-                        id: self.next_entity,
-                        position: at,
-                        show_bottom: true,
-                        time: super::dragon::Crystal::start_time(at, drawn, self.clock.still()),
-                        beam: None,
-                        invulnerable: false,
-                    });
-                    // tryAddFreshEntityWithPassengers refused: ERROR_DUPLICATE_UUID.
+                    self.crystals
+                        .push(super::dragon::Crystal {
+                            id: self.next_entity,
+                            position: at,
+                            show_bottom: true,
+                            time: super::dragon::Crystal::start_time(
+                                at,
+                                drawn,
+                                self.clock.still(),
+                            ),
+                            beam: None,
+                            invulnerable: false,
+                        });
                     if !self.native_joins_flush(false, self.next_entity) {
                         return Err(err("commands.summon.failed.uuid", &[]));
                     }
@@ -2532,12 +2550,11 @@ impl Game<'_> {
                         cart_kind,
                         Vec3::new(pos[0], pos[1], pos[2]),
                     );
-                    // SummonCommand.createEntity loads even an empty compound, so a
-                    // spawner minecart's BaseSpawner.load runs: SpawnPotentials becomes
-                    // WeightedList.of(new SpawnData()).
                     if cart.spawner.is_some() {
                         use horizon_client::mobs::spawner::{Spawner, SpawnerExt};
-                        let empty = horizon_world::nbt::Tag::Compound(Default::default());
+                        let empty = horizon_world::nbt::Tag::Compound(
+                            Default::default(),
+                        );
                         cart.spawner = Some(Box::new(Spawner::load(&empty)));
                     }
                     let id = cart.id;
@@ -2547,13 +2564,10 @@ impl Game<'_> {
                     }
                     name = Text::translate(&format!("entity.minecraft.{k}"), &[]);
                 }
-                // SummonCommand.createEntity: any other type from an empty compound.
                 _ => {
                     let before = self.spawned_mark();
                     name = match self.summon_with_nbt(&kind, pos, "{}")? {
                         Some(target) => self.target_name(target),
-                        // Spawned as a kind no command target stands for
-                        // (primed TNT, falling blocks, projectiles).
                         None if self.spawned_mark() != before => {
                             Text::translate(&entity_name_key(&kind), &[])
                         }
@@ -2571,11 +2585,8 @@ impl Game<'_> {
     fn spawned_mark(&self) -> (u32, usize) {
         (
             self.next_entity,
-            self.tnts.len()
-                + self.falling.len()
-                + self.creatures.projectiles.len()
-                + self.rockets.len()
-                + self.tridents.len(),
+            self.tnts.len() + self.falling.len() + self.creatures.projectiles.len()
+                + self.rockets.len() + self.tridents.len(),
         )
     }
     /// BlockStateArgument -> registry state.
@@ -2611,11 +2622,12 @@ impl Game<'_> {
         if strict {
             return Ok(state);
         }
-        let updated = self.with_level(|b, level, ticks| {
-            let at = horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
-            let updated = b.update_from_neighbour_shapes(level, ticks, at, state);
-            if b.is_air(updated) { state } else { updated }
-        });
+        let updated = self
+            .with_level(|b, level, ticks| {
+                let at = horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
+                let updated = b.update_from_neighbour_shapes(level, ticks, at, state);
+                if b.is_air(updated) { state } else { updated }
+            });
         let registry = self.pack.assets.registry;
         let mut descriptor = registry
             .state(updated)
@@ -2641,13 +2653,10 @@ impl Game<'_> {
         if previous == state {
             return Ok(false);
         }
-        // A different block replaces the block entity (Level.setBlock).
         let (old, new) = (
             self.res.facts().get(previous).name.clone(),
             self.res.facts().get(state).name.clone(),
         );
-        // The command clears the old block entity without its side effects
-        // (UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS); the new block gets a fresh one.
         let key = (pos[0], pos[1], pos[2]);
         if old != new {
             self.jukebox_removed(pos);
@@ -2670,11 +2679,8 @@ impl Game<'_> {
             self.level_set(pos, state)
                 .map_err(|e| CommandError::new(Text::literal(e.to_string())))?;
         }
-        // LevelChunk.setBlockState creates it when the block, not the state, is still
-        // there after onPlace: a powered hopper turns itself `enabled=false`.
         let landed = self.world.block(pos[0], pos[1], pos[2]);
-        if old != new
-            && self.res.facts().get(landed).name == new
+        if old != new && self.res.facts().get(landed).name == new
             && let Some(entity) = self.new_block_entity(&new)
         {
             self.world.block_entities.insert(key, entity);
@@ -2687,7 +2693,6 @@ impl Game<'_> {
             return Ok(0);
         };
         let state = self.block_state(&b)?;
-        // SetBlockCommand.setBlock: `ServerLevel.isDebug` fails it.
         if self.world_debug {
             return Err(err("commands.setblock.failed", &[]));
         }
@@ -2695,8 +2700,6 @@ impl Game<'_> {
         if ctx.has("keep") && current != self.world.air {
             return Err(err("commands.setblock.failed", &[]));
         }
-        // SetBlockCommand.setBlock skips placement when destruction already
-        // leaves an air state and the requested state is also air.
         let place_needed = if ctx.has("destroy") {
             self.destroy_block_dropping(pos)?;
             let remaining = self.world.block(pos[0], pos[1], pos[2]);
@@ -2715,9 +2718,6 @@ impl Game<'_> {
                 return Err(err("commands.setblock.failed", &[]));
             }
         } else if !ctx.has("strict") {
-            // ServerLevel.updateNeighboursOnBlockSet still runs when placing
-            // air was unnecessary. The unchanged air has no analog output or
-            // removal side effects, so only its neighbours need notification.
             let remaining = self.world.block(pos[0], pos[1], pos[2]);
             self.with_level(|b, level, ticks| {
                 b.update_neighbors_at(
@@ -2730,10 +2730,9 @@ impl Game<'_> {
             self.process_level_events()
                 .map_err(|e| CommandError::new(Text::literal(e.to_string())))?;
         }
-        self.feedback(Text::tr(
-            "commands.setblock.success",
-            &[&pos[0], &pos[1], &pos[2]],
-        ));
+        self.feedback(
+            Text::tr("commands.setblock.success", &[&pos[0], &pos[1], &pos[2]]),
+        );
         Ok(1)
     }
     /// `Level.destroyBlock(pos, true)` through the behaviour library: the
@@ -2776,10 +2775,7 @@ impl Game<'_> {
         };
         let rolled = self.take_loot_table(key, &tag, &mut new);
         let after = horizon_client::save::encode_block_entity(key, &new, &name);
-        // The lock is outside the model: a tag that only changes it still
-        // changes the block entity.
         let lock_changed = self.world.block_lock(key) != tag.get("lock");
-        // So is the custom name.
         let name_changed = self.load_block_name(key, &new, &tag);
         if after == before && !rolled && !lock_changed && !name_changed {
             return false;
@@ -2801,17 +2797,19 @@ impl Game<'_> {
             .get(&(key.0 >> 4, key.2 >> 4))
             .and_then(|c| c.saved.as_ref())
             .and_then(|s| s.rolled_loot.iter().find(|r| r.pos == key))
-            .cloned()
-        else {
+            .cloned() else {
             return;
         };
-        // The roll is still there only while the container holds exactly its items.
         let still_rolled = self
             .world
             .block_entities
             .get_mut(&key)
             .is_some_and(|entity| {
-                let mut tag = horizon_client::save::encode_block_entity(key, entity, name);
+                let mut tag = horizon_client::save::encode_block_entity(
+                    key,
+                    entity,
+                    name,
+                );
                 match &mut tag {
                     horizon_world::nbt::Tag::Compound(map) => rolled.restore(map),
                     _ => false,
@@ -2832,9 +2830,6 @@ impl Game<'_> {
         horizon_client::save::consume_container_loot(&mut extras, key);
         chunk.saved = Some(std::sync::Arc::new(extras));
         self.world.modified.insert((key.0 >> 4, key.2 >> 4));
-        // `ChestBlock.getMenuProvider` unpacks both halves of a double chest:
-        // the other half's table, if it still holds one, rolls too. The own roll
-        // is consumed above, so the partner's call does not come back here.
         if let Some((other, _)) = self.chest_partner(key) {
             let other_name = self
                 .res
@@ -2861,18 +2856,26 @@ impl Game<'_> {
         let table = save::text(tag.get("LootTable"))
             .and_then(|id| horizon_client_core::identifier::normalize_id(&id));
         let rolled = match (table, entity) {
-            (Some(table), BlockEntity::Chest(slots)) if slots.iter().all(Option::is_none) => {
-                let loot = structure_blocks::loot_data(&self.options.resources, &self.pack_files());
+            (
+                Some(table),
+                BlockEntity::Chest(slots),
+            ) if slots.iter().all(Option::is_none) => {
+                let loot = structure_blocks::loot_data(
+                    &self.options.resources,
+                    &self.pack_files(),
+                );
                 let at = Vec3::new(f64::from(key.0), f64::from(key.1), f64::from(key.2));
                 let biome = self.biome_name_at(at).unwrap_or_default();
-                Some(structure_blocks::roll_container(
-                    slots,
-                    loot.as_deref(),
-                    table,
-                    structure_blocks::loot_seed(tag),
-                    key,
-                    &biome,
-                ))
+                Some(
+                    structure_blocks::roll_container(
+                        slots,
+                        loot.as_deref(),
+                        table,
+                        structure_blocks::loot_seed(tag),
+                        key,
+                        &biome,
+                    ),
+                )
             }
             _ => None,
         };
@@ -2880,9 +2883,7 @@ impl Game<'_> {
             return false;
         };
         let held = |c: &horizon_client::chunk::Chunk| {
-            c.saved
-                .as_ref()
-                .is_some_and(|s| s.rolled_loot.iter().any(|r| r.pos == key))
+            c.saved.as_ref().is_some_and(|s| s.rolled_loot.iter().any(|r| r.pos == key))
         };
         if rolled.is_none() && !held(chunk) {
             return false;
@@ -2931,14 +2932,11 @@ impl Game<'_> {
         };
         let min = [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])];
         let max = [a[0].max(b[0]), a[1].max(b[1]), a[2].max(b[2])];
-        let area = (0..3)
-            .map(|i| i64::from(max[i] - min[i] + 1))
-            .product::<i64>();
+        let area = (0..3).map(|i| i64::from(max[i] - min[i] + 1)).product::<i64>();
         let limit = self.ui.rules.int("max_block_modifications");
         if area > i64::from(limit) {
             return Err(err("commands.fill.toobig", &[&limit, &area]));
         }
-        // FillCommand.fillBlocks: `ServerLevel.isDebug` fails it.
         if self.world_debug {
             return Err(err("commands.fill.failed", &[]));
         }
@@ -2952,10 +2950,7 @@ impl Game<'_> {
             ctx.has("keep"),
         );
         let mut count = 0;
-        // Whether the filter takes a state, worked out once per state: a fill visits up to 32768 blocks of a handful
-        // of states, and matching a tag is a name lookup.
-        let mut matched: std::collections::HashMap<BlockStateId, bool> =
-            std::collections::HashMap::new();
+        let mut matched: std::collections::HashMap<BlockStateId, bool> = std::collections::HashMap::new();
         let plain = !(destroy || hollow || outline);
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
@@ -2964,7 +2959,6 @@ impl Game<'_> {
                     if keep && current != air {
                         continue;
                     }
-                    // Already the block it would become: nothing to place (place_state would do nothing either).
                     if plain && current == state {
                         continue;
                     }
@@ -2981,12 +2975,8 @@ impl Game<'_> {
                             continue;
                         }
                     }
-                    let edge = x == min[0]
-                        || x == max[0]
-                        || y == min[1]
-                        || y == max[1]
-                        || z == min[2]
-                        || z == max[2];
+                    let edge = x == min[0] || x == max[0] || y == min[1] || y == max[1]
+                        || z == min[2] || z == max[2];
                     let mut affected = false;
                     if destroy && current != air {
                         self.destroy_block_dropping([x, y, z])?;
@@ -3025,7 +3015,6 @@ impl Game<'_> {
         let dmax = [dest[0] + size[0], dest[1] + size[1], dest[2] + size[2]];
         let overlap = (0..3).all(|i| dest[i] <= max[i] && dmax[i] >= min[i]);
         let moving = ctx.has("move");
-        // Mode.canOverlap: only the normal mode refuses overlapping regions.
         if !ctx.has("force") && !moving && overlap {
             return Err(err("commands.clone.overlap", &[]));
         }
@@ -3039,7 +3028,6 @@ impl Game<'_> {
                 return Err(err("argument.pos.unloaded", &[]));
             }
         }
-        // CloneCommands.clone: the destination level being a Debug world fails it.
         if self.world_debug {
             return Err(err("commands.clone.failed", &[]));
         }
@@ -3057,22 +3045,21 @@ impl Game<'_> {
                     if masked && s == air {
                         continue;
                     }
-                    if let Some(f) = &filter
-                        && !self.block_matches(f, s)
-                    {
+                    if let Some(f) = &filter && !self.block_matches(f, s) {
                         continue;
                     }
-                    copies.push((
-                        [x, y, z],
-                        [
-                            dest[0] + x - min[0],
-                            dest[1] + y - min[1],
-                            dest[2] + z - min[2],
-                        ],
-                        s,
-                        self.world.block_entities.get(&(x, y, z)).cloned(),
-                        self.world.block_names.get(&(x, y, z)).cloned(),
-                    ));
+                    copies
+                        .push((
+                            [x, y, z],
+                            [
+                                dest[0] + x - min[0],
+                                dest[1] + y - min[1],
+                                dest[2] + z - min[2],
+                            ],
+                            s,
+                            self.world.block_entities.get(&(x, y, z)).cloned(),
+                            self.world.block_names.get(&(x, y, z)).cloned(),
+                        ));
                 }
             }
         }
@@ -3082,8 +3069,6 @@ impl Game<'_> {
             }
         }
         let strict = ctx.has("strict");
-        // CloneCommands.clone sets every destination to a barrier first, so
-        // each copied state but a barrier counts as placed.
         let barrier = self.pack.assets.registry.default_state("minecraft:barrier");
         let mut count = 0;
         for (_, to, s, entity, name) in copies {
@@ -3094,7 +3079,6 @@ impl Game<'_> {
             if let Some(e) = entity {
                 let key = (to[0], to[1], to[2]);
                 self.world.block_entities.insert(key, e);
-                // The copied tag carries the custom name.
                 match name {
                     Some(name) => self.world.block_names.insert(key, name),
                     None => self.world.block_names.remove(&key),
@@ -3112,21 +3096,25 @@ impl Game<'_> {
     fn give_points(&mut self, amount: i32) {
         let e = &mut self.experience;
         let mut sound_level = None;
-        e.progress += amount as f32 / horizon_client::entities::Experience::needed(e.level) as f32;
+        e.progress
+            += amount as f32
+                / horizon_client::entities::Experience::needed(e.level) as f32;
         e.total = e.total.saturating_add(amount).clamp(0, i32::MAX);
         while e.progress < 0.0 {
-            let f = e.progress * horizon_client::entities::Experience::needed(e.level) as f32;
+            let f = e.progress
+                * horizon_client::entities::Experience::needed(e.level) as f32;
             if e.level > 0 {
                 e.level -= 1;
-                e.progress = 1.0 + f / horizon_client::entities::Experience::needed(e.level) as f32;
+                e.progress = 1.0
+                    + f / horizon_client::entities::Experience::needed(e.level) as f32;
             } else {
                 e.level = 0;
                 e.progress = 0.0;
             }
         }
         while e.progress >= 1.0 {
-            e.progress =
-                (e.progress - 1.0) * horizon_client::entities::Experience::needed(e.level) as f32;
+            e.progress = (e.progress - 1.0)
+                * horizon_client::entities::Experience::needed(e.level) as f32;
             e.level += 1;
             if e.level % 5 == 0 {
                 sound_level.get_or_insert(e.level);
@@ -3145,46 +3133,64 @@ impl Game<'_> {
         let grant = ctx.has("grant");
         let key = if grant { "grant" } else { "revoke" };
         let index = match ctx.get("advancement") {
-            Some(Arg::Resource(id)) => Some(
-                tree.find_id(id)
-                    .ok_or_else(|| err("advancement.advancementNotFound", &[id]))?,
-            ),
+            Some(Arg::Resource(id)) => {
+                Some(
+                    tree
+                        .find_id(id)
+                        .ok_or_else(|| err("advancement.advancementNotFound", &[id]))?,
+                )
+            }
             _ => None,
         };
         if let (Some(i), Some(Arg::Str(criterion))) = (index, ctx.get("criterion")) {
             let a = &tree.list[i];
             let name = super::advancements::adv_name(a);
             if !a.criteria.iter().any(|c| &c.name == criterion) {
-                return Err(CommandError::new(Text::translate(
-                    "commands.advancement.criterionNotFound",
-                    &[name, Text::literal(criterion.clone())],
-                )));
+                return Err(
+                    CommandError::new(
+                        Text::translate(
+                            "commands.advancement.criterionNotFound",
+                            &[name, Text::literal(criterion.clone())],
+                        ),
+                    ),
+                );
             }
-            // AdvancementCommands.performCriterion: each selected player's own turn.
-            let results = self.advancement_turns(&targets, |g| {
-                i32::from(if grant {
-                    g.grant_advancement(i, Some(criterion))
-                } else {
-                    g.revoke_advancement(i, Some(criterion))
-                })
-            });
+            let results = self
+                .advancement_turns(
+                    &targets,
+                    |g| {
+                        i32::from(
+                            if grant {
+                                g.grant_advancement(i, Some(criterion))
+                            } else {
+                                g.revoke_advancement(i, Some(criterion))
+                            },
+                        )
+                    },
+                );
             let (who, many) = self.advancement_subject(&results);
             let to = if many { "many" } else { "one" };
             let args = [Text::literal(criterion.clone()), name, who];
             if results.iter().map(|r| r.1).sum::<i32>() == 0 {
-                return Err(CommandError::new(Text::translate(
-                    &format!("commands.advancement.{key}.criterion.to.{to}.failure"),
-                    &args,
-                )));
+                return Err(
+                    CommandError::new(
+                        Text::translate(
+                            &format!(
+                                "commands.advancement.{key}.criterion.to.{to}.failure"
+                            ),
+                            &args,
+                        ),
+                    ),
+                );
             }
-            self.feedback(Text::translate(
-                &format!("commands.advancement.{key}.criterion.to.{to}.success"),
-                &args,
-            ));
+            self.feedback(
+                Text::translate(
+                    &format!("commands.advancement.{key}.criterion.to.{to}.success"),
+                    &args,
+                ),
+            );
             return Ok(results.iter().map(|r| r.1).sum());
         }
-        // getAdvancements: parents first (nearest up), the target, then
-        // the subtree depth first.
         let list: Vec<usize> = match index {
             None => (0..tree.list.len()).collect(),
             Some(i) => {
@@ -3211,21 +3217,24 @@ impl Game<'_> {
             }
         };
         let quiet = index.is_none();
-        // AdvancementCommands.perform: Action.perform for each selected player.
-        let results = self.advancement_turns(&targets, |g| {
-            let was_quiet = std::mem::replace(&mut g.adv.quiet, quiet);
-            let mut count = 0;
-            for &i in &list {
-                let changed = if grant {
-                    g.grant_advancement(i, None)
-                } else {
-                    g.revoke_advancement(i, None)
-                };
-                count += i32::from(changed);
-            }
-            g.adv.quiet = was_quiet;
-            count
-        });
+        let results = self
+            .advancement_turns(
+                &targets,
+                |g| {
+                    let was_quiet = std::mem::replace(&mut g.adv.quiet, quiet);
+                    let mut count = 0;
+                    for &i in &list {
+                        let changed = if grant {
+                            g.grant_advancement(i, None)
+                        } else {
+                            g.revoke_advancement(i, None)
+                        };
+                        count += i32::from(changed);
+                    }
+                    g.adv.quiet = was_quiet;
+                    count
+                },
+            );
         let total: i32 = results.iter().map(|r| r.1).sum();
         let (who, many) = self.advancement_subject(&results);
         let to = if many { "many" } else { "one" };
@@ -3236,15 +3245,21 @@ impl Game<'_> {
         };
         let args = [first, who];
         if total == 0 {
-            return Err(CommandError::new(Text::translate(
-                &format!("commands.advancement.{key}.{what}.to.{to}.failure"),
-                &args,
-            )));
+            return Err(
+                CommandError::new(
+                    Text::translate(
+                        &format!("commands.advancement.{key}.{what}.to.{to}.failure"),
+                        &args,
+                    ),
+                ),
+            );
         }
-        self.feedback(Text::translate(
-            &format!("commands.advancement.{key}.{what}.to.{to}.success"),
-            &args,
-        ));
+        self.feedback(
+            Text::translate(
+                &format!("commands.advancement.{key}.{what}.to.{to}.success"),
+                &args,
+            ),
+        );
         Ok(total)
     }
     /// Run `f` as each selected player's own turn and collect what it changed;
@@ -3254,16 +3269,17 @@ impl Game<'_> {
         targets: &[Target],
         f: impl Fn(&mut Self) -> i32,
     ) -> Vec<(Target, i32)> {
-        targets
-            .iter()
-            .map(|&t| (t, self.for_player(t, &f).unwrap_or(0)))
-            .collect()
+        targets.iter().map(|&t| (t, self.for_player(t, &f).unwrap_or(0))).collect()
     }
     /// The player argument of the advancement feedback: with the tracker's
     /// NON_ZERO elements on success and every element on failure, the one
     /// player's name, else the count (CommandResponseTracker.dispatch).
     fn advancement_subject(&self, results: &[(Target, i32)]) -> (Text, bool) {
-        let changed: Vec<Target> = results.iter().filter(|r| r.1 != 0).map(|r| r.0).collect();
+        let changed: Vec<Target> = results
+            .iter()
+            .filter(|r| r.1 != 0)
+            .map(|r| r.0)
+            .collect();
         let picked: Vec<Target> = if changed.is_empty() {
             results.iter().map(|r| r.0).collect()
         } else {
@@ -3279,34 +3295,39 @@ impl Game<'_> {
         let unit = if levels { "levels" } else { "points" };
         if ctx.has("query") {
             let target = self.entities(ctx, "target", true)?[0];
-            // ExperienceCommand.queryExperience: the target's own level or points.
             let value = self
-                .for_player(target, |g| {
-                    let e = &g.experience;
-                    if levels {
-                        e.level
-                    } else {
-                        (e.progress * horizon_client::entities::Experience::needed(e.level) as f32)
-                            as i32
-                    }
-                })
+                .for_player(
+                    target,
+                    |g| {
+                        let e = &g.experience;
+                        if levels {
+                            e.level
+                        } else {
+                            (e.progress
+                                * horizon_client::entities::Experience::needed(e.level)
+                                    as f32) as i32
+                        }
+                    },
+                )
                 .unwrap_or(0);
-            self.feedback_unbroadcast(Text::translate(
-                &format!("commands.experience.query.{unit}"),
-                &[self.target_name(target), Text::literal(value.to_string())],
-            ));
+            self.feedback_unbroadcast(
+                Text::translate(
+                    &format!("commands.experience.query.{unit}"),
+                    &[self.target_name(target), Text::literal(value.to_string())],
+                ),
+            );
             return Ok(value);
         }
         let targets = self.entities(ctx, "target", true)?;
         let amount = Self::int(ctx, "amount").unwrap_or(0);
         let add = ctx.has("add");
         let op = if add { "add" } else { "set" };
-        // Every target changes (a set of points can be refused for some).
         let changed: Vec<Target> = targets
             .iter()
             .copied()
             .filter(|&t| {
-                self.for_player(t, |g| g.change_experience(add, levels, amount)) == Some(true)
+                self.for_player(t, |g| g.change_experience(add, levels, amount))
+                    == Some(true)
             })
             .collect();
         if changed.is_empty() {
@@ -3316,10 +3337,12 @@ impl Game<'_> {
             [only] => ("single", self.target_name(only)),
             _ => ("multiple", Text::literal(changed.len().to_string())),
         };
-        self.feedback(Text::translate(
-            &format!("commands.experience.{op}.{unit}.success.{key}"),
-            &[Text::literal(amount.to_string()), who],
-        ));
+        self.feedback(
+            Text::translate(
+                &format!("commands.experience.{op}.{unit}.success.{key}"),
+                &[Text::literal(amount.to_string()), who],
+            ),
+        );
         Ok(changed.len() as i32)
     }
     /// ExperienceCommand's add and set on the player in place: false when
@@ -3328,8 +3351,6 @@ impl Game<'_> {
         let old_level = self.experience.level;
         if add {
             if levels {
-                // Player.giveExperienceLevels handles the strict negative
-                // boundary and emits the level-change hook itself.
                 self.give_levels(amount);
                 return true;
             } else if let Some(amount) = self.xp_change(amount) {
@@ -3338,7 +3359,9 @@ impl Game<'_> {
         } else if levels {
             self.experience.level = amount;
         } else {
-            let needed = horizon_client::entities::Experience::needed(self.experience.level);
+            let needed = horizon_client::entities::Experience::needed(
+                self.experience.level,
+            );
             if amount > needed - 1 {
                 return false;
             }
@@ -3360,11 +3383,10 @@ impl Game<'_> {
             };
             super::dedicated::events::record_server(
                 "gamerule",
-                serde_json::json!({
-                    "key": format!("minecraft:{}", rule.name),
-                    "valueType": value_type,
-                    "value": json,
-                }),
+                serde_json::json!(
+                    { "key" : format!("minecraft:{}", rule.name), "valueType" :
+                    value_type, "value" : json, }
+                ),
             );
         }
     }
@@ -3380,14 +3402,15 @@ impl Game<'_> {
             Some(Arg::Bool(b)) => Value::Bool(*b),
             Some(Arg::Int(i)) => Value::Int(*i),
             _ => {
-                self.feedback_unbroadcast(Text::tr(
-                    "commands.gamerule.query",
-                    &[&rule.name, &current],
-                ));
-                return Ok(match current {
-                    Value::Bool(b) => i32::from(b),
-                    Value::Int(i) => i,
-                });
+                self.feedback_unbroadcast(
+                    Text::tr("commands.gamerule.query", &[&rule.name, &current]),
+                );
+                return Ok(
+                    match current {
+                        Value::Bool(b) => i32::from(b),
+                        Value::Int(i) => i,
+                    },
+                );
             }
         };
         if current == value {
@@ -3395,10 +3418,12 @@ impl Game<'_> {
         }
         self.set_game_rule(rule, value);
         self.feedback(Text::tr("commands.gamerule.set", &[&rule.name, &value]));
-        Ok(match value {
-            Value::Bool(b) => i32::from(b),
-            Value::Int(i) => i,
-        })
+        Ok(
+            match value {
+                Value::Bool(b) => i32::from(b),
+                Value::Int(i) => i,
+            },
+        )
     }
     fn cmd_difficulty(&mut self, ctx: &Context) -> R<i32> {
         let name = |d: u8| {
@@ -3409,18 +3434,18 @@ impl Game<'_> {
         };
         let Some(i) = DIFFICULTIES.iter().position(|d| ctx.has(d)) else {
             let current = self.ui.difficulty;
-            self.feedback_unbroadcast(Text::translate(
-                "commands.difficulty.query",
-                &[name(current)],
-            ));
+            self.feedback_unbroadcast(
+                Text::translate("commands.difficulty.query", &[name(current)]),
+            );
             return Ok(i32::from(current));
         };
         let i = i as u8;
         if self.ui.difficulty == i {
-            return Err(CommandError::new(Text::translate(
-                "commands.difficulty.failure",
-                &[name(i)],
-            )));
+            return Err(
+                CommandError::new(
+                    Text::translate("commands.difficulty.failure", &[name(i)]),
+                ),
+            );
         }
         self.set_difficulty_forced(i);
         self.feedback(Text::translate("commands.difficulty.success", &[name(i)]));
@@ -3430,18 +3455,16 @@ impl Game<'_> {
     pub(super) fn set_difficulty_forced(&mut self, i: u8) {
         let from = self.ui.difficulty;
         self.ui.difficulty = i;
-        // The level data holds the world's difficulty: it survives the
-        // reopen, so it follows the command.
         self.level.set_difficulty(i);
         self.sync_rules();
-        // MinecraftServer.setDifficulty: every player, guests included, is
-        // sent the new difficulty.
         if let Some(host) = self.lan.as_ref() {
             host.hub
-                .broadcast(&C::ChangeDifficulty(play::ChangeDifficulty {
-                    difficulty: i32::from(i),
-                    locked: self.level.difficulty_locked,
-                }));
+                .broadcast(
+                    &C::ChangeDifficulty(play::ChangeDifficulty {
+                        difficulty: i32::from(i),
+                        locked: self.level.difficulty_locked,
+                    }),
+                );
         }
         if from != i {
             let (from, to) = difficulty_names(from, i);
@@ -3458,11 +3481,7 @@ impl Game<'_> {
             self.block_pos_arg(ctx, "pos")?
         } else {
             let p = self.source_position();
-            [
-                p[0].floor() as i32,
-                p[1].floor() as i32,
-                p[2].floor() as i32,
-            ]
+            [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]
         };
         let rot = match ctx.get("rotation") {
             Some(Arg::Coords(c)) => c.rotation(self.source_rotation()),
@@ -3470,42 +3489,44 @@ impl Game<'_> {
         };
         let yaw = ((rot[0] + 180.0).rem_euclid(360.0)) - 180.0;
         let pitch = rot[1].clamp(-90.0, 90.0);
-        // SetSpawnCommand: a forced point in the source's level, for each target.
         let level = self.dim;
         for &t in &targets {
-            self.for_player(t, |g| {
-                let mut cancel = false;
-                if let (Some(player), Some(name)) = (g.lan_acting_uuid, g.lan_acting_name.clone()) {
-                    g.native_player_spawn_point_set(
-                        player,
-                        &name,
-                        level.id(),
+            self.for_player(
+                t,
+                |g| {
+                    let mut cancel = false;
+                    if let (Some(player), Some(name)) = (
+                        g.lan_acting_uuid,
+                        g.lan_acting_name.clone(),
+                    ) {
+                        g.native_player_spawn_point_set(
+                            player,
+                            &name,
+                            level.id(),
+                            pos,
+                            "command",
+                            &mut cancel,
+                        );
+                    }
+                    if cancel {
+                        return;
+                    }
+                    g.spawn = None;
+                    g.respawn_config = Some(super::respawn_anchor::RespawnConfig {
+                        dim: level,
                         pos,
-                        "command",
-                        &mut cancel,
-                    );
-                }
-                if cancel {
-                    return;
-                }
-                g.spawn = None;
-                g.respawn_config = Some(super::respawn_anchor::RespawnConfig {
-                    dim: level,
-                    pos,
-                    yaw,
-                    forced: true,
-                });
-            });
+                        yaw,
+                        forced: true,
+                    });
+                },
+            );
         }
         let dim = Text::literal(self.dim.id());
         let p = pos.map(|v| Text::literal(v.to_string()));
         let mut args = vec![
-            p[0].clone(),
-            p[1].clone(),
-            p[2].clone(),
+            p[0].clone(), p[1].clone(), p[2].clone(),
             Text::literal(java_float(f64::from(yaw))),
-            Text::literal(java_float(f64::from(pitch))),
-            dim,
+            Text::literal(java_float(f64::from(pitch))), dim,
         ];
         let key = if targets.len() == 1 {
             args.push(self.target_name(targets[0]));
@@ -3522,30 +3543,28 @@ impl Game<'_> {
             self.block_pos_arg(ctx, "pos")?
         } else {
             let p = self.source_position();
-            [
-                p[0].floor() as i32,
-                p[1].floor() as i32,
-                p[2].floor() as i32,
-            ]
+            [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]
         };
         let rot = match ctx.get("rotation") {
             Some(Arg::Coords(c)) => c.rotation(self.source_rotation()),
             _ => [0.0, 0.0],
         };
-        // LevelData.setRespawnData: the world's spawn (level.dat `spawn`).
         let old = self.level.world_spawn.replace(pos);
         self.level.world_spawn_angle = rot;
         self.native_spawn_change(pos, rot);
-        // A player whose fallback is the world spawn (no spawnpoint of its
-        // own; a bed or an anchor that is gone falls back to it) respawns at
-        // the new one.
-        let floor = |s: Vec3| [s.x.floor() as i32, s.y.floor() as i32, s.z.floor() as i32];
+        let floor = |s: Vec3| [
+            s.x.floor() as i32,
+            s.y.floor() as i32,
+            s.z.floor() as i32,
+        ];
         if self.spawn.map(floor) == old {
-            self.spawn = Some(Vec3::new(
-                f64::from(pos[0]) + 0.5,
-                f64::from(pos[1]),
-                f64::from(pos[2]) + 0.5,
-            ));
+            self.spawn = Some(
+                Vec3::new(
+                    f64::from(pos[0]) + 0.5,
+                    f64::from(pos[1]),
+                    f64::from(pos[2]) + 0.5,
+                ),
+            );
         }
         let args = [
             Text::literal(pos[0].to_string()),
@@ -3578,7 +3597,11 @@ impl Game<'_> {
     }
     /// `ItemPredicateArgument`: the item test and its `[...]` component
     /// tests (presence, `=` equality, `!` negation, `|` alternatives).
-    pub(super) fn stack_matches(&self, predicate: &ItemInput, stack: &ItemStack) -> bool {
+    pub(super) fn stack_matches(
+        &self,
+        predicate: &ItemInput,
+        stack: &ItemStack,
+    ) -> bool {
         if !self.item_matches(predicate, &stack.item) {
             return false;
         }
@@ -3622,7 +3645,6 @@ impl Game<'_> {
                     }
                 }
                 Some('~') => {
-                    // Sub-predicates: `count` and component predicates.
                     let value = horizon_world::nbt::parse_snbt(term[split + 1..].trim())
                         .ok()
                         .map(|(t, _)| t);
@@ -3632,9 +3654,7 @@ impl Game<'_> {
                             match &v {
                                 horizon_world::nbt::Tag::Compound(_) => {
                                     let get = |k: &str| match v.get(k) {
-                                        Some(horizon_world::nbt::Tag::Int(i)) => {
-                                            Some(i64::from(*i))
-                                        }
+                                        Some(horizon_world::nbt::Tag::Int(i)) => Some(i64::from(*i)),
                                         _ => None,
                                     };
                                     get("min").is_none_or(|m| n >= m)
@@ -3644,9 +3664,12 @@ impl Game<'_> {
                                 _ => false,
                             }
                         }
-                        (_, Some(v)) => present.is_some_and(|have| {
-                            horizon_client::nbt_path::compare_nbt(&v, Some(have))
-                        }),
+                        (_, Some(v)) => {
+                            present
+                                .is_some_and(|have| {
+                                    horizon_client::nbt_path::compare_nbt(&v, Some(have))
+                                })
+                        }
                         _ => false,
                     }
                 }
@@ -3667,16 +3690,17 @@ impl Game<'_> {
         };
         let predicate = match ctx.get("item") {
             Some(Arg::Item(i)) => i.clone(),
-            _ => ItemInput {
-                id: "*".into(),
-                tag: false,
-                any: true,
-                components: None,
-            },
+            _ => {
+                ItemInput {
+                    id: "*".into(),
+                    tag: false,
+                    any: true,
+                    components: None,
+                }
+            }
         };
         let max = Self::int(ctx, "maxCount").unwrap_or(-1);
         let counting = max == 0;
-        // ClearInventoryCommands.clearInventory: each player on their own.
         let mut removed = 0i32;
         let mut found = Vec::new();
         for &t in &targets {
@@ -3689,24 +3713,30 @@ impl Game<'_> {
             }
         }
         if removed == 0 {
-            return Err(if targets.len() == 1 {
-                CommandError::new(Text::translate(
-                    "clear.failed.single",
-                    &[self.target_name(targets[0])],
-                ))
-            } else {
-                err("clear.failed.multiple", &[&targets.len()])
-            });
+            return Err(
+                if targets.len() == 1 {
+                    CommandError::new(
+                        Text::translate(
+                            "clear.failed.single",
+                            &[self.target_name(targets[0])],
+                        ),
+                    )
+                } else {
+                    err("clear.failed.multiple", &[&targets.len()])
+                },
+            );
         }
         let kind = if counting { "test" } else { "success" };
         let (key, who) = match found[..] {
             [only] => ("single", self.target_name(only)),
             _ => ("multiple", Text::literal(found.len().to_string())),
         };
-        self.feedback(Text::translate(
-            &format!("commands.clear.{kind}.{key}"),
-            &[Text::literal(removed.to_string()), who],
-        ));
+        self.feedback(
+            Text::translate(
+                &format!("commands.clear.{kind}.{key}"),
+                &[Text::literal(removed.to_string()), who],
+            ),
+        );
         Ok(removed)
     }
     /// Inventory.clearOrCountMatchingItems for the player in place: `max`
@@ -3714,8 +3744,6 @@ impl Game<'_> {
     /// when 0). Returns how many matched.
     fn clear_matching(&mut self, predicate: &ItemInput, max: i32) -> i32 {
         let counting = max == 0;
-        // Inventory slots 0..40: main, armor feet to head, off hand;
-        // then clearOrCountMatchingItems visits the crafting grid and carried stack.
         let mut removed = 0i32;
         let mut budget = if max < 0 { i32::MAX } else { max };
         let all = |g: &Self| -> Vec<Option<ItemStack>> {
@@ -3761,7 +3789,10 @@ impl Game<'_> {
         removed
     }
     /// `PoiTypes`: the point of interest type of a block state.
-    fn poi_type(&self, state: horizon_world::registry::BlockStateId) -> Option<&'static str> {
+    fn poi_type(
+        &self,
+        state: horizon_world::registry::BlockStateId,
+    ) -> Option<&'static str> {
         let s = self.pack.assets.registry.state(state)?;
         horizon_client::save::poi_type(s).map(|(kind, _)| kind)
     }
@@ -3777,8 +3808,7 @@ impl Game<'_> {
         };
         let from = self.source_position().map(|v| v.floor() as i32);
         const RANGE: i32 = 256;
-        let mut cache: std::collections::HashMap<u32, Option<&'static str>> =
-            std::collections::HashMap::new();
+        let mut cache: std::collections::HashMap<u32, Option<&'static str>> = std::collections::HashMap::new();
         let mut best: Option<(i64, [i32; 3], &'static str)> = None;
         let (cx0, cz0) = ((from[0] - RANGE) >> 4, (from[2] - RANGE) >> 4);
         let (cx1, cz1) = ((from[0] + RANGE) >> 4, (from[2] + RANGE) >> 4);
@@ -3815,7 +3845,9 @@ impl Game<'_> {
                             .map(|d| i64::from(d) * i64::from(d))
                             .iter()
                             .sum::<i64>();
-                        if d <= i64::from(RANGE * RANGE) && best.is_none_or(|(b, _, _)| d < b) {
+                        if d <= i64::from(RANGE * RANGE)
+                            && best.is_none_or(|(b, _, _)| d < b)
+                        {
                             best = Some((d, p, kind));
                         }
                     }
@@ -3823,27 +3855,20 @@ impl Game<'_> {
             }
         }
         let Some((_, p, kind)) = best else {
-            return Err(CommandError::new(Text::tr(
-                "commands.locate.poi.not_found",
-                &[&poi],
-            )));
+            return Err(
+                CommandError::new(Text::tr("commands.locate.poi.not_found", &[&poi])),
+            );
         };
         let link = Text::teleport_link(p[0], None, p[2]);
         let (dx, dz) = (p[0] - from[0], p[2] - from[2]);
         let distance = ((dx * dx + dz * dz) as f32).sqrt().floor() as i32;
-        let shown = if poi.starts_with('#') {
-            format!("{poi} ({kind})")
-        } else {
-            poi
-        };
-        self.feedback(Text::translate(
-            "commands.locate.poi.success",
-            &[
-                Text::literal(shown),
-                link,
-                Text::literal(distance.to_string()),
-            ],
-        ));
+        let shown = if poi.starts_with('#') { format!("{poi} ({kind})") } else { poi };
+        self.feedback(
+            Text::translate(
+                "commands.locate.poi.success",
+                &[Text::literal(shown), link, Text::literal(distance.to_string())],
+            ),
+        );
         Ok(distance)
     }
     fn cmd_locate(&mut self, id: &str, ctx: &Context) -> R<i32> {
@@ -3852,8 +3877,6 @@ impl Game<'_> {
             let Some(Arg::Resource(biome)) = ctx.get("biome").cloned() else {
                 return Ok(0);
             };
-            // LocateCommand.locateBiome: BiomeSource.findClosestBiome3d with
-            // a 6400-block radius, 32-block columns and 64-block layers.
             let from = origin.map(|v| v.floor() as i32);
             let allowed = |name: &str| self.biome_matches(&biome, name);
             let search = horizon_world::worldgen::generator::BiomeSearch {
@@ -3865,15 +3888,13 @@ impl Game<'_> {
                 min_y: self.world.bottom_y(),
                 max_y: self.world.top_y() - 1,
             };
-            let found = self
-                .end
-                .locator()
-                .and_then(|t| t.find_closest_biome(&search));
+            let found = self.end.locator().and_then(|t| t.find_closest_biome(&search));
             let Some((name, p)) = found else {
-                return Err(CommandError::new(Text::tr(
-                    "commands.locate.biome.not_found",
-                    &[&biome],
-                )));
+                return Err(
+                    CommandError::new(
+                        Text::tr("commands.locate.biome.not_found", &[&biome]),
+                    ),
+                );
             };
             let d2 = [p[0] - from[0], p[1] - from[1], p[2] - from[2]]
                 .map(|d| f64::from(d) * f64::from(d))
@@ -3886,20 +3907,17 @@ impl Game<'_> {
             };
             let link = Text::teleport_link(p[0], Some(p[1]), p[2]);
             let distance = (d2 as f32).sqrt().floor() as i32;
-            self.feedback(Text::translate(
-                "commands.locate.biome.success",
-                &[
-                    Text::literal(shown),
-                    link,
-                    Text::literal(distance.to_string()),
-                ],
-            ));
+            self.feedback(
+                Text::translate(
+                    "commands.locate.biome.success",
+                    &[Text::literal(shown), link, Text::literal(distance.to_string())],
+                ),
+            );
             return Ok(distance);
         }
         let Some(Arg::Resource(s)) = ctx.get("structure").cloned() else {
             return Ok(0);
         };
-        // LocateCommand.locateStructure: an id or a #tag of structures.
         let names = match s.strip_prefix('#') {
             Some(tag) => self.structure_tag(tag),
             None => vec![s.clone()],
@@ -3907,27 +3925,20 @@ impl Game<'_> {
         let from = origin.map(|v| v.floor() as i32);
         let found = self.end.locator().and_then(|t| t.locate(&names, from, 100));
         let Some((name, p)) = found else {
-            return Err(CommandError::new(Text::tr(
-                "commands.locate.structure.not_found",
-                &[&s],
-            )));
+            return Err(
+                CommandError::new(Text::tr("commands.locate.structure.not_found", &[&s])),
+            );
         };
         let link = Text::teleport_link(p[0], None, p[2]);
         let (dx, dz) = (f64::from(p[0] - from[0]), f64::from(p[2] - from[2]));
         let distance = (dx * dx + dz * dz).sqrt().floor() as i32;
-        let shown = if s.starts_with('#') {
-            format!("{s} ({name})")
-        } else {
-            name
-        };
-        self.feedback(Text::translate(
-            "commands.locate.structure.success",
-            &[
-                Text::literal(shown),
-                link,
-                Text::literal(distance.to_string()),
-            ],
-        ));
+        let shown = if s.starts_with('#') { format!("{s} ({name})") } else { name };
+        self.feedback(
+            Text::translate(
+                "commands.locate.structure.success",
+                &[Text::literal(shown), link, Text::literal(distance.to_string())],
+            ),
+        );
         Ok(distance)
     }
     /// The structures of a `worldgen/structure` tag, nested tags expanded.
@@ -3948,9 +3959,6 @@ impl Game<'_> {
                 .options
                 .resources
                 .join(format!("data/{ns}/tags/{registry}/{path}.json"));
-            // The game's file and the world's packs' both count, entries
-            // joined in resource-stack order; a pack file with `replace`
-            // drops what the lower sources put in (`TagLoader.load`).
             let packed = self
                 .fns
                 .store
@@ -3995,37 +4003,42 @@ impl Game<'_> {
         let max = self
             .lan
             .as_ref()
-            .map_or(horizon_client::lan::MAX_PLAYERS, |h| {
-                h.hub.lan.shared.max_players()
-            });
+            .map_or(
+                horizon_client::lan::MAX_PLAYERS,
+                |h| { h.hub.lan.shared.max_players() },
+            );
         let uuids = ctx.has("uuids");
         let mut names = Text::empty();
         for (k, (uuid, name)) in players.iter().enumerate() {
             if k > 0 {
-                // ComponentUtils.formatList: gray commas.
                 names.push(Text::colored(", ", text::GRAY));
             }
             if uuids {
-                names.push(Text::translate(
-                    "commands.list.nameAndId",
-                    &[
-                        Text::literal(name.as_str()),
-                        Text::literal(horizon_protocol::crypto::uuid_string(*uuid)),
-                    ],
-                ));
+                names
+                    .push(
+                        Text::translate(
+                            "commands.list.nameAndId",
+                            &[
+                                Text::literal(name.as_str()),
+                                Text::literal(horizon_protocol::crypto::uuid_string(*uuid)),
+                            ],
+                        ),
+                    );
             } else {
                 names.push(self.player_text(name, *uuid));
             }
         }
         let count = players.len();
-        self.feedback_unbroadcast(Text::translate(
-            "commands.list.players",
-            &[
-                Text::literal(count.to_string()),
-                Text::literal(max.to_string()),
-                names,
-            ],
-        ));
+        self.feedback_unbroadcast(
+            Text::translate(
+                "commands.list.players",
+                &[
+                    Text::literal(count.to_string()),
+                    Text::literal(max.to_string()),
+                    names,
+                ],
+            ),
+        );
         Ok(count as i32)
     }
     /// `SayCommand.register`: resolve the source name and broadcast unsigned announcements.
@@ -4035,65 +4048,66 @@ impl Game<'_> {
             _ => String::new(),
         };
         let message = self.expand_selectors(&raw);
-        // CommandSourceStack.getDisplayName: the executing entity's name.
         let name = match self.command_source {
-            Some(source) => match source.entity {
-                Some(target) => self.target_name(target),
-                None => source
-                    .block
-                    .and_then(|pos| match self.world.block_entities.get(&pos) {
-                        Some(horizon_client::containers::BlockEntity::CommandBlock(block)) => {
-                            Some(block.name())
-                        }
-                        _ => None,
-                    })
-                    .or_else(|| {
-                        source.cart.and_then(|id| {
-                            self.carts
-                                .iter()
-                                .find(|cart| cart.id == id)
-                                .map(|cart| cart.command.name())
-                        })
-                    })
-                    .unwrap_or_else(|| Text::literal("Server")),
-            },
+            Some(source) => {
+                match source.entity {
+                    Some(target) => self.target_name(target),
+                    None => {
+                        source
+                            .block
+                            .and_then(|pos| match self.world.block_entities.get(&pos) {
+                                Some(
+                                    horizon_client::containers::BlockEntity::CommandBlock(block),
+                                ) => Some(block.name()),
+                                _ => None,
+                            })
+                            .or_else(|| {
+                                source
+                                    .cart
+                                    .and_then(|id| {
+                                        self.carts
+                                            .iter()
+                                            .find(|cart| cart.id == id)
+                                            .map(|cart| cart.command.name())
+                                    })
+                            })
+                            .unwrap_or_else(|| Text::literal("Server"))
+                    }
+                }
+            }
             None => self.player_display_name(),
         };
-        // A player's command whose output is captured (a function, `execute …
-        // run say`, the command harness) gets the announcement with that
-        // output, in order; everyone else gets the broadcast.
         let captured_for = self.chat_capture.as_ref().and(self.lan_acting);
         let line = match id {
             "say" => {
-                // SayCommand broadcasts independently of the command source's feedback.
                 if let Some(host) = &self.lan {
                     use horizon_client::lan::data::component_nbt;
-                    host.hub.broadcast_source_chat(
-                        "say_command",
-                        component_nbt(&name.component()),
-                        component_nbt(&message.component()),
-                        captured_for,
-                    );
+                    host.hub
+                        .broadcast_source_chat(
+                            "say_command",
+                            component_nbt(&name.component()),
+                            component_nbt(&message.component()),
+                            captured_for,
+                        );
                 }
                 Text::translate("chat.type.announcement", &[name, message])
             }
             "me" => Text::translate("chat.type.emote", &[name, message]),
             _ => {
                 let _ = self.entities(ctx, "targets", true)?;
-                // Whispering to yourself: the incoming and outgoing lines.
                 let out = Text::translate(
-                    "commands.message.display.outgoing",
-                    &[self.player_display_name(), message.clone()],
-                )
-                .with_color(text::GRAY)
-                .italic();
+                        "commands.message.display.outgoing",
+                        &[self.player_display_name(), message.clone()],
+                    )
+                    .with_color(text::GRAY)
+                    .italic();
                 self.system_message(out);
                 Text::translate(
-                    "commands.message.display.incoming",
-                    &[self.player_display_name(), message],
-                )
-                .with_color(text::GRAY)
-                .italic()
+                        "commands.message.display.incoming",
+                        &[self.player_display_name(), message],
+                    )
+                    .with_color(text::GRAY)
+                    .italic()
             }
         };
         if id == "say" {
@@ -4104,9 +4118,6 @@ impl Game<'_> {
                 });
             }
             if self.lan.is_some() && self.chat_capture.is_some() {
-                // The broadcast skipped the acting player: their copy goes with
-                // the captured output. Without one (the console), the broadcast
-                // reached everyone and the console logged it above.
                 if captured_for.is_some()
                     && let Some(capture) = self.chat_capture.as_mut()
                 {
@@ -4121,14 +4132,16 @@ impl Game<'_> {
             capture.push(line.clone());
         }
         let focused = self.screen == Screen::Chat;
-        self.ui.chat.add(
-            &self.gui.atlas,
-            line,
-            None,
-            horizon_client::chat::ChatSource::Player,
-            self.visual_ticks(),
-            focused,
-        );
+        self.ui
+            .chat
+            .add(
+                &self.gui.atlas,
+                line,
+                None,
+                horizon_client::chat::ChatSource::Player,
+                self.visual_ticks(),
+                focused,
+            );
         Ok(1)
     }
     /// MessageArgument: `@p`-style selectors in a message become names.
@@ -4142,7 +4155,7 @@ impl Game<'_> {
                 single: false,
                 players: false,
             })
-            .parse(&mut reader, &self.ui.registries)
+                .parse(&mut reader, &self.ui.registries)
             {
                 Ok(Arg::Entity(s)) if reader.cursor > 1 => {
                     let found = self.select(&s);
@@ -4164,7 +4177,6 @@ impl Game<'_> {
         out
     }
 }
-
 /// Split at a separator outside brackets, braces and quotes.
 fn split_top_level(s: &str, sep: char) -> Vec<&str> {
     let mut out = Vec::new();
@@ -4194,7 +4206,6 @@ fn split_top_level(s: &str, sep: char) -> Vec<&str> {
     out.push(&s[start..]);
     out
 }
-
 /// BlockPredicateArgument test, against the registry and the block tags:
 /// a `#tag` is looked up by its path in `tags[0]`, then by its whole id in
 /// `tags[1]` (as `Game::block_matches` reads them).
@@ -4213,27 +4224,20 @@ pub(super) fn block_input_matches(
             .get(tag)
             .or_else(|| tags[1].get(&b.id))
             .is_some_and(|set| {
-                set.contains(&s.name) || set.contains(s.name.trim_start_matches("minecraft:"))
+                set.contains(&s.name)
+                    || set.contains(s.name.trim_start_matches("minecraft:"))
             })
     } else {
         s.name == b.id
     };
-    name_ok
-        && b.properties
-            .iter()
-            .all(|(k, v)| s.properties.get(k) == Some(v))
+    name_ok && b.properties.iter().all(|(k, v)| s.properties.get(k) == Some(v))
 }
-
 /// The names `native_difficulty_changed` hears for a change from `from` to
 /// `to`: the four difficulties of `options.difficulty.*`, the index kept in
 /// range as the command and the options keep it.
 fn difficulty_names(from: u8, to: u8) -> (&'static str, &'static str) {
-    (
-        DIFFICULTIES[usize::from(from) & 3],
-        DIFFICULTIES[usize::from(to) & 3],
-    )
+    (DIFFICULTIES[usize::from(from) & 3], DIFFICULTIES[usize::from(to) & 3])
 }
-
 #[cfg(test)]
 mod teleport_pitch_tests {
     #[test]
@@ -4241,45 +4245,45 @@ mod teleport_pitch_tests {
     fn teleport_and_rotate_resolve_pitch_at_their_own_boundary() {
         use super::Target;
         use crate::game::{Audio, Game, Options, Progress, Settings, load_resources};
-        let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let root = std::path::PathBuf::from(
+            std::env::var_os("HORIZON_TEST_RESOURCES").unwrap(),
+        );
         let settings = Settings::default();
         let loaded = load_resources(
-            root.clone(),
-            None,
-            &root,
-            &settings,
-            std::time::Instant::now(),
-            false,
-            true,
-            &Progress::new(),
-            &mut |_, _| unreachable!(),
-        )
-        .unwrap();
+                root.clone(),
+                None,
+                &root,
+                &settings,
+                std::time::Instant::now(),
+                false,
+                true,
+                &Progress::new(),
+                &mut |_, _| unreachable!(),
+            )
+            .unwrap();
         let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
         options.resources = root.clone();
         options.execution_role = crate::game::execution_role::ExecutionRole::IntegratedServer;
         let mut game = Game::new(
-            &loaded.resources,
-            loaded.pack,
-            loaded.gui.unwrap(),
-            options,
-            settings,
-            Audio::silent(&root),
-            None,
-        )
-        .unwrap();
-        let kind = game
-            .res
-            .mob_types()
-            .get("minecraft:zombie")
-            .unwrap()
-            .clone();
-        game.mobs.push(horizon_client::mobs::Mob::new(
-            42,
-            kind,
-            horizon_core::geometry::Vec3::new(0.0, 0.0, 0.0),
-            0.0,
-        ));
+                &loaded.resources,
+                loaded.pack,
+                loaded.gui.unwrap(),
+                options,
+                settings,
+                Audio::silent(&root),
+                None,
+            )
+            .unwrap();
+        let kind = game.res.mob_types().get("minecraft:zombie").unwrap().clone();
+        game.mobs
+            .push(
+                horizon_client::mobs::Mob::new(
+                    42,
+                    kind,
+                    horizon_core::geometry::Vec3::new(0.0, 0.0, 0.0),
+                    0.0,
+                ),
+            );
         for (rotation, expected) in [
             ([40.0, f32::NAN], [40.0, 20.0]),
             ([f32::INFINITY, 30.0], [10.0, 30.0]),
@@ -4313,32 +4317,31 @@ mod teleport_pitch_tests {
         ] {
             game.pitch = source;
             game.mobs[0].head_pitch = target;
-            assert!(game.run_command(&format!(
-                "tp @e[type=minecraft:zombie,limit=1] 0 0 0 0 {angle}"
-            )));
+            assert!(
+                game.run_command(&
+                format!("tp @e[type=minecraft:zombie,limit=1] 0 0 0 0 {angle}"))
+            );
             assert_eq!(game.mobs[0].head_pitch, expected);
         }
         game.yaw = 190.0;
         game.mobs[0].yaw = 170.0;
         assert!(game.run_command("tp @e[type=minecraft:zombie,limit=1] 0 0 0 ~ ~"));
         assert_eq!(game.mobs[0].yaw, 190.0, "relative yaw wraps the delta");
-
         game.mobs[0].head_pitch = 360.0;
         assert!(
-            game.run_command(
-                "tp @e[type=minecraft:zombie,limit=1] @e[type=minecraft:zombie,limit=1]"
-            )
+            game
+            .run_command("tp @e[type=minecraft:zombie,limit=1] @e[type=minecraft:zombie,limit=1]")
         );
-        assert_eq!(
-            game.mobs[0].head_pitch, 0.0,
-            "destination rotation wraps too"
-        );
-
+        assert_eq!(game.mobs[0].head_pitch, 0.0, "destination rotation wraps too");
         let overflow = "9".repeat(400);
-        for (pitch, expected) in [(overflow.clone(), 90.0), (format!("-{overflow}"), -90.0)] {
-            assert!(game.run_command(&format!(
-                "rotate @e[type=minecraft:zombie,limit=1] 0 {pitch}"
-            )));
+        for (pitch, expected) in [
+            (overflow.clone(), 90.0),
+            (format!("-{overflow}"), -90.0),
+        ] {
+            assert!(
+                game.run_command(&
+                format!("rotate @e[type=minecraft:zombie,limit=1] 0 {pitch}"))
+            );
             assert_eq!(game.mobs[0].head_pitch, expected);
         }
         for (yaw, pitch, expected) in [
@@ -4347,60 +4350,50 @@ mod teleport_pitch_tests {
         ] {
             game.mobs[0].yaw = 10.0;
             game.mobs[0].head_pitch = 20.0;
-            assert!(game.run_command(&format!(
-                "tp @e[type=minecraft:zombie,limit=1] 0 0 0 {yaw} {pitch}"
-            )));
+            assert!(
+                game.run_command(&
+                format!("tp @e[type=minecraft:zombie,limit=1] 0 0 0 {yaw} {pitch}"))
+            );
             assert_eq!([game.mobs[0].yaw, game.mobs[0].head_pitch], expected);
         }
     }
-
     #[test]
     fn pitch_wraps_before_clamping() {
         assert_eq!(super::entity_pitch(360.0), 0.0);
         assert_eq!(super::entity_pitch(450.0), 90.0);
-        assert_eq!(super::entity_pitch(-360.0), 0.0);
-        assert_eq!(super::entity_pitch(-450.0), -90.0);
-        assert_eq!(super::entity_pitch(super::wrap_degrees(270.0)), -90.0);
-        assert_eq!(super::entity_pitch(super::wrap_degrees(-270.0)), 90.0);
+        assert_eq!(super::entity_pitch(- 360.0), 0.0);
+        assert_eq!(super::entity_pitch(- 450.0), - 90.0);
+        assert_eq!(super::entity_pitch(super::wrap_degrees(270.0)), - 90.0);
+        assert_eq!(super::entity_pitch(super::wrap_degrees(- 270.0)), 90.0);
         assert_eq!(super::entity_pitch(super::wrap_degrees(360.0)), 0.0);
         assert_eq!(super::entity_pitch(super::wrap_degrees(450.0)), 90.0);
-        assert_eq!(super::wrap_degrees(190.0), -170.0);
-        assert_eq!(super::wrap_degrees(540.0), -180.0);
+        assert_eq!(super::wrap_degrees(190.0), - 170.0);
+        assert_eq!(super::wrap_degrees(540.0), - 180.0);
     }
 }
-
 #[cfg(test)]
 mod difficulty_tests {
     use super::difficulty_names;
-
     #[test]
     fn a_difficulty_change_names_both_ends() {
         assert_eq!(difficulty_names(0, 3), ("peaceful", "hard"));
         assert_eq!(difficulty_names(2, 1), ("normal", "easy"));
-        // The four difficulties are the only indexes the command and the
-        // options keep; an index outside them still names one.
         assert_eq!(difficulty_names(7, 4), ("hard", "peaceful"));
     }
 }
-
 #[cfg(test)]
 mod summon_tests {
     #[test]
     fn a_summoned_entity_is_named_from_its_own_namespace() {
         use super::entity_name_key;
-        assert_eq!(
-            entity_name_key("minecraft:snowball"),
-            "entity.minecraft.snowball"
-        );
+        assert_eq!(entity_name_key("minecraft:snowball"), "entity.minecraft.snowball");
         assert_eq!(entity_name_key("ruby:bolt"), "entity.ruby.bolt");
         assert_eq!(entity_name_key("ruby:spell/bolt"), "entity.ruby.spell.bolt");
     }
 }
-
 #[cfg(test)]
 mod look_at_tests {
     use super::{Target, non_player_entity_id};
-
     #[test]
     fn look_at_entity_form_names_any_entity_by_its_id() {
         for t in [
@@ -4421,31 +4414,25 @@ mod look_at_tests {
         ] {
             assert_eq!(non_player_entity_id(t), Some(7), "{t:?}");
         }
-        // Players are the hub's to name; a dragon part's id is no entity id.
         assert_eq!(non_player_entity_id(Target::Player), None);
         assert_eq!(non_player_entity_id(Target::Guest(3)), None);
         assert_eq!(non_player_entity_id(Target::Mob(u32::MAX - 4096)), None);
     }
 }
-
 #[cfg(test)]
 mod percent_f_tests {
     use super::percent_f;
-
     #[test]
     fn rounds_the_shortest_decimal_half_up_like_java() {
-        // WorldBorderCommand: "%.1f" distance, "%.2f" buffer, "%.0f" size.
         assert_eq!(percent_f(10.35, 1), "10.4");
         assert_eq!(percent_f(5.125, 2), "5.13");
         assert_eq!(percent_f(10.5, 0), "11");
         assert_eq!(percent_f(2.5, 0), "3");
-        // TeleportCommand.formatDouble: "%f".
         assert_eq!(percent_f(0.1234565, 6), "0.123457");
-        assert_eq!(percent_f(-1.005, 2), "-1.01");
+        assert_eq!(percent_f(- 1.005, 2), "-1.01");
         assert_eq!(percent_f(3.0, 2), "3.00");
     }
 }
-
 #[cfg(test)]
 mod teleport_rider_tests {
     #[test]
@@ -4454,66 +4441,61 @@ mod teleport_rider_tests {
         use super::Target;
         use crate::game::{Audio, Game, Options, Progress, Settings, load_resources};
         use horizon_core::geometry::Vec3;
-        let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let root = std::path::PathBuf::from(
+            std::env::var_os("HORIZON_TEST_RESOURCES").unwrap(),
+        );
         let settings = Settings::default();
         let loaded = load_resources(
-            root.clone(),
-            None,
-            &root,
-            &settings,
-            std::time::Instant::now(),
-            false,
-            true,
-            &Progress::new(),
-            &mut |_, _| unreachable!(),
-        )
-        .unwrap();
+                root.clone(),
+                None,
+                &root,
+                &settings,
+                std::time::Instant::now(),
+                false,
+                true,
+                &Progress::new(),
+                &mut |_, _| unreachable!(),
+            )
+            .unwrap();
         let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
         options.resources = root.clone();
         options.execution_role = crate::game::execution_role::ExecutionRole::IntegratedServer;
         let mut game = Game::new(
-            &loaded.resources,
-            loaded.pack,
-            loaded.gui.unwrap(),
-            options,
-            settings,
-            Audio::silent(&root),
-            None,
-        )
-        .unwrap();
+                &loaded.resources,
+                loaded.pack,
+                loaded.gui.unwrap(),
+                options,
+                settings,
+                Audio::silent(&root),
+                None,
+            )
+            .unwrap();
         let horse = game.res.mob_types().get("minecraft:horse").unwrap().clone();
-        let villager = game
-            .res
-            .mob_types()
-            .get("minecraft:villager")
-            .unwrap()
-            .clone();
-        // A villager riding a horse, 30 degrees off it.
-        game.mobs.push(horizon_client::mobs::Mob::new(
-            42,
-            horse,
-            Vec3::new(3.0, 64.0, 5.0),
-            0.0,
-        ));
-        let mut rider =
-            horizon_client::mobs::Mob::new(43, villager, Vec3::new(3.0, 64.5, 5.0), 30.0);
+        let villager = game.res.mob_types().get("minecraft:villager").unwrap().clone();
+        game.mobs
+            .push(
+                horizon_client::mobs::Mob::new(42, horse, Vec3::new(3.0, 64.0, 5.0), 0.0),
+            );
+        let mut rider = horizon_client::mobs::Mob::new(
+            43,
+            villager,
+            Vec3::new(3.0, 64.5, 5.0),
+            30.0,
+        );
         rider.extra.mount = Some(42);
         game.mobs.push(rider);
-        // Entity.teleportPassengers: the rider keeps its offset from the
-        // vehicle and turns by what the vehicle turned.
-        game.teleport_to_in_level(Target::Mob(42), [10.0, 70.0, -4.0], Some([90.0, 0.0]), true);
-        let vehicle = game.mobs.iter().find(|m| m.id == 42).unwrap();
-        assert_eq!(vehicle.position, Vec3::new(10.0, 70.0, -4.0));
-        let rider = game.mobs.iter().find(|m| m.id == 43).unwrap();
-        assert_eq!(rider.position, Vec3::new(10.0, 70.5, -4.0));
-        assert_eq!(rider.yaw, 120.0, "the rider keeps its angle to the vehicle");
-        assert_eq!(
-            rider.extra.mount,
-            Some(42),
-            "a teleported vehicle keeps its riders"
+        game.teleport_to_in_level(
+            Target::Mob(42),
+            [10.0, 70.0, -4.0],
+            Some([90.0, 0.0]),
+            true,
         );
-        // A relative yaw (`~90`) is the same turn: the transition carries the
-        // 90-degree delta and the rider adds it to its own angle.
+        let vehicle = game.mobs.iter().find(|m| m.id == 42).unwrap();
+        assert_eq!(vehicle.position, Vec3::new(10.0, 70.0, - 4.0));
+        let rider = game.mobs.iter().find(|m| m.id == 43).unwrap();
+        assert_eq!(rider.position, Vec3::new(10.0, 70.5, - 4.0));
+        assert_eq!(rider.yaw, 120.0, "the rider keeps its angle to the vehicle");
+        assert_eq!(rider.extra.mount, Some(42), "a teleported vehicle keeps its riders");
         game.teleport_to_in_level(
             Target::Mob(42),
             [10.0, 70.0, -4.0],
@@ -4522,62 +4504,63 @@ mod teleport_rider_tests {
         );
         let rider = game.mobs.iter().find(|m| m.id == 43).unwrap();
         assert_eq!(rider.yaw, 210.0, "the rider turns by the vehicle's turn");
-        // `facing` keeps the transition's rotation: the vehicle looks, the rider does not turn.
-        game.teleport_to_in_level(Target::Mob(42), [10.0, 70.0, -4.0], Some([0.0, 0.0]), false);
-        let rider = game.mobs.iter().find(|m| m.id == 43).unwrap();
-        assert_eq!(
-            rider.yaw, 210.0,
-            "a vehicle turned by `facing` leaves its rider"
+        game.teleport_to_in_level(
+            Target::Mob(42),
+            [10.0, 70.0, -4.0],
+            Some([0.0, 0.0]),
+            false,
         );
-        // Entity.teleport's stopRiding(): a target that is itself a passenger
-        // leaves its vehicle, or the next sync seats it where it was.
+        let rider = game.mobs.iter().find(|m| m.id == 43).unwrap();
+        assert_eq!(rider.yaw, 210.0, "a vehicle turned by `facing` leaves its rider");
         game.teleport_to_in_level(Target::Mob(43), [0.0, 64.0, 0.0], None, false);
         let rider = game.mobs.iter().find(|m| m.id == 43).unwrap();
         assert_eq!(rider.extra.mount, None, "the teleported rider dismounted");
         assert_eq!(rider.position, Vec3::new(0.0, 64.0, 0.0));
-        // #9335 (2): a rider keeps its angle to the vehicle through an
-        // absolute turn, and a relative turn adds the delta: a villager 30
-        // degrees off a horse turning 0 -> 40 ends at 70.
         let horse2 = game.res.mob_types().get("minecraft:horse").unwrap().clone();
-        let villager2 = game
-            .res
-            .mob_types()
-            .get("minecraft:villager")
-            .unwrap()
-            .clone();
-        game.mobs.push(horizon_client::mobs::Mob::new(
-            50,
-            horse2,
-            Vec3::new(10.0, 64.0, 10.0),
-            0.0,
-        ));
-        let mut rider2 =
-            horizon_client::mobs::Mob::new(51, villager2, Vec3::new(10.0, 64.5, 10.0), 30.0);
+        let villager2 = game.res.mob_types().get("minecraft:villager").unwrap().clone();
+        game.mobs
+            .push(
+                horizon_client::mobs::Mob::new(
+                    50,
+                    horse2,
+                    Vec3::new(10.0, 64.0, 10.0),
+                    0.0,
+                ),
+            );
+        let mut rider2 = horizon_client::mobs::Mob::new(
+            51,
+            villager2,
+            Vec3::new(10.0, 64.5, 10.0),
+            30.0,
+        );
         rider2.extra.mount = Some(50);
         game.mobs.push(rider2);
-        // Absolute turn: vehicle 0 -> 40, rider keeps its 30-degree offset.
-        game.teleport_to_in_level(Target::Mob(50), [10.0, 64.0, 10.0], Some([40.0, 0.0]), true);
+        game.teleport_to_in_level(
+            Target::Mob(50),
+            [10.0, 64.0, 10.0],
+            Some([40.0, 0.0]),
+            true,
+        );
         let rider2 = game.mobs.iter().find(|m| m.id == 51).unwrap();
         assert_eq!(
-            rider2.yaw, 70.0,
-            "absolute turn keeps the rider's angle to the vehicle"
+            rider2.yaw, 70.0, "absolute turn keeps the rider's angle to the vehicle"
         );
-        // Relative turn (~10 on the vehicle): the transition carries the
-        // 10-degree delta and the rider adds it to its own angle (70 -> 80).
-        game.teleport_to_in_level(Target::Mob(50), [10.0, 64.0, 10.0], Some([50.0, 0.0]), true);
+        game.teleport_to_in_level(
+            Target::Mob(50),
+            [10.0, 64.0, 10.0],
+            Some([50.0, 0.0]),
+            true,
+        );
         let rider2 = game.mobs.iter().find(|m| m.id == 51).unwrap();
-        assert_eq!(
-            rider2.yaw, 80.0,
-            "relative turn shifts the rider by the delta"
+        assert_eq!(rider2.yaw, 80.0, "relative turn shifts the rider by the delta");
+        game.teleport_to_in_level(
+            Target::Mob(50),
+            [10.0, 64.0, 10.0],
+            Some([0.0, 0.0]),
+            false,
         );
-        // `facing` (turn_riders = false) leaves the rider's angle alone.
-        game.teleport_to_in_level(Target::Mob(50), [10.0, 64.0, 10.0], Some([0.0, 0.0]), false);
         let rider2 = game.mobs.iter().find(|m| m.id == 51).unwrap();
-        assert_eq!(
-            rider2.yaw, 80.0,
-            "a vehicle turned by `facing` leaves its rider"
-        );
-        // Native rotation preserves a rider's mount, position and motion.
+        assert_eq!(rider2.yaw, 80.0, "a vehicle turned by `facing` leaves its rider");
         game.native_lifecycle
             .begin_open(horizon_client::mod_api::NativeAuthority::IntegratedServer);
         let rider = game.mobs.iter_mut().find(|m| m.id == 51).unwrap();
@@ -4585,62 +4568,61 @@ mod teleport_rider_tests {
         let position = rider.position;
         let velocity = rider.velocity;
         let handle = game.native_entity(51).unwrap();
-        assert!(game.native_entity_set_rotation(handle, -135.0, 120.0));
+        assert!(game.native_entity_set_rotation(handle, - 135.0, 120.0));
         let rider = game.mobs.iter().find(|m| m.id == 51).unwrap();
         assert_eq!(rider.extra.mount, Some(50));
         assert_eq!(rider.position, position);
         assert_eq!(rider.velocity, velocity);
-        assert_eq!((rider.yaw, rider.head_pitch), (-135.0, 90.0));
-        assert!(!game.native_entity_set_rotation(handle, f32::NAN, 0.0));
+        assert_eq!((rider.yaw, rider.head_pitch), (- 135.0, 90.0));
+        assert!(! game.native_entity_set_rotation(handle, f32::NAN, 0.0));
     }
 }
-
 #[cfg(test)]
 mod selector_bounds_tests {
     use super::*;
     use crate::game::{Audio, Options, Progress, Settings, load_resources};
     use horizon_client::{entities::ArmorStand, mobs::Mob};
     use horizon_core::geometry::Vec3;
-
     #[test]
     fn actual_selector_uses_body_overlap_but_distance_stays_at_the_origin() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../.local/horizon-client")
             .join(horizon_core::VANILLA_VERSION);
         if !root.join("entity-types.json").exists() {
-            eprintln!("Prepared resources unavailable; Game selector coverage did not run");
+            eprintln!(
+                "Prepared resources unavailable; Game selector coverage did not run"
+            );
             return;
         }
         let settings = Settings::default();
         let loaded = load_resources(
-            root.clone(),
-            None,
-            &root,
-            &settings,
-            std::time::Instant::now(),
-            false,
-            true,
-            &Progress::new(),
-            &mut |_, _| unreachable!(),
-        )
-        .unwrap();
+                root.clone(),
+                None,
+                &root,
+                &settings,
+                std::time::Instant::now(),
+                false,
+                true,
+                &Progress::new(),
+                &mut |_, _| unreachable!(),
+            )
+            .unwrap();
         let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
         options.resources = root.clone();
         options.execution_role = crate::game::execution_role::ExecutionRole::IntegratedServer;
         let mut game = Game::new(
-            &loaded.resources,
-            loaded.pack,
-            loaded.gui.unwrap(),
-            options,
-            settings,
-            Audio::silent(&root),
-            None,
-        )
-        .unwrap();
+                &loaded.resources,
+                loaded.pack,
+                loaded.gui.unwrap(),
+                options,
+                settings,
+                Audio::silent(&root),
+                None,
+            )
+            .unwrap();
         game.build_registries();
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-        game.mobs
-            .push(Mob::new(30, kind, Vec3::new(10.5, 220.0, 10.5), 0.0));
+        game.mobs.push(Mob::new(30, kind, Vec3::new(10.5, 220.0, 10.5), 0.0));
         let target = Target::Mob(30);
         let mut selector = Selector {
             kind: 'e',
@@ -4651,71 +4633,64 @@ mod selector_bounds_tests {
         };
         let origin = [9.5, 220.0, 10.5];
         assert_eq!(
-            game.select_in_level(vec![target], &selector, origin),
-            vec![(target, 1.0)]
+            game.select_in_level(vec![target], & selector, origin), vec![(target, 1.0)]
         );
         selector.distance = Some((None, Some(0.9)));
-        assert!(
-            game.select_in_level(vec![target], &selector, origin)
-                .is_empty()
-        );
+        assert!(game.select_in_level(vec![target], & selector, origin).is_empty());
         selector.distance = None;
         assert!(
-            game.select_in_level(vec![target], &selector, [11.0, 220.0, 10.5])
-                .is_empty()
+            game.select_in_level(vec![target], & selector, [11.0, 220.0, 10.5])
+            .is_empty()
         );
         selector.delta = [Some(-1.0), None, None];
         assert_eq!(
-            game.select_in_level(vec![target], &selector, [11.5, 220.0, 10.5])
-                .len(),
-            1
+            game.select_in_level(vec![target], & selector, [11.5, 220.0, 10.5]).len(), 1
         );
-        game.armor_stands
-            .push(ArmorStand::new(31, Vec3::new(30.5, 220.0, 10.5), 0.0));
+        game.armor_stands.push(ArmorStand::new(31, Vec3::new(30.5, 220.0, 10.5), 0.0));
         selector.delta = [Some(0.0); 3];
         for (x, count) in [(29.5, 1), (29.25, 0), (30.75, 0), (29.250000000000004, 1)] {
             assert_eq!(
-                game.select_in_level(vec![Target::Stand(31)], &selector, [x, 220.0, 10.5])
-                    .len(),
-                count
+                game.select_in_level(vec![Target::Stand(31)], & selector, [x, 220.0,
+                10.5]).len(), count
             );
         }
     }
 }
-
 #[cfg(test)]
 mod query_feedback_tests {
     #[test]
     #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
     fn a_silent_source_drops_query_results_but_still_stores_them() {
         use crate::game::{Audio, Game, Options, Progress, Settings, load_resources};
-        let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let root = std::path::PathBuf::from(
+            std::env::var_os("HORIZON_TEST_RESOURCES").unwrap(),
+        );
         let settings = Settings::default();
         let loaded = load_resources(
-            root.clone(),
-            None,
-            &root,
-            &settings,
-            std::time::Instant::now(),
-            false,
-            true,
-            &Progress::new(),
-            &mut |_, _| unreachable!(),
-        )
-        .unwrap();
+                root.clone(),
+                None,
+                &root,
+                &settings,
+                std::time::Instant::now(),
+                false,
+                true,
+                &Progress::new(),
+                &mut |_, _| unreachable!(),
+            )
+            .unwrap();
         let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
         options.resources = root.clone();
         options.execution_role = crate::game::execution_role::ExecutionRole::IntegratedServer;
         let mut game = Game::new(
-            &loaded.resources,
-            loaded.pack,
-            loaded.gui.unwrap(),
-            options,
-            settings,
-            Audio::silent(&root),
-            None,
-        )
-        .unwrap();
+                &loaded.resources,
+                loaded.pack,
+                loaded.gui.unwrap(),
+                options,
+                settings,
+                Audio::silent(&root),
+                None,
+            )
+            .unwrap();
         game.build_registries();
         game.set_allow_commands(true);
         assert!(game.run_command("time set 1234"));
@@ -4731,28 +4706,27 @@ mod query_feedback_tests {
             "list",
             "help seed",
         ];
-        // A function's source (silent, like `run_command_quietly`) is told nothing.
         for command in queries {
             game.chat_capture = Some(Vec::new());
             assert!(game.run_command_quietly(command), "{command}");
             let lines = game.chat_capture.take().unwrap();
             assert!(lines.is_empty(), "{command}: {:?}", lines[0].plain());
         }
-        // The player's own source still sees each result.
         for command in queries {
             game.chat_capture = Some(Vec::new());
             assert!(game.run_command(command), "{command}");
             assert_eq!(game.chat_capture.take().unwrap().len(), 1, "{command}");
         }
-        // The result still reaches `execute store`.
-        assert!(game.run_command_quietly("execute store result score #t q run time query day"));
+        assert!(
+            game
+            .run_command_quietly("execute store result score #t q run time query day")
+        );
         game.chat_capture = Some(Vec::new());
         assert!(game.run_command("scoreboard players get #t q"));
         let lines = game.chat_capture.take().unwrap();
         assert!(lines[0].plain().contains("1234"), "{:?}", lines[0].plain());
     }
 }
-
 #[cfg(test)]
 mod forced_respawn_tests {
     #[test]
@@ -4762,47 +4736,48 @@ mod forced_respawn_tests {
         use horizon_client::chunk::Chunk;
         use horizon_core::geometry::Vec3;
         use std::sync::Arc;
-        let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let root = std::path::PathBuf::from(
+            std::env::var_os("HORIZON_TEST_RESOURCES").unwrap(),
+        );
         let settings = Settings::default();
         let loaded = load_resources(
-            root.clone(),
-            None,
-            &root,
-            &settings,
-            std::time::Instant::now(),
-            false,
-            true,
-            &Progress::new(),
-            &mut |_, _| unreachable!(),
-        )
-        .unwrap();
+                root.clone(),
+                None,
+                &root,
+                &settings,
+                std::time::Instant::now(),
+                false,
+                true,
+                &Progress::new(),
+                &mut |_, _| unreachable!(),
+            )
+            .unwrap();
         let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
         options.resources = root.clone();
         options.execution_role = crate::game::execution_role::ExecutionRole::IntegratedServer;
         let mut game = Game::new(
-            &loaded.resources,
-            loaded.pack,
-            loaded.gui.unwrap(),
-            options,
-            settings,
-            Audio::silent(&root),
-            None,
-        )
-        .unwrap();
+                &loaded.resources,
+                loaded.pack,
+                loaded.gui.unwrap(),
+                options,
+                settings,
+                Audio::silent(&root),
+                None,
+            )
+            .unwrap();
         game.player = Some(
-            horizon_client::motion::PlayerMotion::new(game.motion, Vec3::new(5.5, 64.0, 5.5))
+            horizon_client::motion::PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(5.5, 64.0, 5.5),
+                )
                 .unwrap(),
         );
         game.build_registries();
         game.set_allow_commands(true);
-        game.world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        game.world.chunks.insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         game.level.world_spawn = Some([0, 80, 0]);
         let registry = game.pack.assets.registry;
         let air = registry.default_state("minecraft:air").unwrap();
-        // Liquid is a block property: aquatic plants such as kelp still permit
-        // a forced point, while a bubble column does not, at feet or head.
         for (block, allowed) in [
             ("air", true),
             ("water", false),
@@ -4811,9 +4786,7 @@ mod forced_respawn_tests {
             ("kelp", true),
             ("stone", false),
         ] {
-            let state = registry
-                .default_state(&format!("minecraft:{block}"))
-                .unwrap();
+            let state = registry.default_state(&format!("minecraft:{block}")).unwrap();
             for height in [0, 1] {
                 game.world.set(5, 64, 5, air).unwrap();
                 game.world.set(5, 65, 5, air).unwrap();

@@ -1,3 +1,0 @@
-[workspace]
-members = ["game", "driver"]
-resolver = "2"

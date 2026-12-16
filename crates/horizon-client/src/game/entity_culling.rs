@@ -1,22 +1,17 @@
 //! Entity mesh occlusion and view-distance checks.
 use super::{
-    Game, Vertex,
-    entity::RenderEntityBounds,
+    Game, Vertex, entity::RenderEntityBounds,
     occlusion_culling::{QuerySource, SyncOccluder},
 };
 use horizon_client::graphics::EntityCullingMode;
 use horizon_client::mobs::Species;
 use horizon_core::geometry::{Aabb, Vec3};
-
 const MAX_ENTITY_SECTION_COVERAGE: i64 = 50;
-
 /// The inclusive range of sections an entity's padded render bounds can touch,
 /// in the layout whose section 0 starts at `bottom_y`. `None` when the bounds
 /// are not finite, hold block coordinates outside `i32`, or span more sections
 /// than `MAX_ENTITY_SECTION_COVERAGE`: those go to the per-entity path.
 fn entity_section_span(bounds: Aabb, bottom_y: i32) -> Option<([i32; 3], [i32; 3])> {
-    // A half-block border keeps models near section edges checked against
-    // every section their geometry could touch.
     let lo = bounds.min_position();
     let hi = bounds.max_position();
     let min_block = [lo.x - 0.5, lo.y - 0.5, lo.z - 0.5];
@@ -34,16 +29,17 @@ fn entity_section_span(bounds: Aabb, bottom_y: i32) -> Option<([i32; 3], [i32; 3
     let max_y = max_block[1].checked_sub(bottom_y)?;
     let min = [min_block[0] >> 4, min_y >> 4, min_block[2] >> 4];
     let max = [max_block[0] >> 4, max_y >> 4, max_block[2] >> 4];
-    let sections = (0..3).try_fold(1_i64, |count, axis| {
-        count.checked_mul(i64::from(max[axis]) - i64::from(min[axis]) + 1)
-    });
-    // Very large render envelopes (for example, beams) are cheaper and safer to
-    // leave to the existing per-entity path.
+    let sections = (0..3)
+        .try_fold(
+            1_i64,
+            |count, axis| {
+                count.checked_mul(i64::from(max[axis]) - i64::from(min[axis]) + 1)
+            },
+        );
     sections
         .is_some_and(|count| count <= MAX_ENTITY_SECTION_COVERAGE)
         .then_some((min, max))
 }
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum EntityCullDecision {
     Bypass,
@@ -51,43 +47,47 @@ pub(super) enum EntityCullDecision {
     CheckVertices,
     Pending,
 }
-
 impl EntityCullDecision {
     pub(super) const fn hides_entity(self) -> bool {
         matches!(self, Self::Hidden)
     }
-
     pub(super) const fn checks_vertices(self) -> bool {
         matches!(self, Self::CheckVertices)
     }
 }
-
 impl Game<'_> {
     pub(super) fn prepare_entity_culling(&mut self) {
-        // Spans tell the pack's passes which entities are hidden; without them, nothing changes.
         self.pack_shadow_casters = match (&self.renderer, &self.pack_ids) {
             (Some(r), Some(_)) => r.pack_shadow_casters(),
-            // A native pack's shadow pass has no spans to hide entities with: it only needs
-            // the first-person model.
             (Some(r), None) => (false, r.native_shadow()),
             _ => (false, false),
         };
     }
-
-    pub(super) fn cull_entity_vertices(&self, vertices: &mut Vec<Vertex>, start: usize) -> bool {
+    pub(super) fn cull_entity_vertices(
+        &self,
+        vertices: &mut Vec<Vertex>,
+        start: usize,
+    ) -> bool {
         let hidden = self.occlusion_hidden(Some(vertices), start, None);
-        if hidden && !(self.pack_shadow_casters.0 && self.hide_spans_from(start, vertices.len())) {
+        if hidden
+            && !(self.pack_shadow_casters.0
+                && self.hide_spans_from(start, vertices.len()))
+        {
             if self.settings.horizon.entity_culling == EntityCullingMode::Asynchronous
                 && let Some(culler) = &self.async_occlusion_culler
             {
-                culler.record_entity_vertices_culled(vertices.len().saturating_sub(start));
+                culler
+                    .record_entity_vertices_culled(vertices.len().saturating_sub(start));
             }
             vertices.truncate(start);
         }
         hidden
     }
-
-    pub(super) fn cull_entity_camera_bounds(&self, lo: glam::Vec3, hi: glam::Vec3) -> bool {
+    pub(super) fn cull_entity_camera_bounds(
+        &self,
+        lo: glam::Vec3,
+        hi: glam::Vec3,
+    ) -> bool {
         if self.occlusion_hidden_camera_bounds(lo, hi) {
             if self.settings.horizon.entity_culling == EntityCullingMode::Asynchronous
                 && let Some(culler) = &self.async_occlusion_culler
@@ -98,7 +98,6 @@ impl Game<'_> {
         }
         false
     }
-
     fn occlusion_hidden_camera_bounds(&self, lo: glam::Vec3, hi: glam::Vec3) -> bool {
         match self.settings.horizon.entity_culling {
             EntityCullingMode::Off => false,
@@ -112,17 +111,16 @@ impl Game<'_> {
                     };
                     match culler.query_result(&query, QuerySource::EntityMesh) {
                         Some((false, _)) => false,
-                        Some((true, Some(proof)))
-                            if culler.proof_is_current(
+                        Some(
+                            (true, Some(proof)),
+                        ) if culler
+                            .proof_is_current(
                                 &self.world,
                                 self.renderer.as_ref(),
                                 &self.streaming,
                                 &self.pending_uploads,
                                 proof,
-                            ) =>
-                        {
-                            true
-                        }
+                            ) => true,
                         Some(_) | None => {
                             culler.queue(query);
                             false
@@ -132,28 +130,34 @@ impl Game<'_> {
                     self.entity_hidden_sync_camera_bounds(lo, hi)
                 }
             }
-            EntityCullingMode::Synchronous => self.entity_hidden_sync_camera_bounds(lo, hi),
+            EntityCullingMode::Synchronous => {
+                self.entity_hidden_sync_camera_bounds(lo, hi)
+            }
         }
     }
-
     fn entity_hidden_sync_camera_bounds(&self, lo: glam::Vec3, hi: glam::Vec3) -> bool {
-        self.sync_occlusion_culler.as_ref().is_some_and(|culler| {
-            let mut occluder = SyncOccluder::new(
-                &self.world,
-                self.res.facts(),
-                self.renderer.as_ref(),
-                &self.streaming,
-                &self.pending_uploads,
-            );
-            culler.hidden_camera_bounds(lo.to_array(), hi.to_array(), |pos| occluder.ready(pos))
-        })
+        self.sync_occlusion_culler
+            .as_ref()
+            .is_some_and(|culler| {
+                let mut occluder = SyncOccluder::new(
+                    &self.world,
+                    self.res.facts(),
+                    self.renderer.as_ref(),
+                    &self.streaming,
+                    &self.pending_uploads,
+                );
+                culler
+                    .hidden_camera_bounds(
+                        lo.to_array(),
+                        hi.to_array(),
+                        |pos| occluder.ready(pos),
+                    )
+            })
     }
-
     /// Pre-model visibility hook for dynamic block-entity geometry.
     pub(super) fn block_entity_occluded(&self, bounds: Aabb) -> bool {
         self.occlusion_hidden(None, 0, Some(bounds))
     }
-
     /// Cull from the shared entity AABB before generating its model vertices.
     pub(super) fn entity_cull_decision<T: RenderEntityBounds>(
         &self,
@@ -162,7 +166,6 @@ impl Game<'_> {
     ) -> EntityCullDecision {
         self.entity_cull_decision_in_bounds(entity, entity.render_bounds(alpha))
     }
-
     /// Cull from a renderer-computed envelope when the rendered transform has
     /// extra offsets or model geometry that the entity type alone cannot see.
     pub(super) fn entity_cull_decision_in_bounds<T: RenderEntityBounds>(
@@ -171,14 +174,10 @@ impl Game<'_> {
         render_bounds: Aabb,
     ) -> EntityCullDecision {
         if self.settings.horizon.entity_culling == EntityCullingMode::Off
-            || self.pack_shadow_casters.0
-            || entity.render_glowing(self)
+            || self.pack_shadow_casters.0 || entity.render_glowing(self)
         {
             return EntityCullDecision::Bypass;
         }
-        // `render_bounds` is already the conservative model and animation
-        // envelope. Only cover f32 vertex rounding here; another half-block
-        // would make coarse walls falsely visible and force mesh generation.
         let margin = Vec3::new(1.0e-4, 1.0e-4, 1.0e-4);
         let bounds = render_bounds.inflate(margin);
         if self.terrain_sections_occlude(bounds) {
@@ -213,15 +212,16 @@ impl Game<'_> {
                 culler.sample_entity_aabb(entity.render_id(), &query);
                 match culler.query_result(&query, QuerySource::EntityAabb) {
                     Some((false, _)) => EntityCullDecision::CheckVertices,
-                    Some((true, Some(proof)))
-                        if culler.proof_is_current(
+                    Some(
+                        (true, Some(proof)),
+                    ) if culler
+                        .proof_is_current(
                             &self.world,
                             self.renderer.as_ref(),
                             &self.streaming,
                             &self.pending_uploads,
                             proof,
-                        ) =>
-                    {
+                        ) => {
                         culler.record_entity_culled();
                         EntityCullDecision::Hidden
                     }
@@ -233,12 +233,12 @@ impl Game<'_> {
             }
         }
     }
-
     /// Reject entities whose padded render bounds lie entirely in sections the
     /// terrain visibility graph cannot reach. Unknown graph cells fail open.
     fn terrain_sections_occlude(&self, bounds: Aabb) -> bool {
         if !self.entity_section_visibility_valid
-            || (self.sync_occlusion_culler.is_none() && self.async_occlusion_culler.is_none())
+            || (self.sync_occlusion_culler.is_none()
+                && self.async_occlusion_culler.is_none())
         {
             return false;
         }
@@ -251,13 +251,11 @@ impl Game<'_> {
         let Some((min, max)) = entity_section_span(bounds, self.world.bottom_y()) else {
             return false;
         };
-
         for x in min[0]..=max[0] {
             for y in min[1]..=max[1] {
                 for z in min[2]..=max[2] {
-                    let Some(visible) =
-                        renderer.section_occlusion_visible((x, y, z), camera_section)
-                    else {
+                    let Some(visible) = renderer
+                        .section_occlusion_visible((x, y, z), camera_section) else {
                         return false;
                     };
                     if visible {
@@ -268,7 +266,6 @@ impl Game<'_> {
         }
         true
     }
-
     /// Refine an AABB-visible result with the exact bounds of the rendered mesh.
     pub(super) fn finish_entity_occlusion<T: RenderEntityBounds>(
         &self,
@@ -277,12 +274,12 @@ impl Game<'_> {
         vertices: &mut Vec<Vertex>,
         start: usize,
     ) {
-        if decision.checks_vertices() && !self.pack_shadow_casters.0 && !entity.render_glowing(self)
+        if decision.checks_vertices() && !self.pack_shadow_casters.0
+            && !entity.render_glowing(self)
         {
             self.cull_entity_vertices(vertices, start);
         }
     }
-
     fn occlusion_hidden(
         &self,
         vertices: Option<&[Vertex]>,
@@ -291,7 +288,9 @@ impl Game<'_> {
     ) -> bool {
         match self.settings.horizon.entity_culling {
             EntityCullingMode::Off => false,
-            EntityCullingMode::Synchronous => self.entity_hidden_sync(vertices, start, bounds),
+            EntityCullingMode::Synchronous => {
+                self.entity_hidden_sync(vertices, start, bounds)
+            }
             EntityCullingMode::Asynchronous => {
                 if let Some(culler) = &self.async_occlusion_culler {
                     if !culler.camera_is_stationary() {
@@ -299,23 +298,24 @@ impl Game<'_> {
                     }
                     let Some(query) = (match bounds {
                         Some(bounds) => culler.query_entity_bounds(bounds),
-                        None => vertices.and_then(|vertices| culler.query(vertices, start)),
+                        None => {
+                            vertices.and_then(|vertices| culler.query(vertices, start))
+                        }
                     }) else {
                         return false;
                     };
                     match culler.query_result(&query, QuerySource::EntityMesh) {
                         Some((false, _)) => false,
-                        Some((true, Some(proof)))
-                            if culler.proof_is_current(
+                        Some(
+                            (true, Some(proof)),
+                        ) if culler
+                            .proof_is_current(
                                 &self.world,
                                 self.renderer.as_ref(),
                                 &self.streaming,
                                 &self.pending_uploads,
                                 proof,
-                            ) =>
-                        {
-                            true
-                        }
+                            ) => true,
                         Some(_) | None => {
                             culler.queue(query);
                             false
@@ -327,31 +327,36 @@ impl Game<'_> {
             }
         }
     }
-
     fn entity_hidden_sync(
         &self,
         vertices: Option<&[Vertex]>,
         start: usize,
         bounds: Option<Aabb>,
     ) -> bool {
-        self.sync_occlusion_culler.as_ref().is_some_and(|culler| {
-            let mut occluder = SyncOccluder::new(
-                &self.world,
-                self.res.facts(),
-                self.renderer.as_ref(),
-                &self.streaming,
-                &self.pending_uploads,
-            );
-            match bounds {
-                Some(bounds) => culler.hidden_bounds(bounds, |pos| occluder.ready(pos)),
-                None => vertices.is_some_and(|vertices| {
-                    culler.hidden(vertices, start, |pos| occluder.ready(pos))
-                }),
-            }
-        })
+        self.sync_occlusion_culler
+            .as_ref()
+            .is_some_and(|culler| {
+                let mut occluder = SyncOccluder::new(
+                    &self.world,
+                    self.res.facts(),
+                    self.renderer.as_ref(),
+                    &self.streaming,
+                    &self.pending_uploads,
+                );
+                match bounds {
+                    Some(bounds) => {
+                        culler.hidden_bounds(bounds, |pos| occluder.ready(pos))
+                    }
+                    None => {
+                        vertices
+                            .is_some_and(|vertices| {
+                                culler.hidden(vertices, start, |pos| occluder.ready(pos))
+                            })
+                    }
+                }
+            })
     }
 }
-
 impl Game<'_> {
     /// Entity.setViewScale (LevelExtractor.extractVisibleEntities): the entity
     /// distance option times the render distance's boost — 1 at 8 chunks, 2.5
@@ -363,10 +368,17 @@ impl Game<'_> {
             Some(r) => self.settings.render_distance.min(r.view_distance),
             None => self.settings.render_distance,
         };
-        entity_view_scale(distance, self.settings.entity_distance)
+        ({
+            fn astral_mob_reach(value: f64) -> f64 {
+                if !::horizon_client_render::mod_list::native_gate("astral_cruiser") {
+                    return value;
+                }
+                crate::game::astral_cruiser::mob_reach(value)
+            }
+            astral_mob_reach
+        })(entity_view_scale(distance, self.settings.entity_distance))
     }
 }
-
 /// Entity.setViewScale: `Mth.clamp(renderDistance / 8, 1, 2.5) *
 /// entityDistanceScaling`. Every entity's draw distance is scaled by it, so
 /// a small mob is drawn nearer than a big one and a longer render distance
@@ -374,7 +386,6 @@ impl Game<'_> {
 pub(super) fn entity_view_scale(render_distance: i32, entity_distance: f32) -> f64 {
     (f64::from(render_distance) / 8.0).clamp(1.0, 2.5) * f64::from(entity_distance)
 }
-
 /// Entity.shouldRenderAtSqrDistance's default range: 64 times the bounding
 /// box's mean edge, scaled by the view scale.
 pub(super) fn default_range(size: glam::DVec3, view_scale: f64) -> f64 {
@@ -382,14 +393,12 @@ pub(super) fn default_range(size: glam::DVec3, view_scale: f64) -> f64 {
     let edge = if edge.is_nan() { 1.0 } else { edge };
     edge * 64.0 * view_scale
 }
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct CullGrow {
     side: f64,
     all: f64,
     down: f64,
 }
-
 impl CullGrow {
     fn of(species: Species, height: f64, dragon_head: bool) -> Self {
         let mut grow = Self::default();
@@ -405,7 +414,6 @@ impl CullGrow {
         grow
     }
 }
-
 fn grown_box(
     pos: glam::DVec3,
     width: f64,
@@ -418,10 +426,12 @@ fn grown_box(
         pos + glam::DVec3::new(side, height + grow.all, side),
     )
 }
-
 /// `LivingEntityRenderer.getBoundingBoxForCulling` for the mob's interpolated
 /// position, including renderer-specific growth for mirrors, riders and heads.
-pub(super) fn cull_box(mob: &horizon_client::mobs::Mob, alpha: f64) -> (glam::DVec3, glam::DVec3) {
+pub(super) fn cull_box(
+    mob: &horizon_client::mobs::Mob,
+    alpha: f64,
+) -> (glam::DVec3, glam::DVec3) {
     let (width, height, _) = mob.dims();
     let grow = CullGrow::of(
         mob.species(),
@@ -435,7 +445,6 @@ pub(super) fn cull_box(mob: &horizon_client::mobs::Mob, alpha: f64) -> (glam::DV
     );
     grown_box(pos, width, height, grow)
 }
-
 impl Game<'_> {
     /// EntityRenderer.shouldRender: the entity within `range` blocks of the
     /// camera, measured from its current `position`, and its culling box
@@ -451,20 +460,20 @@ impl Game<'_> {
         if (position - camera).length_squared() >= range * range {
             return false;
         }
-        self.view_frustum.as_ref().is_none_or(|view| {
-            view.intersects(
-                (lo - camera - glam::DVec3::splat(0.5)).as_vec3(),
-                (hi - camera + glam::DVec3::splat(0.5)).as_vec3(),
-            )
-        })
+        self.view_frustum
+            .as_ref()
+            .is_none_or(|view| {
+                view.intersects(
+                    (lo - camera - glam::DVec3::splat(0.5)).as_vec3(),
+                    (hi - camera + glam::DVec3::splat(0.5)).as_vec3(),
+                )
+            })
     }
 }
-
 /// An entity's position as a `DVec3`.
 pub(super) fn at(p: horizon_core::geometry::Vec3) -> glam::DVec3 {
     glam::DVec3::new(p.x, p.y, p.z)
 }
-
 impl Game<'_> {
     /// `entity_in_view` for an entity whose box stands on its position,
     /// `width` wide and `height` tall, interpolated by `alpha` and grown by
@@ -488,11 +497,9 @@ impl Game<'_> {
         self.entity_in_view(camera, position, range, lo, hi)
     }
 }
-
 #[cfg(test)]
 mod vanilla_entity_tests {
     use super::*;
-
     /// `Entity.setViewScale`: the entity distance option times the render
     /// distance's boost — 1 at eight chunks, 1.5 at twelve, 2.5 at twenty.
     #[test]
@@ -502,19 +509,19 @@ mod vanilla_entity_tests {
         assert_eq!(entity_view_scale(12, 1.0), 1.5);
         assert_eq!(entity_view_scale(20, 1.0), 2.5);
         assert_eq!(entity_view_scale(32, 1.0), 2.5);
-        // The entity distance option scales it down.
         assert_eq!(entity_view_scale(12, 0.5), 0.75);
     }
-
     /// `Entity.shouldRenderAtSqrDistance`: a chicken's box (0.4 by 0.7 by
     /// 0.4) is drawn up to 48 blocks away at the vanilla defaults, not the
     /// 32 blocks a missing view scale leaves (#2273).
     #[test]
     fn a_chicken_is_drawn_forty_eight_blocks_away() {
-        let range = default_range(glam::DVec3::new(0.4, 0.7, 0.4), entity_view_scale(12, 1.0));
+        let range = default_range(
+            glam::DVec3::new(0.4, 0.7, 0.4),
+            entity_view_scale(12, 1.0),
+        );
         assert_eq!(range, 48.0);
     }
-
     /// `Entity.shouldRenderAtSqrDistance` for a dropped item (`ItemEntity`
     /// keeps the default and its box is 0.25 on each side): 24 blocks at
     /// render distance 12, 32 at 16, 40 from 20 on; never 64.
@@ -525,7 +532,6 @@ mod vanilla_entity_tests {
         assert_eq!(default_range(item, entity_view_scale(16, 1.0)), 32.0);
         assert_eq!(default_range(item, entity_view_scale(32, 1.0)), 40.0);
     }
-
     /// `getBoundingBoxForCulling`: only four living renderers grow the box.
     /// An illusioner asks for three blocks either side (room for its mirror
     /// images, which are drawn outside its own box), a sniffer for 0.6 all
@@ -533,27 +539,18 @@ mod vanilla_entity_tests {
     /// it) and anyone wearing a dragon head for 0.5 all round.
     #[test]
     fn only_the_four_living_renderers_grow_the_culling_box() {
-        assert_eq!(
-            CullGrow::of(Species::Villager, 1.95, false),
-            CullGrow::default()
-        );
+        assert_eq!(CullGrow::of(Species::Villager, 1.95, false), CullGrow::default());
         let illusioner = CullGrow::of(Species::Illusioner, 1.95, false);
-        assert_eq!(
-            (illusioner.side, illusioner.all, illusioner.down),
-            (3.0, 0.0, 0.0)
-        );
+        assert_eq!((illusioner.side, illusioner.all, illusioner.down), (3.0, 0.0, 0.0));
         let sniffer = CullGrow::of(Species::Sniffer, 1.75, false);
         assert!((sniffer.all - 0.6).abs() < 1e-7 && sniffer.side == 0.0);
         let ghast = CullGrow::of(Species::HappyGhast, 4.0, false);
         assert_eq!((ghast.down, ghast.all), (2.0, 0.0));
-        // A dragon head grows every axis, on any living entity.
         let headed = CullGrow::of(Species::Villager, 1.95, true);
         assert_eq!((headed.all, headed.side, headed.down), (0.5, 0.0, 0.0));
-        // The growths add up: an illusioner in a dragon head gets both.
         let both = CullGrow::of(Species::Illusioner, 1.95, true);
         assert_eq!((both.all, both.side), (0.5, 3.0));
     }
-
     /// The box the frustum test sees: an illusioner's own box is 0.6 wide, so
     /// its culling box reaches 3.3 blocks either side of its position and
     /// 0.5 below its feet, where a villager's reaches 0.8.
@@ -566,17 +563,25 @@ mod vanilla_entity_tests {
             1.95,
             CullGrow::of(Species::Illusioner, 1.95, false),
         );
-        assert_eq!(lo, glam::DVec3::new(10.0 - 3.3, 64.0, -4.0 - 3.3));
-        assert_eq!(hi, glam::DVec3::new(10.0 + 3.3, 64.0 + 1.95, -4.0 + 3.3));
-        let (lo, hi) = grown_box(pos, 0.6, 1.95, CullGrow::of(Species::Villager, 1.95, false));
+        assert_eq!(lo, glam::DVec3::new(10.0 - 3.3, 64.0, - 4.0 - 3.3));
+        assert_eq!(hi, glam::DVec3::new(10.0 + 3.3, 64.0 + 1.95, - 4.0 + 3.3));
+        let (lo, hi) = grown_box(
+            pos,
+            0.6,
+            1.95,
+            CullGrow::of(Species::Villager, 1.95, false),
+        );
         assert!((lo.x - (10.0 - 0.3)).abs() < 1e-9);
         assert!((hi.y - (64.0 + 1.95)).abs() < 1e-9);
-        // A happy ghast's box drops by half its height below its feet.
-        let (lo, hi) = grown_box(pos, 4.0, 4.0, CullGrow::of(Species::HappyGhast, 4.0, false));
+        let (lo, hi) = grown_box(
+            pos,
+            4.0,
+            4.0,
+            CullGrow::of(Species::HappyGhast, 4.0, false),
+        );
         assert_eq!(lo.y, 62.0);
         assert_eq!(hi.y, 68.0);
     }
-
     /// `Entity.shouldRenderAtSqrDistance` on a broken box: the size falls
     /// back to one block.
     #[test]
@@ -587,7 +592,6 @@ mod vanilla_entity_tests {
         );
         assert_eq!(range, 96.0);
     }
-
     /// The sections an entity's padded bounds can touch: the half-block border
     /// a model near a section edge reaches into, the layout `bottom_y` sets,
     /// and the boxes that get no answer and stay on the per-entity path.
@@ -602,37 +606,26 @@ mod vanilla_entity_tests {
                 bottom_y,
             )
         };
-
-        // A chicken well inside one section stays in it.
         assert_eq!(
-            span([100.2, -63.4, 7.1], [100.6, -62.9, 7.5], -64),
-            Some(([6, 0, 0], [6, 0, 0]))
+            span([100.2, - 63.4, 7.1], [100.6, - 62.9, 7.5], - 64), Some(([6, 0, 0], [6,
+            0, 0]))
         );
-        // A box 0.8 wide inside the next section does not spill out of it.
         assert_eq!(
-            span([16.6, -60.0, 100.6], [17.4, -59.4, 101.4], -64),
-            Some(([1, 0, 6], [1, 0, 6]))
+            span([16.6, - 60.0, 100.6], [17.4, - 59.4, 101.4], - 64), Some(([1, 0, 6],
+            [1, 0, 6]))
         );
-        // On a section border the model reaches the section either side.
         assert_eq!(
-            span([16.0, -60.0, 100.0], [16.0, -59.0, 100.0], -64),
-            Some(([0, 0, 6], [1, 0, 6]))
+            span([16.0, - 60.0, 100.0], [16.0, - 59.0, 100.0], - 64), Some(([0, 0, 6],
+            [1, 0, 6]))
         );
-        // `bottom_y` places section 0: the same box in the Nether.
         assert_eq!(
-            span([100.2, -63.4, 7.1], [100.6, -62.9, 7.5], 0),
-            Some(([6, -4, 0], [6, -4, 0]))
+            span([100.2, - 63.4, 7.1], [100.6, - 62.9, 7.5], 0), Some(([6, - 4, 0], [6, -
+            4, 0]))
         );
-        // Not finite, beyond `i32`, or more sections than the coverage cap:
-        // no answer.
-        assert_eq!(span([f64::NAN, 0.0, 0.0], [f64::NAN, 1.0, 1.0], -64), None);
-        assert_eq!(span([0.0; 3], [f64::INFINITY; 3], -64), None);
-        assert_eq!(
-            span([0.0; 3], [f64::from(i32::MAX) + 1.0, 1.0, 1.0], -64),
-            None
-        );
-        // A beam across the world spans far more than the cap.
-        assert_eq!(span([0.0, -63.0, 0.0], [1.0e6, -62.0, 1.0], -64), None);
+        assert_eq!(span([f64::NAN, 0.0, 0.0], [f64::NAN, 1.0, 1.0], - 64), None);
+        assert_eq!(span([0.0; 3], [f64::INFINITY; 3], - 64), None);
+        assert_eq!(span([0.0; 3], [f64::from(i32::MAX) + 1.0, 1.0, 1.0], - 64), None);
+        assert_eq!(span([0.0, - 63.0, 0.0], [1.0e6, - 62.0, 1.0], - 64), None);
     }
 }
 #[cfg(test)]

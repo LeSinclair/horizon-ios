@@ -5,14 +5,12 @@
 use crate::{Result, assets::Assets, collisions::SceneCollisions, world::World};
 use horizon_core::{
     geometry::{Aabb, Axis, Direction, Vec3, VoxelShape, traverse_blocks, trig},
-    position::BlockPos,
-    random::RandomSource,
+    position::BlockPos, random::RandomSource,
 };
 use horizon_world::{
     attribute_map::ValueKind,
     attributes::{Modifier, Operation, entity::Catalog, live::LiveAttributes},
-    block_collision::BlockCollisionRegistry,
-    block_landing::BlockLandingRegistry,
+    block_collision::BlockCollisionRegistry, block_landing::BlockLandingRegistry,
     climbing::{self, ClimbingRegistry, ClimbingWorld},
     collision_context::{CollisionContext, CollisionEntity, CollisionItem},
     edge_backoff::{self, EdgeBackoffInput, EdgeBackoffWorld},
@@ -20,10 +18,10 @@ use horizon_world::{
     entity_obstruction::EntityIdentity,
     ground_support::{GroundState, find_supporting_block},
     living_air::{self, LivingAirWorld},
-    living_fall::ImpulseContext,
-    living_motion::{self, LivingMotionWorld},
+    living_fall::ImpulseContext, living_motion::{self, LivingMotionWorld},
     movement_emission::{
-        self as emission, MovementDistances, MovementEmission, MovementEmissionWorld, MovementEvent,
+        self as emission, MovementDistances, MovementEmission, MovementEmissionWorld,
+        MovementEvent,
     },
     movement_properties::{
         BoundMovementProperties, MovementBlockProvider, MovementProperties, MovementTags,
@@ -38,24 +36,19 @@ use horizon_world::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io,
-    path::Path,
-    sync::Arc,
+    io, path::Path, sync::Arc,
 };
-
 /// A living entity jumped (`LivingEvent.LivingJumpEvent`). 359.
 #[inline(never)]
 pub fn native_living_jump(entity: u32, kind: &str) {
     crate::native_client_hooks::living_jump(entity, kind);
 }
-
 pub(crate) mod environment;
 mod fluids;
 pub use fluids::{
     BubbleColumn, FluidResources, FluidTags, LAVA, PlayerFluids, RiddenBoat, WATER,
     bubble_column_at, bubble_column_push, bubble_column_push_over, bubble_column_surfaces,
 };
-
 pub struct MotionResources {
     pub attributes: Arc<Catalog>,
     pub blocks: BoundMovementProperties,
@@ -94,30 +87,40 @@ impl MotionResources {
         assets: &Assets,
         facts: &crate::blocks::BlockFacts,
     ) -> Result<Self> {
-        let attributes = Arc::new(Catalog::from_json(&horizon_world::json_file::read(
-            &root.join("attributes.json"),
-        )?)?);
-        let file = BlockTableFile::open(&root.join("movement-properties.nbt"), assets.registry)?;
+        let attributes = Arc::new(
+            Catalog::from_json(
+                &horizon_world::json_file::read(&root.join("attributes.json"))?,
+            )?,
+        );
+        let file = BlockTableFile::open(
+            &root.join("movement-properties.nbt"),
+            assets.registry,
+        )?;
         let properties = MovementProperties::from_table(file.table("movement")?)?;
-        let bundle: BTreeMap<String, String> =
-            horizon_world::json_file::read(&root.join("block-tags.json"))?;
+        let bundle: BTreeMap<String, String> = horizon_world::json_file::read(
+            &root.join("block-tags.json"),
+        )?;
         let mut definitions = TagDefinitions::default();
         for (name, text) in bundle {
             definitions.apply_json(&name, "vanilla", &text)?;
         }
         let built = definitions
-            .build(|name, _| assets.registry.default_state(name).map(|_| name.to_owned()))?;
+            .build(|name, _| {
+                assets.registry.default_state(name).map(|_| name.to_owned())
+            })?;
         if !built.missing.is_empty() {
             return Err("unresolved motion block tags".into());
         }
         let tag = |name: &str| -> Result<BTreeSet<String>> {
-            Ok(built
-                .tags
-                .get(name)
-                .ok_or_else(|| format!("missing motion tag {name}"))?
-                .iter()
-                .cloned()
-                .collect())
+            Ok(
+                built
+                    .tags
+                    .get(name)
+                    .ok_or_else(|| format!("missing motion tag {name}"))?
+                    .iter()
+                    .cloned()
+                    .collect(),
+            )
         };
         let climbing = ClimbingRegistry::new(
             assets.registry,
@@ -130,11 +133,14 @@ impl MotionResources {
             health: crate::health::HealthResources::load(root)?,
             fluids: FluidResources::new(assets, facts)?,
             attributes,
-            blocks: properties.bind(&MovementTags {
-                fences: tag("minecraft:fences")?,
-                walls: tag("minecraft:walls")?,
-                suppresses_bounce: tag("minecraft:suppresses_bounce")?,
-            })?,
+            blocks: properties
+                .bind(
+                    &MovementTags {
+                        fences: tag("minecraft:fences")?,
+                        walls: tag("minecraft:walls")?,
+                        suppresses_bounce: tag("minecraft:suppresses_bounce")?,
+                    },
+                )?,
             climbable: tag("minecraft:climbable")?,
             causes_suffocation: tag("minecraft:causes_suffocation")?,
             soul_speed_blocks: tag("minecraft:soul_speed_blocks")?,
@@ -146,7 +152,6 @@ impl MotionResources {
         })
     }
 }
-
 /// What the `location_changed` enchantment effects (Soul Speed) need to know
 /// between ticks.
 #[derive(Clone, Debug, Default)]
@@ -163,116 +168,60 @@ pub struct LocationEffects {
     /// The Soul Speed level whose attribute modifiers are on the player (0: none).
     pub applied_level: u32,
 }
-
 /// Ordered requests and phase records for world/audio/network consumers. Landing
 /// hurt dispatch updates stored health synchronously before these are drained.
 #[derive(Clone, Copy, Debug)]
 pub enum MotionEvent {
-    Waypoint {
-        receiver: bool,
-        enabled: bool,
-    },
+    Waypoint { receiver: bool, enabled: bool },
     Health(crate::health::HealthEvent),
     /// `LivingEntity.handleDamageEvent`: the hurt sound the player hears.
     HurtSound(&'static str),
     Fall(crate::landing::FallEvent),
-    Recorded {
-        mover: MoverType,
-        movement: Vec3,
-    },
-    Landing {
-        dy: f64,
-        grounded: bool,
-        state: BlockStateId,
-        position: BlockPos,
-    },
+    Recorded { mover: MoverType, movement: Vec3 },
+    Landing { dy: f64, grounded: bool, state: BlockStateId, position: BlockPos },
     /// `Entity.walkingStepSound` on this block: `Player.playStepSound`
     /// mutes it (`playMuffledStepSound`) under a swim sound in water or
     /// under a combination block's own step.
-    Emission {
-        position: BlockPos,
-        state: BlockStateId,
-        muffled: bool,
-    },
+    Emission { position: BlockPos, state: BlockStateId, muffled: bool },
     /// `Entity.playAmethystStepSound`: `block.amethyst_block.chime`.
-    Chime {
-        volume: f32,
-        pitch: f32,
-    },
+    Chime { volume: f32, pitch: f32 },
     /// `Entity.waterSwimSound`: `entity.player.swim`.
-    Swim {
-        volume: f32,
-        pitch: f32,
-    },
-    Bounce {
-        position: BlockPos,
-        state: BlockStateId,
-        fall_distance: f64,
-    },
+    Swim { volume: f32, pitch: f32 },
+    Bounce { position: BlockPos, state: BlockStateId, fall_distance: f64 },
     /// `PowderSnowBlock.entityInside`'s server particle: one snowflake at
     /// `position` with `velocity` (`RandomizationType.ALTERNATIVE`).
-    Snowflake {
-        position: Vec3,
-        velocity: Vec3,
-    },
+    Snowflake { position: Vec3, velocity: Vec3 },
     /// `ServerPlayer.onInsideBlock`: the enter_block criterion trigger.
-    EnterBlock {
-        state: BlockStateId,
-    },
+    EnterBlock { state: BlockStateId },
     /// `NetherPortalBlock.entityInside`: the player's box swept through a
     /// nether portal block.
-    InsidePortal {
-        pos: BlockPos,
-    },
+    InsidePortal { pos: BlockPos },
     /// `LayeredCauldronBlock.handleEntityOnFireInside`: a burning player in
     /// a water or powder snow cauldron; the server lowers its fill level.
-    CauldronExtinguish {
-        pos: BlockPos,
-    },
+    CauldronExtinguish { pos: BlockPos },
     /// `PowderSnowBlock.entityInside` (runBefore EXTINGUISH): a burning
     /// player in powder snow destroys the block, without drops.
-    PowderSnowMelt {
-        pos: BlockPos,
-    },
+    PowderSnowMelt { pos: BlockPos },
     /// `WitherRoseBlock.entityInside`: the player's box swept through a
     /// wither rose; the server adds its Wither unless peaceful.
     InsideWitherRose,
     /// `ServerPlayer.checkFallDamage` after a mace smash: block particles
     /// from the landing block, more the further the fall.
-    SmashLanding {
-        state: BlockStateId,
-        position: BlockPos,
-        fall_distance: f64,
-    },
+    SmashLanding { state: BlockStateId, position: BlockPos, fall_distance: f64 },
     /// `Entity.doWaterSplashEffect`: the player's splash (or high-speed
     /// splash) sound at its position...
-    Splash {
-        high_speed: bool,
-        volume: f32,
-        pitch: f32,
-    },
+    Splash { high_speed: bool, volume: f32, pitch: f32 },
     /// ...its BUBBLE (else SPLASH) particles...
-    SplashParticle {
-        bubble: bool,
-        position: Vec3,
-        velocity: Vec3,
-    },
+    SplashParticle { bubble: bool, position: Vec3, velocity: Vec3 },
     /// ...and the SPLASH game event.
     SplashEvent,
     /// `Entity.sendBubbleColumnParticles`: a SPLASH (or BUBBLE) particle
     /// over the top of a bubble column the player rides.
-    BubbleColumnParticle {
-        bubble: bool,
-        position: Vec3,
-    },
+    BubbleColumnParticle { bubble: bool, position: Vec3 },
     /// `HoneyBlock.maybeDoSlideEffects` for a player sliding down the side of
     /// the honey block at `pos`: its slide sound, and the server's entity
     /// event 53 (the five block particles at the player).
-    HoneySlide {
-        pos: BlockPos,
-        sound: bool,
-        particles: bool,
-    },
+    HoneySlide { pos: BlockPos, sound: bool, particles: bool },
     /// Entity event 67 (`LivingEntity.makeDrownParticles`): eight bubbles
     /// around a drowning player.
     Drown,
@@ -287,7 +236,6 @@ pub struct PlayerMotion {
     pub fire_ticks: i32,
     pub air: i32,
     pub respiration: i32,
-
     pub position: Vec3,
     pub velocity: Vec3,
     pub ground: GroundState,
@@ -467,12 +415,8 @@ impl PlayerMotion {
     pub fn is_sweep_attack(&self, strength: f32, critical: bool, sword: bool) -> bool {
         let movement = self.velocity;
         let limit = f64::from(self.speed) * 2.5;
-        strength > 0.9
-            && !critical
-            && !self.sprinting
-            && self.ground.on_ground
-            && movement.x * movement.x + movement.z * movement.z < limit * limit
-            && sword
+        strength > 0.9 && !critical && !self.sprinting && self.ground.on_ground
+            && movement.x * movement.x + movement.z * movement.z < limit * limit && sword
     }
     /// Restore login state once; a later respawn starts with fresh health and food.
     pub fn load_saved_state_once(
@@ -489,11 +433,8 @@ impl PlayerMotion {
                 .and_then(|t| crate::save::number(t.get("Air")))
                 .unwrap_or(300) as i32;
             self.fall_distance = level.fall_distance;
-            // LivingEntity.readAdditionalSaveData applies the saved attributes
-            // before it reads the health (a raised max_health keeps its hearts).
             self.apply_saved_attributes(extra.and_then(|t| t.get("attributes")))?;
             self.set_health(level.health, false)?;
-            // LivingEntity.readAdditionalSaveData: internalSetAbsorptionAmount.
             self.internal_set_absorption(level.absorption)?;
             self.health.food.food = level.food;
             self.health.food.saturation = level.saturation;
@@ -502,22 +443,16 @@ impl PlayerMotion {
         Ok(())
     }
     pub fn set_remaining_fire_ticks(&mut self, ticks: i32) {
-        self.fire_ticks = if self.invulnerable {
-            ticks.min(1)
-        } else {
-            ticks
-        };
+        self.fire_ticks = if self.invulnerable { ticks.min(1) } else { ticks };
     }
     pub fn ignite_for_ticks(&mut self, ticks: i32) -> Result<()> {
-        let scaled = (f64::from(ticks) * self.attribute("minecraft:burning_time")?).ceil() as i32;
+        let scaled = (f64::from(ticks) * self.attribute("minecraft:burning_time")?)
+            .ceil() as i32;
         self.set_remaining_fire_ticks(self.fire_ticks.max(scaled));
         self.ticks_frozen = 0;
         Ok(())
     }
-
     pub fn new(resources: &MotionResources, position: Vec3) -> Result<Self> {
-        // Process-owned identities determine native collection callback order.
-        // Differential fixtures can replay a reference process's identities.
         let hashes: Vec<_> = resources
             .attributes
             .attributes()
@@ -525,7 +460,8 @@ impl PlayerMotion {
             .map(|(i, _)| i as i32)
             .collect();
         let mut identity = 0i32;
-        let next: Box<dyn horizon_world::attributes::live::Identities> = Box::new(move || {
+        let next: Box<dyn horizon_world::attributes::live::Identities> = Box::new(move ||
+        {
             identity = identity.wrapping_add(1);
             identity
         });
@@ -539,14 +475,17 @@ impl PlayerMotion {
         next: Box<dyn horizon_world::attributes::live::Identities>,
     ) -> Result<Self> {
         let mut attributes = LiveAttributes::new(
-            resources.attributes.clone(),
-            "minecraft:player",
-            hashes,
-            next,
-        )
-        .map_err(attribute_error)?;
+                resources.attributes.clone(),
+                "minecraft:player",
+                hashes,
+                next,
+            )
+            .map_err(attribute_error)?;
         Ok(Self {
-            health: crate::health::PlayerHealth::new(&resources.health, &mut attributes)?,
+            health: crate::health::PlayerHealth::new(
+                &resources.health,
+                &mut attributes,
+            )?,
             status: crate::effects::StatusFlags::default(),
             impulse: ImpulseContext::default(),
             spawn_extra_particles_on_fall: false,
@@ -684,8 +623,7 @@ impl PlayerMotion {
         let Some(handle) = self
             .attributes
             .get_instance(Some(key))
-            .map_err(attribute_error)?
-        else {
+            .map_err(attribute_error)? else {
             return Ok(());
         };
         let slow = -0.05f32 * self.percent_frozen();
@@ -695,9 +633,7 @@ impl PlayerMotion {
             Operation::AddValue,
         )?;
         self.attributes
-            .edit(&handle, |value, observer| {
-                value.add_transient(modifier, observer)
-            })
+            .edit(&handle, |value, observer| { value.add_transient(modifier, observer) })
             .map_err(attribute_error)?;
         Ok(())
     }
@@ -709,10 +645,12 @@ impl PlayerMotion {
             .attributes
             .key(name)
             .ok_or_else(|| format!("missing movement attribute {name}"))?;
-        Ok(self
-            .attributes
-            .value(Some(key), ValueKind::Computed)
-            .map_err(attribute_error)?)
+        Ok(
+            self
+                .attributes
+                .value(Some(key), ValueKind::Computed)
+                .map_err(attribute_error)?,
+        )
     }
     /// Add (or remove) a transient attribute modifier, e.g. from equipment
     /// (`LivingEntity.collectEquipmentChanges` applying item modifiers).
@@ -747,8 +685,7 @@ impl PlayerMotion {
         let Some(handle) = self
             .attributes
             .get_instance(Some(key))
-            .map_err(attribute_error)?
-        else {
+            .map_err(attribute_error)? else {
             return Ok(());
         };
         let operation = match operation {
@@ -758,13 +695,16 @@ impl PlayerMotion {
         };
         let modifier = Modifier::new(id, amount, operation)?;
         self.attributes
-            .edit(&handle, |value, observer| {
-                value.remove(modifier.id(), observer)?;
-                if present {
-                    value.add_transient(modifier, observer)?;
-                }
-                Ok(())
-            })
+            .edit(
+                &handle,
+                |value, observer| {
+                    value.remove(modifier.id(), observer)?;
+                    if present {
+                        value.add_transient(modifier, observer)?;
+                    }
+                    Ok(())
+                },
+            )
             .map_err(attribute_error)?;
         Ok(())
     }
@@ -802,10 +742,9 @@ impl PlayerMotion {
             .map(|(_, key, instance)| {
                 let packed = instance.pack();
                 let mut entry = vec![
-                    ("id", string(key.name())),
-                    ("base", Tag::Double(packed.base.to_bits())),
+                    ("id", string(key.name())), ("base", Tag::Double(packed.base
+                    .to_bits())),
                 ];
-                // `modifiers` is an optional field whose default is the empty list.
                 if modifiers && !packed.modifiers.is_empty() {
                     let modifiers = packed
                         .modifiers
@@ -843,22 +782,29 @@ impl PlayerMotion {
             return Ok(());
         };
         for entry in list {
-            let Some(key) = text(entry.get("id")).and_then(|id| self.attributes.key(&id)) else {
+            let Some(key) = text(entry.get("id")).and_then(|id| self.attributes.key(&id))
+            else {
                 continue;
             };
             let modifiers = match entry.get("modifiers") {
-                Some(Tag::List(l)) => l
-                    .iter()
-                    .filter_map(|m| {
-                        let operation = match text(m.get("operation"))?.as_str() {
-                            "add_value" => Operation::AddValue,
-                            "add_multiplied_base" => Operation::AddMultipliedBase,
-                            "add_multiplied_total" => Operation::AddMultipliedTotal,
-                            _ => return None,
-                        };
-                        Modifier::new(&text(m.get("id"))?, float(m.get("amount"))?, operation).ok()
-                    })
-                    .collect(),
+                Some(Tag::List(l)) => {
+                    l.iter()
+                        .filter_map(|m| {
+                            let operation = match text(m.get("operation"))?.as_str() {
+                                "add_value" => Operation::AddValue,
+                                "add_multiplied_base" => Operation::AddMultipliedBase,
+                                "add_multiplied_total" => Operation::AddMultipliedTotal,
+                                _ => return None,
+                            };
+                            Modifier::new(
+                                    &text(m.get("id"))?,
+                                    float(m.get("amount"))?,
+                                    operation,
+                                )
+                                .ok()
+                        })
+                        .collect()
+                }
                 _ => Vec::new(),
             };
             let packed = Packed {
@@ -868,8 +814,7 @@ impl PlayerMotion {
             let Some(handle) = self
                 .attributes
                 .get_instance(Some(key))
-                .map_err(attribute_error)?
-            else {
+                .map_err(attribute_error)? else {
                 continue;
             };
             self.attributes
@@ -901,13 +846,16 @@ impl PlayerMotion {
             Operation::AddMultipliedTotal,
         )?;
         self.attributes
-            .edit(&handle, |value, observer| {
-                value.remove(modifier.id(), observer)?;
-                if sprinting {
-                    value.add_transient(modifier, observer)?;
-                }
-                Ok(())
-            })
+            .edit(
+                &handle,
+                |value, observer| {
+                    value.remove(modifier.id(), observer)?;
+                    if sprinting {
+                        value.add_transient(modifier, observer)?;
+                    }
+                    Ok(())
+                },
+            )
             .map_err(attribute_error)?;
         Ok(())
     }
@@ -920,9 +868,7 @@ impl PlayerMotion {
             .lookup(Some(&key))
             .and_then(|h| self.attributes.instance(&h).ok())
             .is_some_and(|i| {
-                i.modifiers()
-                    .iter()
-                    .any(|m| m.id() == "minecraft:sprinting")
+                i.modifiers().iter().any(|m| m.id() == "minecraft:sprinting")
             })
     }
     /// Local input sprint phase (`LocalPlayer.aiStep`'s sprint decisions).
@@ -964,7 +910,6 @@ impl PlayerMotion {
             enough_food: self.health.food.has_enough_food(),
             may_fly: self.may_fly,
             flying: self.flying,
-            // Entity.isInShallowWater.
             shallow_water: self.fluids.was_touching_water && !self.is_under_water(),
             fall_flying: self.fall_flying,
             on_ground: self.ground.on_ground,
@@ -984,12 +929,14 @@ impl PlayerMotion {
         conditions: crate::sprint::Conditions,
         sprint_window: i32,
     ) -> Result<()> {
-        // The sprint setter edits attributes and flags, independent of local
-        // keyboard history. Retain the input prefix even if that setter fails.
         let mut state = self.sprint_input;
-        let result = state.tick(keys, conditions, sprint_window.clamp(0, 10), |value| {
-            self.set_sprinting(value)
-        });
+        let result = state
+            .tick(
+                keys,
+                conditions,
+                sprint_window.clamp(0, 10),
+                |value| { self.set_sprinting(value) },
+            );
         self.sprint_input = state;
         result
     }
@@ -998,23 +945,21 @@ impl PlayerMotion {
             .attributes
             .key("minecraft:movement_speed")
             .ok_or("missing movement speed")?;
-        // Native removeFrost obtains the instance even when no modifier exists.
-        // Pure value lookup would miss lazy creation and its pending updates.
         if let Some(handle) = self
             .attributes
             .get_instance(Some(key))
             .map_err(attribute_error)?
         {
             self.attributes
-                .edit(&handle, |value, observer| {
-                    value.remove("minecraft:powder_snow", observer)
-                })
+                .edit(
+                    &handle,
+                    |value, observer| { value.remove("minecraft:powder_snow", observer) },
+                )
                 .map_err(attribute_error)?;
         }
         Ok(())
     }
 }
-
 pub struct MotionWorld<'p, 'w, 'r> {
     /// Entity boxes selected by the host for this player's collision queries.
     pub entities: &'w [Aabb],
@@ -1062,15 +1007,17 @@ impl MotionWorld<'_, '_, '_> {
     /// `Level.noCollision(player, bounds)`: blocks and the host's entity boxes.
     pub fn no_player_collision(&mut self, bounds: Aabb) -> Result<bool> {
         let context = self.context();
-        Ok(world_movement::no_world_collision(
-            &mut self.movement_collisions(),
-            world_movement::CollisionCheckRequest {
-                entity: EntityIdentity(0),
-                context,
-                bounds,
-                candidate_budget: 1_000_000,
-            },
-        )?)
+        Ok(
+            world_movement::no_world_collision(
+                &mut self.movement_collisions(),
+                world_movement::CollisionCheckRequest {
+                    entity: EntityIdentity(0),
+                    context,
+                    bounds,
+                    candidate_budget: 1_000_000,
+                },
+            )?,
+        )
     }
     fn block(&self, p: BlockPos) -> BlockStateId {
         self.scene.block(p.x, p.y, p.z)
@@ -1078,15 +1025,17 @@ impl MotionWorld<'_, '_, '_> {
     fn support(&mut self, offset: f32) -> Result<BlockPos> {
         let position = self.player.position;
         let support = self.player.ground.supporting_block;
-        Ok(movement_support::support_position(
-            &mut RegistryMovementWorld {
-                properties: &self.resources.blocks,
-                world: self,
-            },
-            position,
-            support,
-            offset,
-        )?)
+        Ok(
+            movement_support::support_position(
+                &mut RegistryMovementWorld {
+                    properties: &self.resources.blocks,
+                    world: self,
+                },
+                position,
+                support,
+                offset,
+            )?,
+        )
     }
     fn location(&self) -> MovementLocation {
         MovementLocation {
@@ -1104,8 +1053,8 @@ impl MotionWorld<'_, '_, '_> {
             return Ok(false);
         }
         let resources = self.resources;
-        let found: Result<bool> =
-            climbing::on_climbable(self, &resources.climbing).map_err(|e| e.to_string().into());
+        let found: Result<bool> = climbing::on_climbable(self, &resources.climbing)
+            .map_err(|e| e.to_string().into());
         let climbable = found?;
         self.player.on_climbable = climbable;
         Ok(climbable)
@@ -1124,7 +1073,11 @@ impl MotionWorld<'_, '_, '_> {
     /// Dry Player.aiStep movement with a prepared local input vector. The
     /// caller applies LocalPlayer input preparation once. Empty inventory,
     /// equipment and nearby-entity sets are the current scene domain.
-    pub fn player_movement_tick(&mut self, direction: [f32; 2], jumping: bool) -> Result<()> {
+    pub fn player_movement_tick(
+        &mut self,
+        direction: [f32; 2],
+        jumping: bool,
+    ) -> Result<()> {
         self.fluid_base_tick()?;
         self.player_movement_tick_with_fluids(direction, jumping)
     }
@@ -1133,7 +1086,6 @@ impl MotionWorld<'_, '_, '_> {
         direction: [f32; 2],
         jumping: bool,
     ) -> Result<()> {
-        // Entity.baseTick
         self.player.was_in_powder_snow = self.player.in_powder_snow;
         self.player.in_powder_snow = false;
         self.player.old_position = self.player.position;
@@ -1141,15 +1093,14 @@ impl MotionWorld<'_, '_, '_> {
             self.player.jump_trigger_time -= 1;
         }
         self.player.peaceful_regeneration(self.scene.health_rules)?;
-        // LocalPlayer.aiStep: double-tap jump toggles creative flight.
         let was_jumping = std::mem::replace(&mut self.player.was_jumping, jumping);
         let flying_before = self.player.flying;
         if self.player.spectator {
             self.player.flying = true;
             self.player.ground.on_ground = false;
-        } else if self.player.may_fly && !was_jumping && jumping && !self.player.was_auto_jump {
-            // `LocalPlayer.aiStep`: mayfly gates the flight toggle, not the
-            // flying state independently supplied by the server's abilities.
+        } else if self.player.may_fly && !was_jumping && jumping
+            && !self.player.was_auto_jump
+        {
             if self.player.jump_trigger_time == 0 {
                 self.player.jump_trigger_time = 7;
             } else if !self.player.swimming {
@@ -1161,52 +1112,25 @@ impl MotionWorld<'_, '_, '_> {
             }
         }
         let toggled = flying_before != self.player.flying;
-        // The server clears the glide flag from the position the client sent
-        // last tick, and the client applies it a tick later, before aiStep: a
-        // landing glide lasts one more tick on the ground, with no ground
-        // friction, so a jump then keeps the speed (the elytra hop).
-        // A client of a server takes the flag from the server itself: vanilla's
-        // LocalPlayer never ends a glide of its own, and keeping the local
-        // prediction there would clear the flag before the server's
-        // SetEntityData does (#7616).
         let ending = std::mem::take(&mut self.player.glide_ending);
         if ending && !self.player.server_owns_glide {
             self.player.fall_flying = false;
         }
-        // Player.tryToStartFallFlying (canGlide: airborne, not flying, a glider;
-        // never from inside a liquid).
-        let can_glide = self.player.glider
-            && !self.player.ground.on_ground
-            && !self.player.flying
-            && self.player.status.levitation.is_none()
-            && !self.player.fluids.was_touching_water
-            && !self.player.is_in_lava();
-        // LocalPlayer.aiStep: `!onClimbable()` before tryToStartFallFlying.
-        if jumping
-            && !toggled
-            && !was_jumping
-            && !self.climbable()?
-            && !self.player.fall_flying
-            && can_glide
+        let can_glide = self.player.glider && !self.player.ground.on_ground
+            && !self.player.flying && self.player.status.levitation.is_none()
+            && !self.player.fluids.was_touching_water && !self.player.is_in_lava();
+        if jumping && !toggled && !was_jumping && !self.climbable()?
+            && !self.player.fall_flying && can_glide
         {
             self.player.fall_flying = true;
         }
-        // LivingEntity.updateFallFlying (fallFlyTicks is counted after the move).
         if self.player.fall_flying {
-            // Entity.checkFallDistanceAccumulation: a glide that isn't diving
-            // (falling slower than 0.5 a tick) keeps the fall distance at 1, so
-            // landing from it hurts no more than a one-block drop.
             if self.player.velocity.y > -0.5 && self.player.fall_distance > 1.0 {
                 self.player.fall_distance = 1.0;
             }
-            // canGlide alone: water and lava don't end a glide, levitation does.
-            let still = self.player.glider
-                && !self.player.ground.on_ground
-                && !self.player.flying
-                && self.player.status.levitation.is_none();
+            let still = self.player.glider && !self.player.ground.on_ground
+                && !self.player.flying && self.player.status.levitation.is_none();
             if !still {
-                // The server clears the flag; a client of one waits for its
-                // synced data (the SetEntityData handler sets fall_flying).
                 if !self.player.server_owns_glide {
                     self.player.glide_ending = true;
                 }
@@ -1216,21 +1140,18 @@ impl MotionWorld<'_, '_, '_> {
                 self.player.glider_wear += 1;
             }
         }
-        // LocalPlayer.goDownInWater, before LivingEntity.aiStep's velocity cleanup.
-        if self.player.fluids.was_touching_water
-            && self.player.shift_key_down
+        if self.player.fluids.was_touching_water && self.player.shift_key_down
             && !self.player.flying
         {
             self.player.velocity.y += f64::from(-0.04f32);
         }
         if self.player.flying {
-            // Vertical flight: jump up, shift down, three times the flying speed.
             let ya = i32::from(jumping) - i32::from(self.player.shift_key_down);
             if ya != 0 {
-                self.player.velocity.y += f64::from(ya as f32 * self.player.flying_speed * 3.0);
+                self.player.velocity.y
+                    += f64::from(ya as f32 * self.player.flying_speed * 3.0);
             }
         }
-        // LocalPlayer.aiStep: a player inside a block is nudged out of it.
         let [x, z] = std::mem::take(&mut self.player.nudge);
         if let Some(x) = x {
             self.player.velocity.x = x;
@@ -1242,7 +1163,6 @@ impl MotionWorld<'_, '_, '_> {
             direction,
             jumping: jumping && !self.player.flying,
         })?;
-        // LivingEntity.tick counts fallFlyTicks after aiStep.
         if self.player.fall_flying {
             self.player.fall_fly_ticks += 1;
         } else {
@@ -1258,7 +1178,6 @@ impl MotionWorld<'_, '_, '_> {
             }
         }
         self.player.head_yaw = self.player.yaw;
-        // Player.aiStep refreshes speed after movement, not before travel.
         self.player.speed = self.player.attribute("minecraft:movement_speed")? as f32;
         Ok(())
     }
@@ -1269,19 +1188,24 @@ impl MotionWorld<'_, '_, '_> {
         self.fluid_base_tick()?;
         self.simulation_tick_with_fluids(direction, jumping)
     }
-    fn simulation_tick_with_fluids(&mut self, direction: [f32; 2], jumping: bool) -> Result<()> {
+    fn simulation_tick_with_fluids(
+        &mut self,
+        direction: [f32; 2],
+        jumping: bool,
+    ) -> Result<()> {
         self.tick_environment_damage()?;
         let previous = self.player.position;
         self.player_movement_tick_with_fluids(direction, jumping)?;
         self.apply_fire_contact()?;
         self.player.refresh_attributes()?;
         self.update_player_pose()?;
-        // The resident scene accepts the resolved local movement directly.
-        // Vanilla dispatches this separately from travel, on packet acceptance.
         self.check_movement_statistics(previous.vector_to(self.player.position))?;
         self.player.food_tick(self.health, self.scene.health_rules)
     }
-    pub fn controlled_simulation_tick(&mut self, keys: crate::sprint::Keys) -> Result<()> {
+    pub fn controlled_simulation_tick(
+        &mut self,
+        keys: crate::sprint::Keys,
+    ) -> Result<()> {
         self.controlled_simulation_tick_with_sprint_window(keys, 7)
     }
     /// Local simulation with the configured double-tap sprint window.
@@ -1290,22 +1214,46 @@ impl MotionWorld<'_, '_, '_> {
         keys: crate::sprint::Keys,
         sprint_window: i32,
     ) -> Result<()> {
-        self.local_tick(keys, |player, keys| {
-            player.sprint_input_tick_with_window(keys, sprint_window)
-        })
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn freecam_freeze() -> core::ops::ControlFlow<Result<()>> {
+                if !::horizon_client_render::mod_list::native_gate("freecam") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                if crate::motion::freecam_gate::frozen() {
+                    core::ops::ControlFlow::Break(Ok(()))
+                } else {
+                    core::ops::ControlFlow::Continue(())
+                }
+            }
+            freecam_freeze()
+        } {
+            return __horizon_mixins_return;
+        }
+        self.local_tick(
+            keys,
+            |player, keys| { player.sprint_input_tick_with_window(keys, sprint_window) },
+        )
     }
     /// A client's tick played again by the server's movement prediction: the
     /// client's own keys, and the sprinting it said it had (its
     /// ServerboundPlayerCommandPacket comes before the tick's move).
-    pub fn replayed_tick(&mut self, keys: crate::sprint::Keys, sprinting: bool) -> Result<()> {
+    pub fn replayed_tick(
+        &mut self,
+        keys: crate::sprint::Keys,
+        sprinting: bool,
+    ) -> Result<()> {
         self.player.replaying = true;
-        let result = self.local_tick(keys, |player, _| {
-            if player.sprinting == sprinting {
-                Ok(())
-            } else {
-                player.set_sprinting(sprinting)
-            }
-        });
+        let result = self
+            .local_tick(
+                keys,
+                |player, _| {
+                    if player.sprinting == sprinting {
+                        Ok(())
+                    } else {
+                        player.set_sprinting(sprinting)
+                    }
+                },
+            );
         self.player.replaying = false;
         result
     }
@@ -1316,13 +1264,10 @@ impl MotionWorld<'_, '_, '_> {
         keys: crate::sprint::Keys,
         sprint: impl FnOnce(&mut PlayerMotion, crate::sprint::Keys) -> Result<()>,
     ) -> Result<()> {
-        // The base tick (fluids, swimming) precedes LocalPlayer.aiStep.
         self.player.health.advance_clock();
         self.fluid_base_tick()?;
         self.update_local_crouching()?;
         let mut keys = keys;
-        // LocalPlayer.aiStep: a pending auto-jump presses jump for this tick
-        // (input.makeJump) and keeps the jump from toggling flight.
         self.player.was_auto_jump = self.player.auto_jump_time > 0;
         if self.player.was_auto_jump {
             self.player.auto_jump_time -= 1;
@@ -1339,7 +1284,11 @@ impl MotionWorld<'_, '_, '_> {
         } else {
             None
         };
-        let modified = crate::input::modify_input(direction, self.player.item_use_speed, sneak);
+        let modified = crate::input::modify_input(
+            direction,
+            self.player.item_use_speed,
+            sneak,
+        );
         self.player.applied_input = modified;
         self.simulation_tick_with_fluids(modified, keys.jump)
     }
@@ -1352,11 +1301,13 @@ impl MotionWorld<'_, '_, '_> {
         }
         self.player.drop_tiny_velocity();
         let mut input = match input {
-            TickInput::Living(v) => Vec3::new(
-                f64::from(v[0] * 0.98),
-                f64::from(v[1]),
-                f64::from(v[2] * 0.98),
-            ),
+            TickInput::Living(v) => {
+                Vec3::new(
+                    f64::from(v[0] * 0.98),
+                    f64::from(v[1]),
+                    f64::from(v[2] * 0.98),
+                )
+            }
             TickInput::PreparedLocal { direction, jumping } => {
                 self.player.jumping = jumping;
                 Vec3::new(f64::from(direction[0]), 0.0, f64::from(direction[1]))
@@ -1373,22 +1324,24 @@ impl MotionWorld<'_, '_, '_> {
         if self.player.block_effects {
             self.apply_effects_from_blocks()?;
         }
-        // LivingEntity.aiStep "freezing" (server).
         if !self.player.in_powder_snow || !self.player.can_freeze() {
             self.player.ticks_frozen = (self.player.ticks_frozen - 2).max(0);
         }
         self.player.remove_frost()?;
         let on = self.support(movement_support::LEGACY_SUPPORT_OFFSET)?;
-        let on_air = self.assets.registry.state(self.block(on)).is_none_or(|s| {
-            matches!(
-                s.name.as_str(),
-                "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
-            )
-        });
+        let on_air = self
+            .assets
+            .registry
+            .state(self.block(on))
+            .is_none_or(|s| {
+                matches!(
+                    s.name.as_str(), "minecraft:air" | "minecraft:cave_air" |
+                    "minecraft:void_air"
+                )
+            });
         self.player.try_add_frost(on_air)?;
         self.update_soul_speed_block()?;
-        if self.player.health.tick_count % 40 == 0
-            && self.player.is_fully_frozen()
+        if self.player.health.tick_count % 40 == 0 && self.player.is_fully_frozen()
             && self.player.can_freeze()
         {
             self.freeze_damage()?;
@@ -1409,26 +1362,33 @@ impl MotionWorld<'_, '_, '_> {
     /// `MovementAffectedByPredicate` for `#minecraft:soul_speed_blocks`.
     fn on_soul_speed_block(&mut self) -> Result<bool> {
         let on = self.support(movement_support::MOVEMENT_SUPPORT_OFFSET)?;
-        Ok(self
-            .assets
-            .registry
-            .state(self.block(on))
-            .is_some_and(|s| self.resources.soul_speed_blocks.contains(&s.name)))
+        Ok(
+            self
+                .assets
+                .registry
+                .state(self.block(on))
+                .is_some_and(|s| self.resources.soul_speed_blocks.contains(&s.name)),
+        )
     }
     /// Player.travel: swim steering, then LivingEntity.travel (fluids first,
     /// then gliding, then air), keeping 0.6 of the vertical speed while flying.
     fn player_travel(&mut self, input: Vec3) -> Result<()> {
         if self.player.swimming {
-            let look_y =
-                horizon_world::view_direction::view_vector(self.player.pitch, self.player.yaw).y;
-            let near_surface = BlockPos::containing(Vec3::new(
-                self.player.position.x,
-                self.player.position.y + 1.0 - 0.1,
-                self.player.position.z,
-            ));
-            if look_y <= 0.0
-                || self.player.jumping
-                || self.fluid_at(near_surface).kind() != horizon_world::fluid::FluidKind::Empty
+            let look_y = horizon_world::view_direction::view_vector(
+                    self.player.pitch,
+                    self.player.yaw,
+                )
+                .y;
+            let near_surface = BlockPos::containing(
+                Vec3::new(
+                    self.player.position.x,
+                    self.player.position.y + 1.0 - 0.1,
+                    self.player.position.z,
+                ),
+            );
+            if look_y <= 0.0 || self.player.jumping
+                || self.fluid_at(near_surface).kind()
+                    != horizon_world::fluid::FluidKind::Empty
             {
                 let blend = if look_y < -0.2 { 0.085 } else { 0.06 };
                 self.player.velocity.y += (look_y - self.player.velocity.y) * blend;
@@ -1440,8 +1400,6 @@ impl MotionWorld<'_, '_, '_> {
         {
             horizon_world::living_fluid::travel_in_fluid(self, input)?;
         } else if self.player.fall_flying {
-            // LivingEntity.travelFallFlying: on a climbable the glide ends and
-            // the player moves like in the air.
             if self.climbable()? {
                 self.travel_in_air(input)?;
                 self.player.fall_flying = false;
@@ -1465,7 +1423,11 @@ impl MotionWorld<'_, '_, '_> {
     pub fn server_travel(&mut self) -> Result<()> {
         let p = &mut *self.player;
         let (position, ground, collision) = (p.position, p.ground, p.collision);
-        let (history, fall_distance, steps) = (p.history.clone(), p.fall_distance, p.steps);
+        let (history, fall_distance, steps) = (
+            p.history.clone(),
+            p.fall_distance,
+            p.steps,
+        );
         let events = p.events.len();
         p.drop_tiny_velocity();
         p.server_copy = true;
@@ -1474,7 +1436,6 @@ impl MotionWorld<'_, '_, '_> {
         p.server_copy = false;
         (p.position, p.ground, p.collision) = (position, ground, collision);
         (p.history, p.fall_distance, p.steps) = (history, fall_distance, steps);
-        // The wall hit is the server's own: its sound and damage events stay.
         let kept: Vec<_> = p
             .wall_hit_events
             .take()
@@ -1490,7 +1451,8 @@ impl MotionWorld<'_, '_, '_> {
     fn check_auto_spin_attack(&mut self, before: Aabb) {
         let swept = before.union_bounds(self.player.bounds());
         let p = &mut self.player;
-        if let Some(&(id, _)) = p.spin_targets.iter().find(|(_, b)| b.intersects(swept)) {
+        if let Some(&(id, _)) = p.spin_targets.iter().find(|(_, b)| b.intersects(swept))
+        {
             p.spin_hit = Some(id);
             p.auto_spin_attack_ticks = 0;
             p.velocity = p.velocity.scale(-0.2);
@@ -1505,9 +1467,9 @@ impl MotionWorld<'_, '_, '_> {
             .damage
             .id("minecraft:freeze")
             .ok_or("missing freeze damage type")?;
-        self.player.events.push(MotionEvent::Health(
-            crate::health::HealthEvent::FreezeDamage(1.0),
-        ));
+        self.player
+            .events
+            .push(MotionEvent::Health(crate::health::HealthEvent::FreezeDamage(1.0)));
         let rules = self.scene.health_rules;
         self.player.hurt(self.health, rules, id, 1.0)?;
         Ok(())
@@ -1528,16 +1490,13 @@ impl MotionWorld<'_, '_, '_> {
     /// Its client moves it, so the slowing and the rest are the client's.
     pub fn server_block_damage(&mut self, from: Vec3) -> Result<()> {
         self.player.old_position = from;
-        // Entity.baseTick
         self.player.was_in_powder_snow = self.player.in_powder_snow;
         self.player.in_powder_snow = false;
         self.effects_from_blocks(true)?;
-        // LivingEntity.aiStep "freezing" (server).
         if !self.player.in_powder_snow || !self.player.can_freeze() {
             self.player.ticks_frozen = (self.player.ticks_frozen - 2).max(0);
         }
-        if self.player.health.tick_count % 40 == 0
-            && self.player.is_fully_frozen()
+        if self.player.health.tick_count % 40 == 0 && self.player.is_fully_frozen()
             && self.player.can_freeze()
         {
             self.freeze_damage()?;
@@ -1546,51 +1505,58 @@ impl MotionWorld<'_, '_, '_> {
     }
     fn effects_from_blocks(&mut self, damage_only: bool) -> Result<()> {
         use horizon_world::entity_move::MovementRecord;
-        let mut movements: Vec<MovementRecord> =
-            self.player.history.records().iter().copied().collect();
+        let mut movements: Vec<MovementRecord> = self
+            .player
+            .history
+            .records()
+            .iter()
+            .copied()
+            .collect();
         self.player.history.clear();
         let position = self.player.position;
         match movements.last() {
-            None => movements.push(MovementRecord {
-                from: self.player.old_position,
-                to: position,
-                original: None,
-            }),
-            Some(last) if last.to.distance_squared(position) > f64::from(9.999_999_4e-11_f32) => {
-                movements.push(MovementRecord {
-                    from: last.to,
-                    to: position,
-                    original: None,
-                })
+            None => {
+                movements
+                    .push(MovementRecord {
+                        from: self.player.old_position,
+                        to: position,
+                        original: None,
+                    })
+            }
+            Some(
+                last,
+            ) if last.to.distance_squared(position) > f64::from(9.999_999_4e-11_f32) => {
+                movements
+                    .push(MovementRecord {
+                        from: last.to,
+                        to: position,
+                        original: None,
+                    })
             }
             _ => {}
         }
-        // isAffectedByBlocks: no physics for spectators.
         if self.player.spectator {
             return Ok(());
         }
-        // Block.stepOn for the block under an entity on the ground:
-        // MagmaBlock's hot floor hurts unless it steps carefully (sneaks).
         if self.player.ground.on_ground {
             let on = self.legacy_on_position()?;
             let under = self.assets.registry.state(self.block(on));
             if let Some(block) = under {
-                crate::block_contact::emit(crate::block_contact::Event::StepOn(
-                    crate::block_contact::Contact {
+                crate::block_contact::emit(
+                    crate::block_contact::Event::StepOn(crate::block_contact::Contact {
                         entity: self.player.entity_id,
                         kind: "minecraft:player",
                         block: &block.name,
                         state: self.block(on),
                         position: on,
-                    },
-                ));
+                    }),
+                );
             }
             let magma = under.is_some_and(|s| s.name == "minecraft:magma_block");
             let slime = under.is_some_and(|s| s.name == "minecraft:slime_block");
             if magma && !self.player.shift_key_down {
                 self.environment_hurt("minecraft:hot_floor", 1.0)?;
             }
-            // TurtleEggBlock.stepOn: a step that is not careful may break an egg.
             if !self.player.shift_key_down {
                 let state = self.block(on);
                 self.resources
@@ -1603,8 +1569,6 @@ impl MotionWorld<'_, '_, '_> {
                     )
                     .map_err(|e| e.to_string())?;
             }
-            // SlimeBlock.stepOn: a slow walk on slime drags the horizontal
-            // speed (the client moves its own player, so not the server's copy).
             if slime && !damage_only && !self.player.shift_key_down {
                 let abs_delta_y = self.player.velocity.y.abs();
                 if abs_delta_y < 0.1 {
@@ -1625,35 +1589,40 @@ impl MotionWorld<'_, '_, '_> {
                     for axis in Axis::step_order(original) {
                         let step = delta.component(axis);
                         if step != 0.0 {
-                            let to = from.relative(
-                                match axis {
-                                    Axis::X => Direction::East,
-                                    Axis::Y => Direction::Up,
-                                    Axis::Z => Direction::South,
-                                },
-                                step,
-                            );
-                            budget -= self.check_inside_blocks(
-                                from,
-                                to,
-                                &mut visited,
-                                &mut entered,
-                                budget,
-                                damage_only,
-                            )?;
+                            let to = from
+                                .relative(
+                                    match axis {
+                                        Axis::X => Direction::East,
+                                        Axis::Y => Direction::Up,
+                                        Axis::Z => Direction::South,
+                                    },
+                                    step,
+                                );
+                            budget
+                                -= self
+                                    .check_inside_blocks(
+                                        from,
+                                        to,
+                                        &mut visited,
+                                        &mut entered,
+                                        budget,
+                                        damage_only,
+                                    )?;
                             from = to;
                         }
                     }
                 }
                 _ => {
-                    budget -= self.check_inside_blocks(
-                        movement.from,
-                        movement.to,
-                        &mut visited,
-                        &mut entered,
-                        16,
-                        damage_only,
-                    )?;
+                    budget
+                        -= self
+                            .check_inside_blocks(
+                                movement.from,
+                                movement.to,
+                                &mut visited,
+                                &mut entered,
+                                16,
+                                damage_only,
+                            )?;
                 }
             }
             if budget <= 0 {
@@ -1667,10 +1636,6 @@ impl MotionWorld<'_, '_, '_> {
                 )?;
             }
         }
-        // InsideBlockEffectApplier.StepBasedCollector: the blocks entered
-        // at one step (a sweep iteration differing from the last) form a
-        // group whose EXTINGUISH callbacks (the game destroys those blocks if
-        // the player burns), FREEZE and EXTINGUISH apply once, in order.
         let mut last_step = -1;
         let mut groups = 0;
         for (index, &(step, p)) in entered.iter().enumerate() {
@@ -1678,15 +1643,15 @@ impl MotionWorld<'_, '_, '_> {
                 groups += 1;
                 last_step = step;
             }
-            // A later group finds the fire already out.
             if groups == 1 && self.player.fire_ticks > 0 && !self.player.spectator {
                 self.player
                     .events
-                    .push(MotionEvent::PowderSnowMelt { pos: p });
+                    .push(MotionEvent::PowderSnowMelt {
+                        pos: p,
+                    });
             }
         }
         if groups > 0 {
-            // InsideBlockEffectType.EXTINGUISH: Entity.clearFire.
             self.player.fire_ticks = self.player.fire_ticks.min(0);
         }
         for _ in 0..groups {
@@ -1695,8 +1660,8 @@ impl MotionWorld<'_, '_, '_> {
             }
             self.player.in_powder_snow = true;
             if self.player.can_freeze() {
-                self.player.ticks_frozen =
-                    (self.player.ticks_frozen + 1).min(PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
+                self.player.ticks_frozen = (self.player.ticks_frozen + 1)
+                    .min(PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
             }
         }
         Ok(())
@@ -1707,17 +1672,14 @@ impl MotionWorld<'_, '_, '_> {
     /// snow's FREEZE adds a tick of frost) and thaws it when it is out of powder snow. The
     /// frostbite overlay reads these ticks. The server's copy does this in `server_block_damage`.
     pub fn passenger_block_effects_tick(&mut self) -> Result<()> {
-        // Entity.baseTick
         self.player.was_in_powder_snow = self.player.in_powder_snow;
         self.player.in_powder_snow = false;
         if self.player.block_effects {
             self.apply_effects_from_blocks()?;
         }
-        // LivingEntity.aiStep "freezing" (server), as the client predicts it on foot.
         if !self.player.in_powder_snow || !self.player.can_freeze() {
             self.player.ticks_frozen = (self.player.ticks_frozen - 2).max(0);
         }
-        // The vehicle moves the passenger between ticks: the next sweep starts here.
         self.player.old_position = self.player.position;
         Ok(())
     }
@@ -1732,55 +1694,55 @@ impl MotionWorld<'_, '_, '_> {
         max_iterations: i32,
         damage_only: bool,
     ) -> Result<i32> {
-        let deflated = self.player.dimensions.bounds(to).deflate(Vec3::new(
-            f64::from(1.0e-5_f32),
-            f64::from(1.0e-5_f32),
-            f64::from(1.0e-5_f32),
-        ));
-        // Mth.square(0.9999900000002526): a long move counts every block it
-        // crosses as precise.
+        let deflated = self
+            .player
+            .dimensions
+            .bounds(to)
+            .deflate(
+                Vec3::new(
+                    f64::from(1.0e-5_f32),
+                    f64::from(1.0e-5_f32),
+                    f64::from(1.0e-5_f32),
+                ),
+            );
         let far = 0.999_990_000_000_252_6_f64;
         let moved_far = from.distance_squared(to) > far * far;
         let mut hits = Vec::new();
         let mut iterations = 0;
         let alive = !self.player.health.dead_or_dying();
-        // Nothing below changes a block, so each is read once, as the sweep
-        // visits it, and air (`state.isAir()`, the most of a path) is
-        // passed over there instead of being kept for the loop.
         let (scene, registry) = (&*self.scene, self.assets.registry);
         horizon_core::geometry::sweep_intersected_blocks(
-            from,
-            to,
-            deflated,
-            1_000_000,
-            |p, iteration| {
-                if !alive || iteration >= max_iterations {
-                    return false;
-                }
-                iterations = iteration;
-                let state = scene.block(p.x, p.y, p.z);
-                let air = registry.state(state).is_none_or(|d| {
-                    matches!(
-                        d.name.as_str(),
-                        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
-                    )
-                });
-                if !air {
-                    hits.push((iteration, p, state));
-                }
-                true
-            },
-        )
-        .map_err(|e| format!("block sweep: {e:?}"))?;
+                from,
+                to,
+                deflated,
+                1_000_000,
+                |p, iteration| {
+                    if !alive || iteration >= max_iterations {
+                        return false;
+                    }
+                    iterations = iteration;
+                    let state = scene.block(p.x, p.y, p.z);
+                    let air = registry
+                        .state(state)
+                        .is_none_or(|d| {
+                            matches!(
+                                d.name.as_str(), "minecraft:air" | "minecraft:cave_air" |
+                                "minecraft:void_air"
+                            )
+                        });
+                    if !air {
+                        hits.push((iteration, p, state));
+                    }
+                    true
+                },
+            )
+            .map_err(|e| format!("block sweep: {e:?}"))?;
         for (step, p, state) in hits {
             let Some(definition) = self.assets.registry.state(state) else {
                 continue;
             };
             let name = definition.name.as_str();
             let powder_snow = name == "minecraft:powder_snow";
-            // A filled cauldron's content top in blocks: the lava's 15/16
-            // (LavaCauldronBlock.FILLED_SHAPE), or a layered cauldron's
-            // getPixelContentHeight, 6 + 3 per level (FILLED_SHAPES).
             let content_top = match name {
                 "minecraft:lava_cauldron" => Some(15.0 / 16.0),
                 "minecraft:water_cauldron" | "minecraft:powder_snow_cauldron" => {
@@ -1795,53 +1757,56 @@ impl MotionWorld<'_, '_, '_> {
                 }
                 _ => None,
             };
-            // getEntityInsideCollisionShape is the whole block but for powder
-            // snow (its collision shape, the whole block when it is empty),
-            // filled cauldrons, end portals and tripwires; Horizon doesn't
-            // follow the player into those last two.
             if matches!(name, "minecraft:end_portal" | "minecraft:tripwire") {
                 continue;
             }
-            let inside = !(powder_snow || content_top.is_some()) || {
-                let context = self.context();
-                let binding = self.collision_binding;
-                let shape = binding.collision_shape_with_context(
-                    &mut self.collisions(),
-                    state,
-                    p,
-                    &context,
-                )?;
-                powder_snow && (shape.is_empty() || shape.boxes() == VoxelShape::block().boxes())
-                    || {
-                        let offset = Vec3::new(f64::from(p.x), f64::from(p.y), f64::from(p.z));
-                        let mut boxes: Vec<_> = shape.moved(offset).boxes().to_vec();
-                        if let Some(top) = content_top {
-                            // The cauldron's shape or its content,
-                            // Block.column(12, 4, top).
-                            boxes.push(Aabb::new(
-                                Vec3::new(2.0 / 16.0, 4.0 / 16.0, 2.0 / 16.0).add_vector(offset),
-                                Vec3::new(14.0 / 16.0, top, 14.0 / 16.0).add_vector(offset),
-                            ));
+            let inside = !(powder_snow || content_top.is_some())
+                || {
+                    let context = self.context();
+                    let binding = self.collision_binding;
+                    let shape = binding
+                        .collision_shape_with_context(
+                            &mut self.collisions(),
+                            state,
+                            p,
+                            &context,
+                        )?;
+                    powder_snow
+                        && (shape.is_empty()
+                            || shape.boxes() == VoxelShape::block().boxes())
+                        || {
+                            let offset = Vec3::new(
+                                f64::from(p.x),
+                                f64::from(p.y),
+                                f64::from(p.z),
+                            );
+                            let mut boxes: Vec<_> = shape.moved(offset).boxes().to_vec();
+                            if let Some(top) = content_top {
+                                boxes
+                                    .push(
+                                        Aabb::new(
+                                            Vec3::new(2.0 / 16.0, 4.0 / 16.0, 2.0 / 16.0)
+                                                .add_vector(offset),
+                                            Vec3::new(14.0 / 16.0, top, 14.0 / 16.0).add_vector(offset),
+                                        ),
+                                    );
+                            }
+                            self.player
+                                .dimensions
+                                .bounds(from)
+                                .collided_along_vector(to.subtract(from), &boxes)
                         }
-                        self.player
-                            .dimensions
-                            .bounds(from)
-                            .collided_along_vector(to.subtract(from), &boxes)
-                    }
-            };
+                };
             if inside && visited.insert(p.pack()) {
-                crate::block_contact::emit(crate::block_contact::Event::Inside(
-                    crate::block_contact::Contact {
+                crate::block_contact::emit(
+                    crate::block_contact::Event::Inside(crate::block_contact::Contact {
                         entity: self.player.entity_id,
                         kind: "minecraft:player",
                         block: name,
                         state,
                         position: p,
-                    },
-                ));
-                // CactusBlock, CampfireBlock and the cauldrons' entityInside
-                // (`entity.hurt`, the fire and the fill level), and
-                // WitherRoseBlock's server-side effect.
+                    }),
+                );
                 match name {
                     "minecraft:cactus" => self.environment_hurt("minecraft:cactus", 1.0)?,
                     "minecraft:lava_cauldron" => self.lava_cauldron_inside()?,
@@ -1870,20 +1835,13 @@ impl MotionWorld<'_, '_, '_> {
                     "minecraft:sweet_berry_bush" if damage_only => {
                         self.sweet_berry_bush_damage(state)?;
                     }
-                    // HoneyBlock.entityInside: a server's player slides too, so
-                    // its fall distance resets (its client moves it).
                     "minecraft:honey_block" => self.honey_block_inside(p)?,
-                    // PowderSnowBlock.entityInside's FREEZE and its server
-                    // snowflake (`ServerLevel.sendParticles`). The slowing is
-                    // the client's (`makeStuckInBlock`).
                     "minecraft:powder_snow" if damage_only => {
                         self.powder_snow_snowflake(p);
                         entered.push((step, p));
                     }
                     _ => {}
                 }
-                // ServerPlayer.onInsideBlock: the server's pass reports it too,
-                // as the enter_block trigger is the server's to fire.
                 self.player.events.push(MotionEvent::EnterBlock { state });
                 if damage_only {
                     continue;
@@ -1899,10 +1857,13 @@ impl MotionWorld<'_, '_, '_> {
                         let precise = moved_far || deflated.intersects(Aabb::block(p));
                         self.bubble_column_inside(state, p, precise)?
                     }
-                    "minecraft:nether_portal" => self
-                        .player
-                        .events
-                        .push(MotionEvent::InsidePortal { pos: p }),
+                    "minecraft:nether_portal" => {
+                        self.player
+                            .events
+                            .push(MotionEvent::InsidePortal {
+                                pos: p,
+                            })
+                    }
                     _ => {}
                 }
             }
@@ -1928,31 +1889,31 @@ impl MotionWorld<'_, '_, '_> {
         if !(dx + 1.0e-7 > overlap || dz + 1.0e-7 > overlap) {
             return Ok(());
         }
-        // doSlideMovement
         let old = old_delta_y(velocity.y);
         if old < -0.13 {
             let factor = -0.05 / old;
-            self.player.velocity =
-                Vec3::new(velocity.x * factor, new_delta_y(-0.05), velocity.z * factor);
+            self.player.velocity = Vec3::new(
+                velocity.x * factor,
+                new_delta_y(-0.05),
+                velocity.z * factor,
+            );
         } else {
             self.player.velocity = Vec3::new(velocity.x, new_delta_y(-0.05), velocity.z);
         }
         self.player.fall_distance = 0.0;
-        // maybeDoSlideEffects: the sound, then the server's event 53.
         let random = &mut self.scene.random;
         let sound = random.next_int_bound(5).map_err(|e| format!("{e:?}"))? == 0;
-        // Only the server broadcasts event 53 (`!level.isClientSide()`).
         let particles = !self.player.client_side
             && random.next_int_bound(5).map_err(|e| format!("{e:?}"))? == 0;
-        // The server also checks the slide criterion every 20 game ticks,
-        // including ticks without a sound or a particle event.
         let criterion = !self.player.client_side && self.scene.game_time % 20 == 0;
         if sound || particles || criterion {
-            self.player.events.push(MotionEvent::HoneySlide {
-                pos,
-                sound,
-                particles,
-            });
+            self.player
+                .events
+                .push(MotionEvent::HoneySlide {
+                    pos,
+                    sound,
+                    particles,
+                });
         }
         Ok(())
     }
@@ -1982,7 +1943,9 @@ impl MotionWorld<'_, '_, '_> {
         if self.player.fire_ticks > 0 && !self.player.spectator {
             self.player
                 .events
-                .push(MotionEvent::CauldronExtinguish { pos });
+                .push(MotionEvent::CauldronExtinguish {
+                    pos,
+                });
         }
         self.player.fire_ticks = self.player.fire_ticks.min(0);
     }
@@ -2000,7 +1963,9 @@ impl MotionWorld<'_, '_, '_> {
     /// (`sweetBerryBush` damage, 1) by a grown bush while its known movement
     /// is at least 0.003 on X or Z.
     fn sweet_berry_bush_inside(&mut self, state: BlockStateId) -> Result<()> {
-        self.make_stuck_in_block(Vec3::new(f64::from(0.8_f32), 0.75, f64::from(0.8_f32)));
+        self.make_stuck_in_block(
+            Vec3::new(f64::from(0.8_f32), 0.75, f64::from(0.8_f32)),
+        );
         self.sweet_berry_bush_damage(state)
     }
     /// The server's half of `SweetBerryBushBlock.entityInside`: the prick.
@@ -2014,20 +1979,23 @@ impl MotionWorld<'_, '_, '_> {
         if age == "0" {
             return Ok(());
         }
-        // Player.isClientAuthoritative: ServerPlayer.getKnownMovement, this
-        // tick's movement.
         let known = self.player.position.subtract(self.player.old_position);
         if known.x * known.x + known.z * known.z > 0.0
-            && (known.x.abs() >= f64::from(0.003_f32) || known.z.abs() >= f64::from(0.003_f32))
+            && (known.x.abs() >= f64::from(0.003_f32)
+                || known.z.abs() >= f64::from(0.003_f32))
         {
             let id = self
                 .health
                 .damage
                 .id("minecraft:sweet_berry_bush")
                 .ok_or("missing sweet_berry_bush damage type")?;
-            self.player.events.push(MotionEvent::Health(
-                crate::health::HealthEvent::SweetBerryBushDamage(1.0),
-            ));
+            self.player
+                .events
+                .push(
+                    MotionEvent::Health(
+                        crate::health::HealthEvent::SweetBerryBushDamage(1.0),
+                    ),
+                );
             let rules = self.scene.health_rules;
             self.player.hurt(self.health, rules, id, 1.0)?;
         }
@@ -2046,7 +2014,6 @@ impl MotionWorld<'_, '_, '_> {
             return Ok(());
         }
         self.make_stuck_in_block(Vec3::new(f64::from(0.9_f32), 1.5, f64::from(0.9_f32)));
-        // `ServerLevel.sendParticles` is server-only (`!level.isClientSide()`).
         if !self.player.client_side {
             self.powder_snow_snowflake(p);
         }
@@ -2064,21 +2031,25 @@ impl MotionWorld<'_, '_, '_> {
         {
             return;
         }
-        // ServerPlayer.getKnownMovement: this tick's movement.
         let known = self.player.position.subtract(self.player.old_position);
         let random = &mut self.scene.random;
         if (known.x != 0.0 || known.z != 0.0) && random.next_boolean() {
-            // Mth.randomBetween(random, -1, 1) * (1 / 12)
             let xa = (random.next_float() * 2.0 - 1.0) * 0.083_333_336_f32;
             let za = (random.next_float() * 2.0 - 1.0) * 0.083_333_336_f32;
-            self.player.events.push(MotionEvent::Snowflake {
-                position: Vec3::new(
-                    self.player.position.x,
-                    f64::from(p.y + 1),
-                    self.player.position.z,
-                ),
-                velocity: Vec3::new(f64::from(xa), f64::from(0.05_f32), f64::from(za)),
-            });
+            self.player
+                .events
+                .push(MotionEvent::Snowflake {
+                    position: Vec3::new(
+                        self.player.position.x,
+                        f64::from(p.y + 1),
+                        self.player.position.z,
+                    ),
+                    velocity: Vec3::new(
+                        f64::from(xa),
+                        f64::from(0.05_f32),
+                        f64::from(za),
+                    ),
+                });
         }
     }
     pub fn jump_from_ground(&mut self) -> Result<()> {
@@ -2088,10 +2059,12 @@ impl MotionWorld<'_, '_, '_> {
         }
         self.player
             .events
-            .push(MotionEvent::Health(crate::health::HealthEvent::Statistic {
-                name: "jump",
-                amount: 1,
-            }));
+            .push(
+                MotionEvent::Health(crate::health::HealthEvent::Statistic {
+                    name: "jump",
+                    amount: 1,
+                }),
+            );
         self.player
             .cause_food_exhaustion(if self.player.sprinting { 0.2 } else { 0.05 });
         Ok(())
@@ -2099,9 +2072,10 @@ impl MotionWorld<'_, '_, '_> {
     /// LivingEntity.travelFallFlying with updateFallFlyingMovement.
     fn travel_fall_flying(&mut self) -> Result<()> {
         let v = self.player.velocity;
-        // getLookAngle and the lean use Mth's sine table and float degrees,
-        // the lift Math.cos of the widened lean.
-        let look = horizon_world::view_direction::view_vector(self.player.pitch, self.player.yaw);
+        let look = horizon_world::view_direction::view_vector(
+            self.player.pitch,
+            self.player.yaw,
+        );
         let lean = self.player.pitch * trig::DEG_TO_RAD;
         let look_h = (look.x * look.x + look.z * look.z).sqrt();
         let move_h = (v.x * v.x + v.z * v.z).sqrt();
@@ -2131,7 +2105,6 @@ impl MotionWorld<'_, '_, '_> {
                 m.z + (look.z / look_h * move_h - m.z) * 0.1,
             );
         }
-        // multiply(0.99F, 0.98F, 0.99F): the float factors widened.
         self.player.velocity = Vec3::new(
             m.x * f64::from(0.99_f32),
             m.y * f64::from(0.98_f32),
@@ -2140,19 +2113,12 @@ impl MotionWorld<'_, '_, '_> {
         let movement = self.player.velocity;
         let before = self.player.position;
         self.move_self(movement)?;
-        // LivingEntity.handleFallFlyingCollisions: the fall-damage sound plays
-        // on both sides (a glider's own travel is client-side, and the sound
-        // must reach its own ears, #8906), only the server hurts, and it
-        // compares the delta before the move with the one after it, which
-        // `Entity.move` leaves as the movement it resolved. `move_entity` does
-        // not write that back, so the distance actually travelled stands in.
         if self.player.collision.horizontal {
             let travelled = self.player.position.subtract(before);
             let new_h = (travelled.x * travelled.x + travelled.z * travelled.z).sqrt();
             let dmg = fly_into_wall_damage(move_h, new_h);
             if dmg > 0.0 {
                 let first = self.player.events.len();
-                // getFallDamageSound((int) dmg)
                 let sound = if dmg as i32 > 4 {
                     crate::landing::SceneSound::BigFall
                 } else {
@@ -2160,13 +2126,14 @@ impl MotionWorld<'_, '_, '_> {
                 };
                 self.player
                     .events
-                    .push(MotionEvent::Fall(crate::landing::FallEvent::Sound {
-                        sound,
-                        position: None,
-                        volume: 1.0,
-                        pitch: 1.0,
-                    }));
-                // Only the server hurts:
+                    .push(
+                        MotionEvent::Fall(crate::landing::FallEvent::Sound {
+                            sound,
+                            position: None,
+                            volume: 1.0,
+                            pitch: 1.0,
+                        }),
+                    );
                 if !self.player.client_side {
                     let id = self
                         .health
@@ -2176,7 +2143,9 @@ impl MotionWorld<'_, '_, '_> {
                     let rules = self.scene.health_rules;
                     self.player.hurt(self.health, rules, id, dmg)?;
                     if self.player.server_copy {
-                        self.player.wall_hit_events = Some(first..self.player.events.len());
+                        self.player.wall_hit_events = Some(
+                            first..self.player.events.len(),
+                        );
                     }
                 }
             }
@@ -2204,7 +2173,6 @@ impl MotionWorld<'_, '_, '_> {
     /// `LocalPlayer.updateAutoJump` behind `canAutoJump`.
     pub fn update_auto_jump(&mut self, xa: f32, za: f32) -> Result<()> {
         let p = &*self.player;
-        // canAutoJump; MotionWorld drives an unmounted player (not a passenger).
         let ready = crate::auto_jump::can_auto_jump(
             p.auto_jump_enabled,
             p.auto_jump_time,
@@ -2217,7 +2185,6 @@ impl MotionWorld<'_, '_, '_> {
         if !ready || f64::from(self.block_jump_factor()?) < 1.0 {
             return Ok(());
         }
-        // Player.getSpeed: the movement speed attribute as it is now.
         let speed = self.player.attribute("minecraft:movement_speed")? as f32;
         let p = &*self.player;
         let jumper = crate::auto_jump::AutoJumper {
@@ -2263,15 +2230,24 @@ impl ClimbingWorld for MotionWorld<'_, '_, '_> {
 }
 impl crate::auto_jump::AutoJumpWorld for MotionWorld<'_, '_, '_> {
     type Error = Box<dyn std::error::Error>;
-    fn collision_shape(&mut self, p: BlockPos) -> Result<horizon_core::geometry::VoxelShape> {
+    fn collision_shape(
+        &mut self,
+        p: BlockPos,
+    ) -> Result<horizon_core::geometry::VoxelShape> {
         let context = self.context();
         let state = self.block(p);
         let binding = self.collision_binding;
-        Ok(binding.collision_shape_with_context(&mut self.collisions(), state, p, &context)?)
+        Ok(
+            binding
+                .collision_shape_with_context(
+                    &mut self.collisions(),
+                    state,
+                    p,
+                    &context,
+                )?,
+        )
     }
     fn collision_boxes(&mut self, bounds: Aabb) -> Result<Vec<Aabb>> {
-        // EntityGetter.getEntityCollisions queries with a small inflation, and
-        // CollisionGetter.getCollisions returns these before block shapes.
         let query = bounds.inflate(Vec3::new(1.0e-7, 1.0e-7, 1.0e-7));
         let mut boxes: Vec<_> = self
             .entities
@@ -2282,16 +2258,17 @@ impl crate::auto_jump::AutoJumpWorld for MotionWorld<'_, '_, '_> {
         let context = self.context();
         let mut scene = self.collisions();
         for hit in horizon_world::block_collision_scan::BlockCollisionScan::new(
-            &mut scene, context, bounds, false, 1_000_000,
+            &mut scene,
+            context,
+            bounds,
+            false,
+            1_000_000,
         )? {
             boxes.extend_from_slice(hit?.shape.boxes());
         }
         Ok(boxes)
     }
 }
-// Current resident movement domain: dry, standing, no vehicles or gliding.
-// The shared kernel also handles swimming/crouching/flight when those states
-// are supplied by their eventual runtime bindings.
 impl MovementStatisticsWorld for MotionWorld<'_, '_, '_> {
     type Error = Box<dyn std::error::Error>;
     fn passenger(&mut self) -> Result<bool> {
@@ -2324,10 +2301,12 @@ impl MovementStatisticsWorld for MotionWorld<'_, '_, '_> {
     fn award(&mut self, stat: MovementStat, amount: i32) -> Result<()> {
         self.player
             .events
-            .push(MotionEvent::Health(crate::health::HealthEvent::Statistic {
-                name: stat.name(),
-                amount,
-            }));
+            .push(
+                MotionEvent::Health(crate::health::HealthEvent::Statistic {
+                    name: stat.name(),
+                    amount,
+                }),
+            );
         Ok(())
     }
     fn exhaust(&mut self, amount: f32) -> Result<()> {
@@ -2371,7 +2350,10 @@ impl EntityMoveWorld for MotionWorld<'_, '_, '_> {
     fn record_movement(&mut self, mover: MoverType, movement: Vec3) -> Result<()> {
         self.player
             .events
-            .push(MotionEvent::Recorded { mover, movement });
+            .push(MotionEvent::Recorded {
+                mover,
+                movement,
+            });
         Ok(())
     }
     fn collision_flags(&self) -> CollisionFlags {
@@ -2406,7 +2388,6 @@ impl EntityMoveWorld for MotionWorld<'_, '_, '_> {
         let input = EdgeBackoffInput {
             movement,
             bounds: self.player.bounds(),
-            // Player.maybeBackOffFromEdge: not while flying.
             flying: self.player.flying,
             self_or_player: matches!(mover, MoverType::SelfMovement | MoverType::Player),
             fall_distance: self.player.fall_distance,
@@ -2417,37 +2398,40 @@ impl EntityMoveWorld for MotionWorld<'_, '_, '_> {
     }
     fn collide(&mut self, movement: Vec3) -> Result<Vec3> {
         let max_step = self.player.attribute("minecraft:step_height")? as f32;
-        Ok(world_movement::resolve_world_movement(
-            &mut self.movement_collisions(),
-            MovementRequest {
-                entity: EntityIdentity(0),
-                context: self.context(),
-                bounds: self.player.bounds(),
-                movement,
-                max_step,
-                on_ground: self.player.ground.on_ground,
-                candidate_budget: 1_000_000,
-            },
-        )?)
+        Ok(
+            world_movement::resolve_world_movement(
+                &mut self.movement_collisions(),
+                MovementRequest {
+                    entity: EntityIdentity(0),
+                    context: self.context(),
+                    bounds: self.player.bounds(),
+                    movement,
+                    max_step,
+                    on_ground: self.player.ground.on_ground,
+                    candidate_budget: 1_000_000,
+                },
+            )?,
+        )
     }
     fn fall_distance(&self) -> f64 {
         self.player.fall_distance
     }
     fn fall_reset_clip(&mut self, from: Vec3, to: Vec3) -> Result<bool> {
-        // ClipContext.Block.FALLDAMAGE_RESETTING: tagged reset blocks are a full
-        // block, not their collider; ClipContext.Fluid.WATER: the water's shape.
-        // Both shapes are queried for every visited block (the water's first
-        // query fixes its cached shape), either one hitting ends the ray.
-        let hit = traverse_blocks(from, to, 1_000_000, |p| {
-            let water = match self.water_clip(from, to, p) {
-                Ok(hit) => hit,
-                Err(e) => return Some(Err(e)),
-            };
-            let name = &self.assets.registry.state(self.block(p)).unwrap().name;
-            let reset = self.resources.fall_reset.contains(name)
-                && VoxelShape::block().clip(from, to, p).is_some();
-            (water || reset).then_some(Ok(()))
-        })?;
+        let hit = traverse_blocks(
+            from,
+            to,
+            1_000_000,
+            |p| {
+                let water = match self.water_clip(from, to, p) {
+                    Ok(hit) => hit,
+                    Err(e) => return Some(Err(e)),
+                };
+                let name = &self.assets.registry.state(self.block(p)).unwrap().name;
+                let reset = self.resources.fall_reset.contains(name)
+                    && VoxelShape::block().clip(from, to, p).is_some();
+                (water || reset).then_some(Ok(()))
+            },
+        )?;
         hit.transpose().map(|h| h.is_some())
     }
     fn reset_fall_distance(&mut self) -> Result<()> {
@@ -2474,23 +2458,33 @@ impl EntityMoveWorld for MotionWorld<'_, '_, '_> {
             binding: self.collision_binding,
             subject: Some(self.player.powder_snow_subject()),
         };
-        self.player.ground.set_with_movement(
-            below,
-            horizontal,
-            bounds,
-            Some(movement),
-            |bounds| find_supporting_block(&mut collisions, context, position, bounds, 1_000_000),
-        )?;
+        self.player
+            .ground
+            .set_with_movement(
+                below,
+                horizontal,
+                bounds,
+                Some(movement),
+                |bounds| find_supporting_block(
+                    &mut collisions,
+                    context,
+                    position,
+                    bounds,
+                    1_000_000,
+                ),
+            )?;
         Ok(())
     }
     /// `LocalPlayer.isHorizontalCollisionMinor`: the move that hit a wall was
     /// within 8 degrees of the direction the input asked for.
     fn minor_horizontal_collision(&mut self, movement: Vec3) -> Result<bool> {
-        Ok(horizontal_collision_minor(
-            self.player.yaw,
-            self.player.applied_input,
-            movement,
-        ))
+        Ok(
+            horizontal_collision_minor(
+                self.player.yaw,
+                self.player.applied_input,
+                movement,
+            ),
+        )
     }
     fn legacy_on_position(&mut self) -> Result<BlockPos> {
         self.support(movement_support::LEGACY_SUPPORT_OFFSET)
@@ -2508,31 +2502,39 @@ impl EntityMoveWorld for MotionWorld<'_, '_, '_> {
         state: BlockStateId,
         position: BlockPos,
     ) -> Result<()> {
-        // LivingEntity.aiStep: Slow Falling and Levitation reset the fall
-        // distance every tick, so landing under either does not hurt.
         if self.player.status.slow_falling || self.player.status.levitation.is_some() {
             self.player.fall_distance = 0.0;
         }
-        // LivingEntity.checkFallDamage: a landing runs onChangedBlock.
         if grounded && self.player.fall_distance > 0.0 {
             self.player.location_effects.landed = true;
         }
-        if self.player.spawn_extra_particles_on_fall && grounded && self.player.fall_distance > 0.0
+        if self.player.spawn_extra_particles_on_fall && grounded
+            && self.player.fall_distance > 0.0
         {
-            self.player.events.push(MotionEvent::SmashLanding {
-                state,
-                position,
-                fall_distance: self.player.fall_distance,
-            });
+            self.player
+                .events
+                .push(MotionEvent::SmashLanding {
+                    state,
+                    position,
+                    fall_distance: self.player.fall_distance,
+                });
             self.player.spawn_extra_particles_on_fall = false;
         }
-        self.player.events.push(MotionEvent::Landing {
+        self.player
+            .events
+            .push(MotionEvent::Landing {
+                dy,
+                grounded,
+                state,
+                position,
+            });
+        horizon_world::living_landing::check_living_fall_damage(
+            self,
             dy,
             grounded,
             state,
             position,
-        });
-        horizon_world::living_landing::check_living_fall_damage(self, dy, grounded, state, position)
+        )
     }
     fn removed(&mut self) -> Result<bool> {
         Ok(false)
@@ -2540,7 +2542,13 @@ impl EntityMoveWorld for MotionWorld<'_, '_, '_> {
     fn can_simulate(&mut self) -> Result<bool> {
         Ok(true)
     }
-    fn restitute(&mut self, state: BlockStateId, x: bool, z: bool, resolved: Vec3) -> Result<()> {
+    fn restitute(
+        &mut self,
+        state: BlockStateId,
+        x: bool,
+        z: bool,
+        resolved: Vec3,
+    ) -> Result<()> {
         let input = RestitutionInput {
             block: state,
             collided_x: x,
@@ -2588,8 +2596,6 @@ impl EntityMoveWorld for MotionWorld<'_, '_, '_> {
         Ok(block + efficiency * (1.0 - block))
     }
 }
-// The player's footsteps and swim sounds. Flapping and the step game event
-// are not bound here (the sculk listeners track the player's steps themselves).
 impl MovementEmissionWorld for MotionWorld<'_, '_, '_> {
     type Error = Box<dyn std::error::Error>;
     type State = BlockStateId;
@@ -2612,33 +2618,20 @@ impl MovementEmissionWorld for MotionWorld<'_, '_, '_> {
         Ok(self.block(p))
     }
     fn is_air(&mut self, s: BlockStateId) -> Result<bool> {
-        let name = &self
-            .assets
-            .registry
-            .state(s)
-            .ok_or("missing scene state")?
-            .name;
-        Ok(matches!(
-            name.as_str(),
-            "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
-        ))
+        let name = &self.assets.registry.state(s).ok_or("missing scene state")?.name;
+        Ok(
+            matches!(
+                name.as_str(), "minecraft:air" | "minecraft:cave_air" |
+                "minecraft:void_air"
+            ),
+        )
     }
     fn climbable_tag(&mut self, s: BlockStateId) -> Result<bool> {
-        let name = &self
-            .assets
-            .registry
-            .state(s)
-            .ok_or("missing scene state")?
-            .name;
+        let name = &self.assets.registry.state(s).ok_or("missing scene state")?.name;
         Ok(self.resources.climbable.contains(name))
     }
     fn is_powder_snow(&mut self, s: BlockStateId) -> Result<bool> {
-        let name = &self
-            .assets
-            .registry
-            .state(s)
-            .ok_or("missing scene state")?
-            .name;
+        let name = &self.assets.registry.state(s).ok_or("missing scene state")?.name;
         Ok(name == "minecraft:powder_snow")
     }
     fn on_ground(&mut self) -> Result<bool> {
@@ -2659,13 +2652,16 @@ impl MovementEmissionWorld for MotionWorld<'_, '_, '_> {
     /// `Player.playStepSound`: in water a swim sound, then the step muffled;
     /// on land the step of an inside-sound block above the floor, or of a
     /// combination block above it with the floor's step muffled.
-    fn walking_step_sound(&mut self, position: BlockPos, state: BlockStateId) -> Result<()> {
+    fn walking_step_sound(
+        &mut self,
+        position: BlockPos,
+        state: BlockStateId,
+    ) -> Result<()> {
         let muffled = self.player.fluids.was_touching_water;
         let mut stepped = false;
         if muffled {
             self.water_swim_sound()?;
         } else {
-            // Entity.getPrimaryStepSoundBlockPos.
             let above = BlockPos {
                 y: position.y + 1,
                 ..position
@@ -2679,52 +2675,52 @@ impl MovementEmissionWorld for MotionWorld<'_, '_, '_> {
                 .name;
             let combination = self.resources.combination_step_sound.contains(name);
             if combination || self.resources.inside_step_sound.contains(name) {
-                self.player.events.push(MotionEvent::Emission {
-                    position: above,
-                    state: above_state,
-                    muffled: false,
-                });
-                if combination {
-                    // Entity.playCombinationStepSounds.
-                    self.player.events.push(MotionEvent::Emission {
-                        position,
-                        state,
-                        muffled: true,
+                self.player
+                    .events
+                    .push(MotionEvent::Emission {
+                        position: above,
+                        state: above_state,
+                        muffled: false,
                     });
+                if combination {
+                    self.player
+                        .events
+                        .push(MotionEvent::Emission {
+                            position,
+                            state,
+                            muffled: true,
+                        });
                 }
                 stepped = true;
             }
         }
         if !stepped {
-            self.player.events.push(MotionEvent::Emission {
-                position,
-                state,
-                muffled,
-            });
+            self.player
+                .events
+                .push(MotionEvent::Emission {
+                    position,
+                    state,
+                    muffled,
+                });
         }
-        // Entity.walkingStepSound: the amethyst chime after the step, by the
-        // floor's state even when the step sound was the block above's.
-        let name = &self
-            .assets
-            .registry
-            .state(state)
-            .ok_or("missing scene state")?
-            .name;
+        let name = &self.assets.registry.state(state).ok_or("missing scene state")?.name;
         let tick = self.player.health.tick_count;
         if self.resources.crystal_sound.contains(name)
             && tick >= self.player.last_crystal_sound_play_tick + 20
         {
-            // Entity.playAmethystStepSound (the level random stands in for
-            // the entity's).
             let elapsed = f64::from(tick - self.player.last_crystal_sound_play_tick);
-            let decayed = self.player.crystal_sound_intensity * 0.997_f64.powf(elapsed) as f32;
+            let decayed = self.player.crystal_sound_intensity
+                * 0.997_f64.powf(elapsed) as f32;
             let intensity = 1.0_f32.min(decayed + 0.07);
             self.player.crystal_sound_intensity = intensity;
             let pitch = 0.5 + intensity * self.scene.random.next_float() * 1.2;
             let volume = 0.1 + intensity * 1.2;
             self.player
                 .events
-                .push(MotionEvent::Chime { volume, pitch });
+                .push(MotionEvent::Chime {
+                    volume,
+                    pitch,
+                });
             self.player.last_crystal_sound_play_tick = tick;
         }
         Ok(())
@@ -2739,11 +2735,12 @@ impl MovementEmissionWorld for MotionWorld<'_, '_, '_> {
     /// in for the entity's, as for the splash).
     fn water_swim_sound(&mut self) -> Result<()> {
         let v = self.player.velocity;
-        let volume = 1.0_f32.min(
-            (v.x * v.x * f64::from(0.2_f32) + v.y * v.y + v.z * v.z * f64::from(0.2_f32)).sqrt()
-                as f32
-                * 0.35,
-        );
+        let volume = 1.0_f32
+            .min(
+                (v.x * v.x * f64::from(0.2_f32) + v.y * v.y
+                    + v.z * v.z * f64::from(0.2_f32))
+                    .sqrt() as f32 * 0.35,
+            );
         let random = &mut self.scene.random;
         let pitch = 1.0 + (random.next_float() - random.next_float()) * 0.4;
         self.player.events.push(MotionEvent::Swim { volume, pitch });
@@ -2762,11 +2759,13 @@ impl MovementEmissionWorld for MotionWorld<'_, '_, '_> {
     /// the ground.
     fn movement_emission(&mut self) -> Result<MovementEmission> {
         let discreet = self.player.ground.on_ground && self.player.shift_key_down;
-        Ok(if self.player.flying || discreet {
-            MovementEmission::None
-        } else {
-            MovementEmission::All
-        })
+        Ok(
+            if self.player.flying || discreet {
+                MovementEmission::None
+            } else {
+                MovementEmission::All
+            },
+        )
     }
 }
 impl RestitutionWorld for MotionWorld<'_, '_, '_> {
@@ -2787,12 +2786,7 @@ impl RestitutionWorld for MotionWorld<'_, '_, '_> {
         Ok(self.resources.blocks.get(state)?.suppresses_bounce)
     }
     fn block_bounce_restitution(&mut self, state: BlockStateId) -> Result<f32> {
-        Ok(self
-            .resources
-            .blocks
-            .get(state)?
-            .coefficients
-            .bounce_restitution)
+        Ok(self.resources.blocks.get(state)?.coefficients.bounce_restitution)
     }
     fn air_drag(&mut self) -> Result<f32> {
         living_motion::air_drag(self)
@@ -2806,11 +2800,13 @@ impl RestitutionWorld for MotionWorld<'_, '_, '_> {
         position: BlockPos,
         fall_distance: f64,
     ) -> Result<()> {
-        self.player.events.push(MotionEvent::Bounce {
-            state,
-            position,
-            fall_distance,
-        });
+        self.player
+            .events
+            .push(MotionEvent::Bounce {
+                state,
+                position,
+                fall_distance,
+            });
         self.resources
             .landing
             .bounce_on(
@@ -2841,12 +2837,7 @@ impl LivingAirWorld for MotionWorld<'_, '_, '_> {
         Ok(self.player.ground.on_ground)
     }
     fn block_friction(&mut self, p: BlockPos) -> Result<f32> {
-        Ok(self
-            .resources
-            .blocks
-            .get(self.block(p))?
-            .coefficients
-            .friction)
+        Ok(self.resources.blocks.get(self.block(p))?.coefficients.friction)
     }
     fn friction_modifier(&mut self) -> Result<f64> {
         self.player.attribute("minecraft:friction_modifier")
@@ -2856,14 +2847,11 @@ impl LivingAirWorld for MotionWorld<'_, '_, '_> {
     }
     fn flying_speed(&mut self) -> Result<f32> {
         if self.player.flying {
-            // Player.getFlyingSpeed: abilities speed, doubled when sprinting.
-            return Ok(self.player.flying_speed * if self.player.sprinting { 2.0 } else { 1.0 });
+            return Ok(
+                self.player.flying_speed * if self.player.sprinting { 2.0 } else { 1.0 },
+            );
         }
-        Ok(if self.player.sprinting {
-            0.025999999
-        } else {
-            0.02
-        })
+        Ok(if self.player.sprinting { 0.025999999 } else { 0.02 })
     }
     fn yaw(&mut self) -> Result<f32> {
         Ok(self.player.yaw)
@@ -2883,13 +2871,14 @@ impl LivingAirWorld for MotionWorld<'_, '_, '_> {
         Ok(())
     }
     fn in_scaffolding(&mut self) -> Result<bool> {
-        Ok(self
-            .assets
-            .registry
-            .state(self.block(BlockPos::containing(self.player.position)))
-            .unwrap()
-            .name
-            == "minecraft:scaffolding")
+        Ok(
+            self
+                .assets
+                .registry
+                .state(self.block(BlockPos::containing(self.player.position)))
+                .unwrap()
+                .name == "minecraft:scaffolding",
+        )
     }
     fn suppressing_ladder_slide(&mut self) -> Result<bool> {
         Ok(self.player.shift_key_down)
@@ -2954,22 +2943,21 @@ impl LivingMotionWorld for MotionWorld<'_, '_, '_> {
     }
     fn block_jump_factor(&mut self) -> Result<f32> {
         let location = self.location();
-        Ok(movement_support::block_jump_factor(
-            &mut RegistryMovementWorld {
-                properties: &self.resources.blocks,
-                world: self,
-            },
-            location,
-        )?)
+        Ok(
+            movement_support::block_jump_factor(
+                &mut RegistryMovementWorld {
+                    properties: &self.resources.blocks,
+                    world: self,
+                },
+                location,
+            )?,
+        )
     }
     fn has_jump_boost(&mut self) -> Result<bool> {
         Ok(self.player.status.jump_boost.is_some())
     }
     fn jump_boost_amplifier(&mut self) -> Result<i32> {
-        self.player
-            .status
-            .jump_boost
-            .ok_or_else(|| "absent jump boost".into())
+        self.player.status.jump_boost.ok_or_else(|| "absent jump boost".into())
     }
     fn sprinting(&mut self) -> Result<bool> {
         Ok(self.player.sprinting)
@@ -3002,7 +2990,6 @@ impl LivingMotionWorld for MotionWorld<'_, '_, '_> {
         self.player.attribute("minecraft:air_drag_modifier")
     }
 }
-
 /// `LocalPlayer.isHorizontalCollisionMinor` for the input `[xxa, zza]`.
 fn horizontal_collision_minor(yaw: f32, input: [f32; 2], movement: Vec3) -> bool {
     let rad = yaw * (std::f32::consts::PI / 180.0);
@@ -3019,13 +3006,11 @@ fn horizontal_collision_minor(yaw: f32, input: [f32; 2], movement: Vec3) -> bool
     let dot = global_x * movement.x + global_z * movement.z;
     horizon_core::jmath::acos(dot / (a_len * m_len).sqrt()) < f64::from(0.13962634_f32)
 }
-
 /// `LivingEntity.handleFallFlyingCollisions`: a glide a block stopped takes
 /// `(before - after) * 10 - 3`, and nothing when that is not positive.
 fn fly_into_wall_damage(before: f64, after: f64) -> f32 {
     ((before - after) * 10.0 - 3.0) as f32
 }
-
 /// `Entity.getBlockSpeedFactor` for a kind that keeps no motion world of its
 /// own (mobs, boats): the factor of the block at `position`, else of the one
 /// below it, through the same port the player's move uses.
@@ -3039,7 +3024,6 @@ impl MovementBlockProvider for MovementBlocks<'_> {
         Ok(self.0.block(p.x, p.y, p.z))
     }
 }
-
 pub fn block_speed_factor_at(
     world: &World,
     properties: &BoundMovementProperties,
@@ -3057,15 +3041,14 @@ pub fn block_speed_factor_at(
     };
     let mut view = MovementBlocks(world);
     movement_support::block_speed_factor(
-        &mut RegistryMovementWorld {
-            properties,
-            world: &mut view,
-        },
-        location,
-    )
-    .unwrap_or(1.0)
+            &mut RegistryMovementWorld {
+                properties,
+                world: &mut view,
+            },
+            location,
+        )
+        .unwrap_or(1.0)
 }
-
 /// `Entity.getOnPosLegacy` with the world's bound fence and wall tags.
 pub(crate) fn legacy_block_support_at(
     world: &World,
@@ -3074,17 +3057,16 @@ pub(crate) fn legacy_block_support_at(
     supporting_block: Option<BlockPos>,
 ) -> BlockPos {
     movement_support::support_position(
-        &mut RegistryMovementWorld {
-            properties,
-            world: &mut MovementBlocks(world),
-        },
-        position,
-        supporting_block,
-        movement_support::LEGACY_SUPPORT_OFFSET,
-    )
-    .expect("loaded world block reads are infallible")
+            &mut RegistryMovementWorld {
+                properties,
+                world: &mut MovementBlocks(world),
+            },
+            position,
+            supporting_block,
+            movement_support::LEGACY_SUPPORT_OFFSET,
+        )
+        .expect("loaded world block reads are infallible")
 }
-
 #[cfg(test)]
 mod tests {
     /// The glide's collision damage: a third of a block a tick lost is 0.0 and
@@ -3092,42 +3074,22 @@ mod tests {
     /// everything it had.
     #[test]
     fn a_glide_hurts_by_what_a_collision_took_off_its_speed() {
-        assert_eq!(fly_into_wall_damage(0.5, 0.5), -3.0);
+        assert_eq!(fly_into_wall_damage(0.5, 0.5), - 3.0);
         assert_eq!(fly_into_wall_damage(0.3, 0.0), 0.0);
         assert!((fly_into_wall_damage(0.5, 0.1) - 1.0).abs() < 1e-5);
         assert!((fly_into_wall_damage(1.2, 0.0) - 9.0).abs() < 1e-5);
     }
-
     use super::*;
-
     /// `LocalPlayer.isHorizontalCollisionMinor`: sliding along a wall at a
     /// small angle to the input is minor; a sideways slide is not.
     #[test]
     fn horizontal_collision_minor_by_angle() {
-        // Yaw 0 looks along +z; forward input.
         let fwd = [0.0, 1.0];
-        assert!(horizontal_collision_minor(
-            0.0,
-            fwd,
-            Vec3::new(0.02, 0.0, 0.2)
-        ));
-        assert!(!horizontal_collision_minor(
-            0.0,
-            fwd,
-            Vec3::new(0.2, 0.0, 0.05)
-        ));
-        assert!(!horizontal_collision_minor(
-            0.0,
-            fwd,
-            Vec3::new(0.0, 0.0, 0.0)
-        ));
-        assert!(!horizontal_collision_minor(
-            0.0,
-            [0.0, 0.0],
-            Vec3::new(0.0, 0.0, 0.2)
-        ));
+        assert!(horizontal_collision_minor(0.0, fwd, Vec3::new(0.02, 0.0, 0.2)));
+        assert!(! horizontal_collision_minor(0.0, fwd, Vec3::new(0.2, 0.0, 0.05)));
+        assert!(! horizontal_collision_minor(0.0, fwd, Vec3::new(0.0, 0.0, 0.0)));
+        assert!(! horizontal_collision_minor(0.0, [0.0, 0.0], Vec3::new(0.0, 0.0, 0.2)));
     }
-
     #[test]
     fn a_glide_that_just_ended_moves_slowly_until_the_pose_changes() {
         let root = std::env::var_os("HORIZON_TEST_RESOURCES")
@@ -3145,20 +3107,16 @@ mod tests {
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut p = PlayerMotion::new(&resources, Vec3::ZERO).unwrap();
         p.set_pose(crate::pose::Pose::FallFlying).unwrap();
-        // Gliding: LivingEntity.isVisuallySwimming is false.
         p.fall_flying = true;
-        assert!(!p.moving_slowly());
-        // The glide ended, the pose not yet: visually crawling.
+        assert!(! p.moving_slowly());
         p.fall_flying = false;
         assert!(p.moving_slowly());
-        // Not in water (Entity.isVisuallyCrawling).
         p.fluids.was_touching_water = true;
-        assert!(!p.moving_slowly());
+        assert!(! p.moving_slowly());
         p.fluids.was_touching_water = false;
         p.set_pose(crate::pose::Pose::Standing).unwrap();
-        assert!(!p.moving_slowly());
+        assert!(! p.moving_slowly());
     }
-
     #[test]
     fn sword_sweep_requires_charge_ground_and_slow_horizontal_movement() {
         let root = std::env::var_os("HORIZON_TEST_RESOURCES")
@@ -3178,27 +3136,24 @@ mod tests {
         p.ground.on_ground = true;
         p.speed = 0.1;
         assert!(p.is_sweep_attack(1.0, false, true));
-        assert!(!p.is_sweep_attack(0.9, false, true));
-        assert!(!p.is_sweep_attack(1.0, true, true));
-        assert!(!p.is_sweep_attack(1.0, false, false));
+        assert!(! p.is_sweep_attack(0.9, false, true));
+        assert!(! p.is_sweep_attack(1.0, true, true));
+        assert!(! p.is_sweep_attack(1.0, false, false));
         p.sprinting = true;
-        assert!(!p.is_sweep_attack(1.0, false, true));
+        assert!(! p.is_sweep_attack(1.0, false, true));
         p.sprinting = false;
         p.ground.on_ground = false;
-        assert!(!p.is_sweep_attack(1.0, false, true));
+        assert!(! p.is_sweep_attack(1.0, false, true));
         p.ground.on_ground = true;
         p.velocity = Vec3::new(0.2, 10.0, 0.0);
         assert!(p.is_sweep_attack(1.0, false, true));
         p.velocity.z = 0.2;
-        assert!(!p.is_sweep_attack(1.0, false, true));
+        assert!(! p.is_sweep_attack(1.0, false, true));
         p.velocity = Vec3::new(f64::from(p.speed) * 2.5, 0.0, 0.0);
-        assert!(!p.is_sweep_attack(1.0, false, true));
+        assert!(! p.is_sweep_attack(1.0, false, true));
     }
-
     #[test]
     fn max_health_modifier_changes_clamp_health() {
-        // #8573: LivingEntity.onAttributeUpdated clamps health to max_health
-        // for every modifier change, with no explicit clamp call.
         let root = std::env::var_os("HORIZON_TEST_RESOURCES")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
@@ -3214,59 +3169,39 @@ mod tests {
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut p = PlayerMotion::new(&resources, Vec3::ZERO).unwrap();
         let boost = "minecraft:effect.health_boost";
-        // Health boost I: +4 max health, and the hearts are filled.
-        p.set_modifier("minecraft:max_health", boost, 4.0, "add_value", true)
-            .unwrap();
+        p.set_modifier("minecraft:max_health", boost, 4.0, "add_value", true).unwrap();
         p.set_health(24.0, false).unwrap();
-        // An unrelated attribute change leaves the boosted hearts alone.
         p.set_modifier("minecraft:armor", "minecraft:x", 2.0, "add_value", true)
             .unwrap();
         assert_eq!(p.health.health(), 24.0);
-        p.set_modifier("minecraft:max_health", boost, 0.0, "add_value", false)
-            .unwrap();
+        p.set_modifier("minecraft:max_health", boost, 0.0, "add_value", false).unwrap();
         assert_eq!(p.attribute("minecraft:max_health").unwrap(), 20.0);
         assert_eq!(p.health.health(), 20.0);
-        // Below the maximum a lost modifier never raises or lowers health.
-        p.set_modifier(
-            "minecraft:max_health",
-            "minecraft:gear",
-            6.0,
-            "add_value",
-            true,
-        )
-        .unwrap();
+        p.set_modifier("minecraft:max_health", "minecraft:gear", 6.0, "add_value", true)
+            .unwrap();
         p.set_health(7.0, false).unwrap();
-        p.set_modifier(
-            "minecraft:max_health",
-            "minecraft:gear",
-            0.0,
-            "add_value",
-            false,
-        )
-        .unwrap();
+        p.set_modifier("minecraft:max_health", "minecraft:gear", 0.0, "add_value", false)
+            .unwrap();
         assert_eq!(p.health.health(), 7.0);
-        // An equipment-style multiplier is covered the same way.
         p.set_modifier(
-            "minecraft:max_health",
-            "minecraft:gear",
-            0.5,
-            "add_multiplied_base",
-            true,
-        )
-        .unwrap();
+                "minecraft:max_health",
+                "minecraft:gear",
+                0.5,
+                "add_multiplied_base",
+                true,
+            )
+            .unwrap();
         p.set_health(30.0, false).unwrap();
         p.set_modifier(
-            "minecraft:max_health",
-            "minecraft:gear",
-            0.0,
-            "add_multiplied_base",
-            false,
-        )
-        .unwrap();
-        assert_eq!(p.health.health(), 20.0);
-        // A remove-all/re-add batch keeps boosted hearts (unrelated effect).
-        p.set_modifier("minecraft:max_health", boost, 4.0, "add_value", true)
+                "minecraft:max_health",
+                "minecraft:gear",
+                0.0,
+                "add_multiplied_base",
+                false,
+            )
             .unwrap();
+        assert_eq!(p.health.health(), 20.0);
+        p.set_modifier("minecraft:max_health", boost, 4.0, "add_value", true).unwrap();
         p.set_health(24.0, false).unwrap();
         p.set_modifier_unclamped("minecraft:max_health", boost, 0.0, "add_value", false)
             .unwrap();
@@ -3275,11 +3210,8 @@ mod tests {
         p.clamp_health_to_max().unwrap();
         assert_eq!(p.health.health(), 24.0);
     }
-
     #[test]
     fn attribute_bases_survive_a_save_and_reload() {
-        // #4425: LivingEntity.addAdditionalSaveData writes AttributeMap.pack
-        // and readAdditionalSaveData applies it (before the health).
         let root = std::env::var_os("HORIZON_TEST_RESOURCES")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
@@ -3297,29 +3229,24 @@ mod tests {
         let set_base = |p: &mut PlayerMotion, name: &str, v: f64| {
             let key = p.attributes.key(name).unwrap();
             let h = p.attributes.get_instance(Some(key)).unwrap().unwrap();
-            p.attributes
-                .edit(&h, |a, o| a.set_base_value(v, o))
-                .unwrap();
+            p.attributes.edit(&h, |a, o| a.set_base_value(v, o)).unwrap();
         };
         set_base(&mut p, "minecraft:scale", 2.0);
         set_base(&mut p, "minecraft:max_health", 30.0);
         let key = p.attributes.key("minecraft:max_health").unwrap();
         let h = p.attributes.get_instance(Some(key)).unwrap().unwrap();
-        let bonus = Modifier::new("test:bonus", 0.5, Operation::AddMultipliedBase).unwrap();
-        p.attributes
-            .edit(&h, |a, o| a.add_permanent(bonus, o))
+        let bonus = Modifier::new("test:bonus", 0.5, Operation::AddMultipliedBase)
             .unwrap();
+        p.attributes.edit(&h, |a, o| a.add_permanent(bonus, o)).unwrap();
         let mut level = crate::save::Level {
             health: 40.0,
             food: 20,
             saturation: 5.0,
-            player_extra: Some(horizon_world::nbt::Tag::compound([(
-                "attributes",
-                p.saved_attributes(),
-            )])),
+            player_extra: Some(
+                horizon_world::nbt::Tag::compound([("attributes", p.saved_attributes())]),
+            ),
             ..Default::default()
         };
-        // Through the player compound as the file holds it.
         let tag = level.player_tag();
         level = crate::save::Level::default();
         level.read_player(&tag);
@@ -3331,12 +3258,11 @@ mod tests {
             let key = p.attributes.key(name).unwrap();
             p.attributes.value(Some(key), ValueKind::Base).unwrap()
         };
-        assert_eq!(base(&mut back, "minecraft:scale"), 2.0);
-        assert_eq!(base(&mut back, "minecraft:max_health"), 30.0);
+        assert_eq!(base(& mut back, "minecraft:scale"), 2.0);
+        assert_eq!(base(& mut back, "minecraft:max_health"), 30.0);
         assert_eq!(back.attribute("minecraft:max_health").unwrap(), 45.0);
         assert_eq!(back.health.health(), 40.0);
     }
-
     #[test]
     #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
     fn auto_jump_detects_collidable_entities() {
@@ -3348,14 +3274,14 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 1).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(10.0, 100.0, 10.0)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(10.0, 100.0, 10.0))
+            .unwrap();
         player.auto_jump_enabled = true;
         player.ground.on_ground = true;
         player.move_vector = [0.0, 1.0];
-        let entities = [Aabb::new(
-            Vec3::new(9.5, 100.0, 10.5),
-            Vec3::new(10.5, 100.8, 11.5),
-        )];
+        let entities = [
+            Aabb::new(Vec3::new(9.5, 100.0, 10.5), Vec3::new(10.5, 100.8, 11.5)),
+        ];
         MotionWorld {
             entities: &entities,
             player: &mut player,
@@ -3365,11 +3291,10 @@ mod tests {
             resources: &resources,
             health: &resources.health,
         }
-        .update_auto_jump(0.0, 0.1)
-        .unwrap();
+            .update_auto_jump(0.0, 0.1)
+            .unwrap();
         assert_eq!(player.auto_jump_time, 1);
     }
-
     #[test]
     fn player_stands_walks_sneaks_and_jumps_on_ghast() {
         let root = std::env::var_os("HORIZON_TEST_RESOURCES")
@@ -3387,11 +3312,11 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 1).unwrap();
-        let entities = [Aabb::new(
-            Vec3::new(10.0, 80.0, 10.0),
-            Vec3::new(14.0, 84.0, 14.0),
-        )];
-        let mut player = PlayerMotion::new(&resources, Vec3::new(12.0, 84.0, 12.0)).unwrap();
+        let entities = [
+            Aabb::new(Vec3::new(10.0, 80.0, 10.0), Vec3::new(14.0, 84.0, 14.0)),
+        ];
+        let mut player = PlayerMotion::new(&resources, Vec3::new(12.0, 84.0, 12.0))
+            .unwrap();
         let mut tick = |player: &mut PlayerMotion, keys| {
             MotionWorld {
                 entities: &entities,
@@ -3402,8 +3327,8 @@ mod tests {
                 resources: &resources,
                 health: &resources.health,
             }
-            .controlled_simulation_tick(keys)
-            .unwrap()
+                .controlled_simulation_tick(keys)
+                .unwrap()
         };
         for _ in 0..20 {
             tick(&mut player, Default::default());
@@ -3447,7 +3372,6 @@ mod tests {
         }
         assert!(player.position.y < 84.0);
     }
-
     /// `MovingPistonBlock.getCollisionShape`: a block halfway through a push
     /// up is solid at its moving position, so a player lands on it.
     #[test]
@@ -3467,18 +3391,21 @@ mod tests {
         let moving = registry.default_state("minecraft:moving_piston").unwrap();
         let stone = registry.default_state("minecraft:stone").unwrap();
         scene.set(20, 4, 20, moving).unwrap();
-        scene.moving_pistons.push((
-            [20, 4, 20],
-            horizon_world::piston_shape::MovingPistonState {
-                moved_state: stone,
-                direction: horizon_core::geometry::Direction::Up,
-                extending: true,
-                source: false,
-                progress: 0.5,
-                previous_progress: 0.0,
-            },
-        ));
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 6.0, 20.5)).unwrap();
+        scene
+            .moving_pistons
+            .push((
+                [20, 4, 20],
+                horizon_world::piston_shape::MovingPistonState {
+                    moved_state: stone,
+                    direction: horizon_core::geometry::Direction::Up,
+                    extending: true,
+                    source: false,
+                    progress: 0.5,
+                    previous_progress: 0.0,
+                },
+            ));
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 6.0, 20.5))
+            .unwrap();
         for _ in 0..30 {
             MotionWorld {
                 entities: &[],
@@ -3489,12 +3416,11 @@ mod tests {
                 resources: &resources,
                 health: &resources.health,
             }
-            .controlled_simulation_tick(Default::default())
-            .unwrap();
+                .controlled_simulation_tick(Default::default())
+                .unwrap();
         }
         assert!(player.ground.on_ground);
         assert_eq!(player.position.y, 4.5);
-        // Once the block entity is gone, the moving_piston block has no shape.
         scene.moving_pistons.clear();
         for _ in 0..10 {
             MotionWorld {
@@ -3506,12 +3432,11 @@ mod tests {
                 resources: &resources,
                 health: &resources.health,
             }
-            .controlled_simulation_tick(Default::default())
-            .unwrap();
+                .controlled_simulation_tick(Default::default())
+                .unwrap();
         }
         assert_eq!(player.position.y, 4.0);
     }
-
     #[test]
     fn a_lava_cauldron_burns_the_player_inside_it() {
         let root = std::env::var_os("HORIZON_TEST_RESOURCES")
@@ -3529,10 +3454,7 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 1).unwrap();
-        let cauldron = assets
-            .registry
-            .default_state("minecraft:lava_cauldron")
-            .unwrap();
+        let cauldron = assets.registry.default_state("minecraft:lava_cauldron").unwrap();
         scene.set(20, 4, 20, cauldron).unwrap();
         let mut tick = |player: &mut PlayerMotion| {
             MotionWorld {
@@ -3544,23 +3466,22 @@ mod tests {
                 resources: &resources,
                 health: &resources.health,
             }
-            .controlled_simulation_tick(Default::default())
-            .unwrap();
+                .controlled_simulation_tick(Default::default())
+                .unwrap();
         };
-        // Standing on the cauldron's floor, in its lava.
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.25, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.25, 20.5))
+            .unwrap();
         player.ticks_frozen = 40;
         tick(&mut player);
         assert!(player.health.health() < 20.0, "the lava must hurt");
         assert!(player.fire_ticks > 0, "the lava must ignite");
         assert_eq!(player.ticks_frozen, 0);
-        // Beside it, nothing.
-        let mut away = PlayerMotion::new(&resources, Vec3::new(22.5, 4.0, 20.5)).unwrap();
+        let mut away = PlayerMotion::new(&resources, Vec3::new(22.5, 4.0, 20.5))
+            .unwrap();
         tick(&mut away);
         assert_eq!(away.health.health(), 20.0);
         assert!(away.fire_ticks <= 0);
     }
-
     #[test]
     fn a_water_cauldron_puts_out_a_burning_player() {
         let root = std::env::var_os("HORIZON_TEST_RESOURCES")
@@ -3580,10 +3501,12 @@ mod tests {
         let mut scene = World::test_scene(&assets, &render, 1).unwrap();
         let water = assets
             .registry
-            .resolve(&horizon_world::chunk::BlockState {
-                name: "minecraft:water_cauldron".into(),
-                properties: [("level".to_owned(), "3".to_owned())].into(),
-            })
+            .resolve(
+                &horizon_world::chunk::BlockState {
+                    name: "minecraft:water_cauldron".into(),
+                    properties: [("level".to_owned(), "3".to_owned())].into(),
+                },
+            )
             .unwrap();
         scene.set(20, 4, 20, water).unwrap();
         let mut tick = |player: &mut PlayerMotion| {
@@ -3596,8 +3519,8 @@ mod tests {
                 resources: &resources,
                 health: &resources.health,
             }
-            .controlled_simulation_tick(Default::default())
-            .unwrap();
+                .controlled_simulation_tick(Default::default())
+                .unwrap();
         };
         let asks = |player: &PlayerMotion| {
             player
@@ -3606,19 +3529,17 @@ mod tests {
                 .filter(|e| matches!(e, MotionEvent::CauldronExtinguish { .. }))
                 .count()
         };
-        // Burning, on the cauldron's floor in its water: put out, and the
-        // server is asked to lower the water.
-        let mut burning = PlayerMotion::new(&resources, Vec3::new(20.5, 4.25, 20.5)).unwrap();
+        let mut burning = PlayerMotion::new(&resources, Vec3::new(20.5, 4.25, 20.5))
+            .unwrap();
         burning.fire_ticks = 100;
         tick(&mut burning);
         assert!(burning.fire_ticks <= 0, "the water must put the fire out");
-        assert_eq!(asks(&burning), 1);
-        // Not burning: nothing to lower.
-        let mut dry = PlayerMotion::new(&resources, Vec3::new(20.5, 4.25, 20.5)).unwrap();
+        assert_eq!(asks(& burning), 1);
+        let mut dry = PlayerMotion::new(&resources, Vec3::new(20.5, 4.25, 20.5))
+            .unwrap();
         tick(&mut dry);
-        assert_eq!(asks(&dry), 0);
+        assert_eq!(asks(& dry), 0);
     }
-
     /// `PowderSnowBlock.entityInside`: a burning player in powder snow asks
     /// for the block to be destroyed, and EXTINGUISH puts the fire out.
     #[test]
@@ -3638,13 +3559,11 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 1).unwrap();
-        let snow = assets
-            .registry
-            .default_state("minecraft:powder_snow")
-            .unwrap();
+        let snow = assets.registry.default_state("minecraft:powder_snow").unwrap();
         scene.set(20, 4, 20, snow).unwrap();
         let mut run = |fire: i32| {
-            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+                .unwrap();
             player.fire_ticks = fire;
             MotionWorld {
                 entities: &[],
@@ -3655,26 +3574,22 @@ mod tests {
                 resources: &resources,
                 health: &resources.health,
             }
-            .controlled_simulation_tick(Default::default())
-            .unwrap();
+                .controlled_simulation_tick(Default::default())
+                .unwrap();
             player
         };
         let burning = run(100);
         assert!(burning.fire_ticks <= 0, "powder snow must put the fire out");
         assert!(
-            burning
-                .events
-                .iter()
-                .any(|e| matches!(e, MotionEvent::PowderSnowMelt { .. }))
+            burning.events.iter().any(| e | matches!(e, MotionEvent::PowderSnowMelt { ..
+            }))
         );
         let dry = run(-20);
         assert!(
-            !dry.events
-                .iter()
-                .any(|e| matches!(e, MotionEvent::PowderSnowMelt { .. }))
+            ! dry.events.iter().any(| e | matches!(e, MotionEvent::PowderSnowMelt { ..
+            }))
         );
     }
-
     #[test]
     fn standing_in_a_wither_rose_asks_for_its_effect() {
         let root = std::env::var_os("HORIZON_TEST_RESOURCES")
@@ -3692,10 +3607,7 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 1).unwrap();
-        let rose = assets
-            .registry
-            .default_state("minecraft:wither_rose")
-            .unwrap();
+        let rose = assets.registry.default_state("minecraft:wither_rose").unwrap();
         scene.set(20, 4, 20, rose).unwrap();
         let roses = |player: &PlayerMotion| {
             player
@@ -3704,7 +3616,8 @@ mod tests {
                 .filter(|e| matches!(e, MotionEvent::InsideWitherRose))
                 .count()
         };
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+            .unwrap();
         MotionWorld {
             entities: &[],
             player: &mut player,
@@ -3714,10 +3627,9 @@ mod tests {
             resources: &resources,
             health: &resources.health,
         }
-        .controlled_simulation_tick(Default::default())
-        .unwrap();
-        assert_eq!(roses(&player), 1);
-        // A server's player: its client moved it, the server applies the effect.
+            .controlled_simulation_tick(Default::default())
+            .unwrap();
+        assert_eq!(roses(& player), 1);
         player.events.clear();
         let from = player.position;
         MotionWorld {
@@ -3729,11 +3641,11 @@ mod tests {
             resources: &resources,
             health: &resources.health,
         }
-        .server_block_damage(from)
-        .unwrap();
-        assert_eq!(roses(&player), 1);
-        // Two blocks away, nothing.
-        let mut away = PlayerMotion::new(&resources, Vec3::new(22.5, 4.0, 20.5)).unwrap();
+            .server_block_damage(from)
+            .unwrap();
+        assert_eq!(roses(& player), 1);
+        let mut away = PlayerMotion::new(&resources, Vec3::new(22.5, 4.0, 20.5))
+            .unwrap();
         MotionWorld {
             entities: &[],
             player: &mut away,
@@ -3743,11 +3655,10 @@ mod tests {
             resources: &resources,
             health: &resources.health,
         }
-        .controlled_simulation_tick(Default::default())
-        .unwrap();
-        assert_eq!(roses(&away), 0);
+            .controlled_simulation_tick(Default::default())
+            .unwrap();
+        assert_eq!(roses(& away), 0);
     }
-
     /// #8156: a window's own player carried by a boat does not travel, but it still freezes
     /// in powder snow and thaws out of it (`LivingEntity.aiStep`), or the frostbite overlay,
     /// which reads `ticks_frozen`, never shows.
@@ -3768,10 +3679,7 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 1).unwrap();
-        let snow = assets
-            .registry
-            .default_state("minecraft:powder_snow")
-            .unwrap();
+        let snow = assets.registry.default_state("minecraft:powder_snow").unwrap();
         scene.set(20, 4, 20, snow).unwrap();
         let in_snow = Vec3::new(20.5, 4.0, 20.5);
         let clear = Vec3::new(30.5, 4.0, 30.5);
@@ -3787,10 +3695,9 @@ mod tests {
                 resources: &resources,
                 health: &resources.health,
             }
-            .passenger_block_effects_tick()
-            .unwrap();
+                .passenger_block_effects_tick()
+                .unwrap();
         };
-        // One tick of frost for each tick in powder snow, up to the 140 that freeze fully.
         for expected in 1..=5 {
             tick(&mut player, &mut scene);
             assert!(player.in_powder_snow);
@@ -3801,30 +3708,26 @@ mod tests {
         }
         assert_eq!(player.ticks_frozen, PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
         assert!(player.is_fully_frozen());
-        // Carried out of it: two ticks of frost thaw each tick.
         player.position = clear;
         player.old_position = clear;
         player.ticks_frozen = 5;
         for expected in [3, 1, 0, 0] {
             tick(&mut player, &mut scene);
-            assert!(!player.in_powder_snow);
+            assert!(! player.in_powder_snow);
             assert_eq!(player.ticks_frozen, expected);
         }
-        // What cannot freeze (a freeze-immune player) takes no frost in it.
         player.position = in_snow;
         player.old_position = in_snow;
         player.freeze_immune = true;
         tick(&mut player, &mut scene);
         assert_eq!(player.ticks_frozen, 0);
-        // Block effects off (a mod's switch): nothing is sampled, the frost thaws.
         player.freeze_immune = false;
         player.block_effects = false;
         player.ticks_frozen = 10;
         tick(&mut player, &mut scene);
-        assert!(!player.in_powder_snow);
+        assert!(! player.in_powder_snow);
         assert_eq!(player.ticks_frozen, 8);
     }
-
     #[test]
     fn walking_through_powder_snow_asks_for_a_snowflake() {
         let root = std::env::var_os("HORIZON_TEST_RESOURCES")
@@ -3842,10 +3745,7 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 1).unwrap();
-        let snow = assets
-            .registry
-            .default_state("minecraft:powder_snow")
-            .unwrap();
+        let snow = assets.registry.default_state("minecraft:powder_snow").unwrap();
         scene.set(20, 4, 20, snow).unwrap();
         let at = Vec3::new(20.5, 4.0, 20.5);
         let from = at.subtract(Vec3::new(0.2, 0.0, 0.0));
@@ -3870,8 +3770,8 @@ mod tests {
                 resources: &resources,
                 health: &resources.health,
             }
-            .server_block_damage(from)
-            .unwrap();
+                .server_block_damage(from)
+                .unwrap();
             found = snowflakes(&player);
             if found > 0 {
                 break;
@@ -3901,9 +3801,9 @@ mod tests {
             resources: &resources,
             health: &resources.health,
         }
-        .server_block_damage(at)
-        .unwrap();
-        assert_eq!(snowflakes(&player), 0);
+            .server_block_damage(at)
+            .unwrap();
+        assert_eq!(snowflakes(& player), 0);
         player.client_side = true;
         player.events.clear();
         MotionWorld {
@@ -3915,11 +3815,10 @@ mod tests {
             resources: &resources,
             health: &resources.health,
         }
-        .controlled_simulation_tick(Default::default())
-        .unwrap();
-        assert_eq!(snowflakes(&player), 0);
+            .controlled_simulation_tick(Default::default())
+            .unwrap();
+        assert_eq!(snowflakes(& player), 0);
     }
-
     #[test]
     fn server_travel_moves_only_the_velocity() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -3945,40 +3844,27 @@ mod tests {
                 resources: &resources,
                 health: &resources.health,
             }
-            .server_travel()
-            .unwrap()
+                .server_travel()
+                .unwrap()
         };
-        // A knockback on the ground (vanilla's server sends 0.21840 0.27516
-        // after a zombie's hit): ground friction, then gravity and drag.
         player.ground.on_ground = true;
         player.velocity = Vec3::new(-0.4, 0.3608, 0.0);
         travel(&mut player);
-        assert!(
-            (player.velocity.x + 0.2184).abs() < 1e-6,
-            "{:?}",
-            player.velocity
-        );
-        assert!(
-            (player.velocity.y - 0.275184).abs() < 1e-6,
-            "{:?}",
-            player.velocity
-        );
+        assert!((player.velocity.x + 0.2184).abs() < 1e-6, "{:?}", player.velocity);
+        assert!((player.velocity.y - 0.275184).abs() < 1e-6, "{:?}", player.velocity);
         assert_eq!(player.position, at);
         assert!(player.ground.on_ground);
-        // Falling onto the ground hurts no one on the server's copy, and leaves
-        // the fall to the client's moves.
         let health = player.health.health();
         player.position = Vec3::new(20.5, 4.5, 20.5);
         player.ground.on_ground = false;
         player.fall_distance = 10.0;
         player.velocity = Vec3::new(0.0, -1.0, 0.0);
         travel(&mut player);
-        assert_eq!(player.velocity.y, -0.0784000015258789);
+        assert_eq!(player.velocity.y, - 0.0784000015258789);
         assert_eq!(player.health.health(), health);
         assert_eq!(player.fall_distance, 10.0);
         assert!(player.events.is_empty());
     }
-
     /// `LivingEntity.handleFallFlyingCollisions`: a glide that meets a wall loses
     /// the horizontal speed it had, and the server's copy hurts by that loss,
     /// `(moveHorLength - newMoveHorLength) * 10 - 3`, as `minecraft:fly_into_wall`.
@@ -3998,17 +3884,15 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 1).unwrap();
-        // A wall in the way of a glide along +x, at feet height.
         let stone = assets.registry.default_state("minecraft:stone").unwrap();
         for y in 4..=5 {
             for z in 19..=21 {
                 scene.set(23, y, z, stone).unwrap();
             }
         }
-        let mut player = PlayerMotion::new(&resources, Vec3::new(22.0, 4.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(22.0, 4.0, 20.5))
+            .unwrap();
         player.fall_flying = true;
-        // Looking along +x (the `getLookAngle` of a flat -90 yaw) keeps the
-        // glide on its course through `updateFallFlyingMovement`'s pull.
         player.yaw = -90.0;
         player.pitch = 0.0;
         player.carry_client_movement(Vec3::new(1.2, 0.0, 0.0));
@@ -4021,19 +3905,14 @@ mod tests {
             resources: &resources,
             health: &resources.health,
         }
-        .server_travel()
-        .unwrap();
+            .server_travel()
+            .unwrap();
         assert!(
-            player
-                .hurt_log
-                .last()
-                .is_some_and(|hurt| hurt.source == "minecraft:fly_into_wall"),
-            "{:?}",
-            player.hurt_log
+            player.hurt_log.last().is_some_and(| hurt | hurt.source ==
+            "minecraft:fly_into_wall"), "{:?}", player.hurt_log
         );
         assert!(player.health.health() < 20.0, "{}", player.health.health());
     }
-
     /// A client's own glide into a wall plays its fall sound but never hurts
     /// it (`handleFallFlyingCollisions`' playSound runs on both sides, the
     /// hurt is the server's alone), so the glider hears it.
@@ -4050,17 +3929,16 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 1).unwrap();
-        // A wall in the way of a glide along +x, at feet height.
         let stone = assets.registry.default_state("minecraft:stone").unwrap();
         for y in 4..=5 {
             for z in 19..=21 {
                 scene.set(23, y, z, stone).unwrap();
             }
         }
-        let mut player = PlayerMotion::new(&resources, Vec3::new(22.0, 4.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(22.0, 4.0, 20.5))
+            .unwrap();
         player.client_side = true;
         player.fall_flying = true;
-        // Looking along +x keeps the glide on its course into the wall.
         player.yaw = -90.0;
         player.pitch = 0.0;
         player.carry_client_movement(Vec3::new(1.2, 0.0, 0.0));
@@ -4075,27 +3953,17 @@ mod tests {
         };
         w.travel_fall_flying().unwrap();
         assert!(
-            w.player.events.iter().any(|e| matches!(
-                e,
-                MotionEvent::Fall(crate::landing::FallEvent::Sound {
-                    sound: crate::landing::SceneSound::SmallFall,
-                    ..
-                })
-            )),
-            "{:?}",
-            w.player.events
+            w.player.events.iter().any(| e | matches!(e, MotionEvent::Fall(crate
+            ::landing::FallEvent::Sound { sound : crate ::landing::SceneSound::SmallFall,
+            .. }))), "{:?}", w.player.events
         );
         assert!(
-            !w.player
-                .hurt_log
-                .last()
-                .is_some_and(|hurt| hurt.source == "minecraft:fly_into_wall"),
-            "a client's own glide does not hurt it: {:?}",
-            w.player.hurt_log
+            ! w.player.hurt_log.last().is_some_and(| hurt | hurt.source ==
+            "minecraft:fly_into_wall"), "a client's own glide does not hurt it: {:?}", w
+            .player.hurt_log
         );
         assert_eq!(w.player.health.health(), 20.0);
     }
-
     #[test]
     fn spectator_scroll_speed_controls_horizontal_and_vertical_flight() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -4113,7 +3981,10 @@ mod tests {
             let start = Vec3::new(20.5, 12.0, 20.5);
             let mut player = PlayerMotion::new(&resources, start).unwrap();
             player.spectator = true;
-            player.flying_speed = crate::mouse::spectator_flying_speed(player.flying_speed, steps);
+            player.flying_speed = crate::mouse::spectator_flying_speed(
+                player.flying_speed,
+                steps,
+            );
             MotionWorld {
                 entities: &[],
                 player: &mut player,
@@ -4123,12 +3994,12 @@ mod tests {
                 resources: &resources,
                 health: &resources.health,
             }
-            .controlled_simulation_tick(crate::sprint::Keys {
-                forward: true,
-                jump: true,
-                ..Default::default()
-            })
-            .unwrap();
+                .controlled_simulation_tick(crate::sprint::Keys {
+                    forward: true,
+                    jump: true,
+                    ..Default::default()
+                })
+                .unwrap();
             player.position.subtract(start)
         };
         let stopped = run(-100);
@@ -4139,7 +4010,6 @@ mod tests {
         assert!((fast.y - normal.y * 2.0).abs() < 1e-6);
         assert!((fast.z - normal.z * 2.0).abs() < 1e-6);
     }
-
     #[test]
     fn resident_spectator_flight_ignores_solid_and_climbable_blocks() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -4162,7 +4032,8 @@ mod tests {
                     }
                 }
             }
-            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 12.0, 20.5)).unwrap();
+            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 12.0, 20.5))
+                .unwrap();
             player.spectator = spectator;
             player.flying = spectator;
             player.velocity = Vec3::new(0.4, 0.1, 0.4);
@@ -4182,8 +4053,8 @@ mod tests {
                     resources: &resources,
                     health: &resources.health,
                 }
-                .controlled_simulation_tick(keys)
-                .unwrap();
+                    .controlled_simulation_tick(keys)
+                    .unwrap();
                 trajectory.push((player.position, player.velocity));
             }
             trajectory
@@ -4202,7 +4073,6 @@ mod tests {
         assert!(air.last().unwrap().1.y < 0.0);
         assert!(ladder.last().unwrap().1.y > 0.0);
     }
-
     #[test]
     fn creative_and_spectator_preserve_hunger_when_switching_from_survival() {
         let root = std::env::var_os("HORIZON_TEST_RESOURCES")
@@ -4218,8 +4088,6 @@ mod tests {
         }
         let assets = Assets::load(&root).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
-        // Both abilities are set by creative/spectator mode changes for the
-        // resident player and for LAN/dedicated guests.
         for spectator in [false, true] {
             for food in [0, 1, 20] {
                 let mut player = PlayerMotion::new(&resources, Vec3::ZERO).unwrap();
@@ -4231,30 +4099,21 @@ mod tests {
                 player.spectator = spectator;
                 for _ in 0..160 {
                     player.cause_food_exhaustion(0.2);
-                    player
-                        .food_tick(&resources.health, Default::default())
-                        .unwrap();
+                    player.food_tick(&resources.health, Default::default()).unwrap();
                 }
                 assert_eq!(player.health.food.food, food);
                 assert_eq!(player.health.food.saturation, 0.0);
                 assert_eq!(player.health.food.exhaustion, 0.0);
                 assert_eq!(player.health.health(), 20.0);
-                assert!(!player.health.dead_or_dying());
+                assert!(! player.health.dead_or_dying());
                 assert!(player.events.is_empty());
-
-                // Pending exhaustion from survival is still processed, but an
-                // empty food bar cannot hurt the now-invulnerable player.
                 player.health.food.exhaustion = 5.0;
                 player.health.food.timer = 79;
-                player
-                    .food_tick(&resources.health, Default::default())
-                    .unwrap();
+                player.food_tick(&resources.health, Default::default()).unwrap();
                 assert_eq!(player.health.food.food, (food - 1).max(0));
                 assert_eq!(player.health.food.exhaustion, 1.0);
                 assert_eq!(player.health.health(), 20.0);
                 assert!(player.events.is_empty());
-
-                // Returning to survival resumes exhaustion and starvation.
                 player.health.food.food = food;
                 player.health.food.exhaustion = 0.0;
                 player.invulnerable = false;
@@ -4263,15 +4122,12 @@ mod tests {
                 assert_eq!(player.health.food.exhaustion, 0.2);
                 player.health.food.exhaustion = 5.0;
                 player.health.food.timer = 79;
-                player
-                    .food_tick(&resources.health, Default::default())
-                    .unwrap();
+                player.food_tick(&resources.health, Default::default()).unwrap();
                 assert_eq!(player.health.food.food, (food - 1).max(0));
                 assert_eq!(player.health.health(), if food <= 1 { 19.0 } else { 20.0 });
             }
         }
     }
-
     #[test]
     fn player_fire_damage_queues_hurt_sound_only_for_fresh_hits() {
         let root = std::env::var_os("HORIZON_TEST_RESOURCES")
@@ -4288,41 +4144,30 @@ mod tests {
         let assets = Assets::load(&root).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         for name in ["on_fire", "in_fire", "lava"] {
-            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+                .unwrap();
             let source = resources
                 .health
                 .damage
                 .id(&format!("minecraft:{name}"))
                 .unwrap();
             assert!(
-                player
-                    .hurt(&resources.health, Default::default(), source, 1.0)
-                    .unwrap()
+                player.hurt(& resources.health, Default::default(), source, 1.0).unwrap()
             );
             assert_eq!(
-                player
-                    .events
-                    .iter()
-                    .filter(|e| matches!(
-                        e,
-                        MotionEvent::HurtSound("minecraft:entity.player.hurt_on_fire")
-                    ))
-                    .count(),
+                player.events.iter().filter(| e | matches!(e,
+                MotionEvent::HurtSound("minecraft:entity.player.hurt_on_fire"))).count(),
                 1
             );
             assert_eq!(player.health.hurt_animation_time, 10);
             player.health.advance_clock();
             player.events.clear();
             assert!(
-                !player
-                    .hurt(&resources.health, Default::default(), source, 1.0)
-                    .unwrap()
+                ! player.hurt(& resources.health, Default::default(), source, 1.0)
+                .unwrap()
             );
             assert!(
-                !player
-                    .events
-                    .iter()
-                    .any(|e| matches!(e, MotionEvent::HurtSound(_)))
+                ! player.events.iter().any(| e | matches!(e, MotionEvent::HurtSound(_)))
             );
             assert_eq!(
                 player.health.hurt_animation_time, 9,
@@ -4335,62 +4180,45 @@ mod tests {
             player.invulnerable = true;
             player.events.clear();
             assert!(
-                !player
-                    .hurt(&resources.health, Default::default(), source, 1.0)
-                    .unwrap()
+                ! player.hurt(& resources.health, Default::default(), source, 1.0)
+                .unwrap()
             );
             assert!(
-                !player
-                    .events
-                    .iter()
-                    .any(|e| matches!(e, MotionEvent::HurtSound(_)))
+                ! player.events.iter().any(| e | matches!(e, MotionEvent::HurtSound(_)))
             );
         }
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+            .unwrap();
         let source = resources.health.damage.id("minecraft:mob_attack").unwrap();
         assert!(
-            player
-                .hurt_blocking(&resources.health, Default::default(), source, 2.0, None)
-                .unwrap()
-                .hurt
+            player.hurt_blocking(& resources.health, Default::default(), source, 2.0,
+            None).unwrap().hurt
         );
         assert_eq!(
-            player
-                .events
-                .iter()
-                .filter(|e| matches!(e, MotionEvent::HurtSound("minecraft:entity.player.hurt")))
-                .count(),
-            1
+            player.events.iter().filter(| e | matches!(e,
+            MotionEvent::HurtSound("minecraft:entity.player.hurt"))).count(), 1
         );
-        // A fatal hit plays the death sound rather than a hurt sound (#4570).
-        let mut dying = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+        let mut dying = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+            .unwrap();
         assert!(
-            dying
-                .hurt(&resources.health, Default::default(), source, 100.0)
-                .unwrap()
+            dying.hurt(& resources.health, Default::default(), source, 100.0).unwrap()
         );
         assert!(dying.health.dead_or_dying());
-        assert!(
-            !dying
-                .events
-                .iter()
-                .any(|e| matches!(e, MotionEvent::HurtSound(_)))
-        );
-        // A shield that takes the whole arrow: onBlocked's sound, no damage
-        // event, so the player hears no hurt sound.
-        use horizon_world::blocking_rules::{BlockingRules, DamageReduction, ItemDamageFunction};
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+        assert!(! dying.events.iter().any(| e | matches!(e, MotionEvent::HurtSound(_))));
+        use horizon_world::blocking_rules::{
+            BlockingRules, DamageReduction, ItemDamageFunction,
+        };
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+            .unwrap();
         let source = resources.health.damage.id("minecraft:arrow").unwrap();
         let shield = crate::health::Blocking {
             rules: BlockingRules {
                 delay_seconds: 0.25,
                 disable_scale: 1.0,
-                reductions: vec![DamageReduction {
-                    horizontal_angle: 90.0,
-                    types: None,
-                    base: 0.0,
-                    factor: 1.0,
-                }],
+                reductions: vec![
+                    DamageReduction { horizontal_angle : 90.0, types : None, base : 0.0,
+                    factor : 1.0, }
+                ],
                 item_damage: ItemDamageFunction {
                     threshold: 3.0,
                     base: 1.0,
@@ -4410,43 +4238,28 @@ mod tests {
                 Some(shield.clone()),
             )
             .unwrap();
-        assert!(!outcome.hurt && outcome.sound && outcome.blocked == 4.0);
+        assert!(! outcome.hurt && outcome.sound && outcome.blocked == 4.0);
         assert_eq!(
-            player.health.hurt.hurt_time, 10,
-            "preserve server damage bookkeeping"
+            player.health.hurt.hurt_time, 10, "preserve server damage bookkeeping"
         );
         assert_eq!(
             player.health.hurt_animation_time, 0,
             "a fully blocked arrow must not animate hurt"
         );
         assert!(
-            !player
-                .events
-                .iter()
-                .any(|e| matches!(e, MotionEvent::HurtSound(_)))
+            ! player.events.iter().any(| e | matches!(e, MotionEvent::HurtSound(_)))
         );
-        // An unblocked hit after the shield block must still animate normally.
         for _ in 0..20 {
             player.health.advance_clock();
         }
         assert!(
-            player
-                .hurt(&resources.health, Default::default(), source, 4.0)
-                .unwrap()
+            player.hurt(& resources.health, Default::default(), source, 4.0).unwrap()
         );
         assert_eq!(player.health.hurt_animation_time, 10);
         player.health.advance_clock();
         assert!(
-            !player
-                .hurt_blocking(
-                    &resources.health,
-                    Default::default(),
-                    source,
-                    4.0,
-                    Some(shield)
-                )
-                .unwrap()
-                .hurt
+            ! player.hurt_blocking(& resources.health, Default::default(), source, 4.0,
+            Some(shield)).unwrap().hurt
         );
         assert_eq!(
             player.health.hurt_animation_time, 9,
@@ -4455,16 +4268,12 @@ mod tests {
         let mut starving = PlayerMotion::new(&resources, Vec3::ZERO).unwrap();
         starving.health.food.food = 0;
         starving.health.food.timer = 79;
-        starving
-            .food_tick(&resources.health, Default::default())
-            .unwrap();
+        starving.food_tick(&resources.health, Default::default()).unwrap();
         assert_eq!(starving.health.health(), 19.0);
         assert_eq!(
-            starving.health.hurt_animation_time, 10,
-            "starvation must still animate hurt"
+            starving.health.hurt_animation_time, 10, "starvation must still animate hurt"
         );
     }
-
     #[test]
     fn a_glide_tick_matches_vanilla_to_the_bit() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -4477,31 +4286,22 @@ mod tests {
         let render = assets.reload(&root).unwrap();
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
-        // LivingEntity.updateFallFlyingMovement run on the 26.3 JVM from
-        // (0.4, -0.3, 1.1): a climb (Mth.sin in the pull-up) and a dive.
         let cases = [
             (
                 -25.3,
                 37.7,
-                [
-                    0x3fd2_0750_bb9c_308e,
-                    0xbfce_177a_a476_8fa8,
-                    0x3ff1_3a5d_8654_8dc8,
-                ],
+                [0x3fd2_0750_bb9c_308e, 0xbfce_177a_a476_8fa8, 0x3ff1_3a5d_8654_8dc8],
             ),
             (
                 12.9,
                 -118.62,
-                [
-                    0x3fde_db16_996e_3d53,
-                    0xbfd2_5548_1a43_d31f,
-                    0x3fed_2aff_c5b0_6151,
-                ],
+                [0x3fde_db16_996e_3d53, 0xbfd2_5548_1a43_d31f, 0x3fed_2aff_c5b0_6151],
             ),
         ];
         for (pitch, yaw, want) in cases {
             let mut scene = World::test_scene(&assets, &render, 2).unwrap();
-            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 40.0, 20.5)).unwrap();
+            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 40.0, 20.5))
+                .unwrap();
             player.glider = true;
             player.fall_flying = true;
             player.pitch = pitch;
@@ -4519,13 +4319,11 @@ mod tests {
             w.travel_fall_flying().unwrap();
             let v = w.player.velocity;
             assert_eq!(
-                [v.x.to_bits(), v.y.to_bits(), v.z.to_bits()],
-                want,
+                [v.x.to_bits(), v.y.to_bits(), v.z.to_bits()], want,
                 "{pitch} {yaw}: {v:?}"
             );
         }
     }
-
     #[test]
     fn a_glide_that_is_not_diving_keeps_the_fall_distance_at_one() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -4538,10 +4336,10 @@ mod tests {
         let render = assets.reload(&root).unwrap();
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
-        // Entity.checkFallDistanceAccumulation: capped above -0.5 a tick, not below.
         for (dy, capped) in [(-0.3, true), (-0.49, true), (-0.8, false)] {
             let mut scene = World::test_scene(&assets, &render, 2).unwrap();
-            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 20.0, 20.5)).unwrap();
+            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 20.0, 20.5))
+                .unwrap();
             player.glider = true;
             player.fall_flying = true;
             player.velocity = Vec3::new(0.0, dy, 0.6);
@@ -4559,15 +4357,11 @@ mod tests {
             assert!(w.player.fall_flying);
             if capped {
                 assert!(
-                    w.player.fall_distance < 2.0,
-                    "{dy}: {}",
-                    w.player.fall_distance
+                    w.player.fall_distance < 2.0, "{dy}: {}", w.player.fall_distance
                 );
             } else {
                 assert!(
-                    w.player.fall_distance > 30.0,
-                    "{dy}: {}",
-                    w.player.fall_distance
+                    w.player.fall_distance > 30.0, "{dy}: {}", w.player.fall_distance
                 );
             }
         }
@@ -4597,7 +4391,8 @@ mod tests {
                     }
                 }
             }
-            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 20.0, 20.5)).unwrap();
+            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 20.0, 20.5))
+                .unwrap();
             player.fall_distance = 30.0;
             let mut w = MotionWorld {
                 entities: &[],
@@ -4635,7 +4430,8 @@ mod tests {
         let resources = MotionResources::load(&root, &assets).unwrap();
         for spectator in [false, true] {
             let mut scene = World::test_scene(&assets, &render, 2).unwrap();
-            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 20.0, 20.5)).unwrap();
+            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 20.0, 20.5))
+                .unwrap();
             player.spectator = spectator;
             let mut w = MotionWorld {
                 entities: &[],
@@ -4646,7 +4442,8 @@ mod tests {
                 resources: &resources,
                 health: &resources.health,
             };
-            horizon_world::entity_fluid_tick::EntityFluidTickWorld::water_splash(&mut w).unwrap();
+            horizon_world::entity_fluid_tick::EntityFluidTickWorld::water_splash(&mut w)
+                .unwrap();
             assert_eq!(w.player.events.is_empty(), spectator);
         }
     }
@@ -4668,7 +4465,8 @@ mod tests {
         let resources = MotionResources::load(&root, &assets).unwrap();
         for client_side in [false, true] {
             let mut scene = World::test_scene(&assets, &render, 2).unwrap();
-            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 20.0, 20.5)).unwrap();
+            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 20.0, 20.5))
+                .unwrap();
             player.client_side = client_side;
             player.fall_distance = 30.0;
             let mut w = MotionWorld {
@@ -4683,25 +4481,20 @@ mod tests {
             w.move_self(Vec3::new(0.0, -30.0, 0.0)).unwrap();
             assert!(w.player.ground.on_ground);
             assert_eq!(w.player.fall_distance, 0.0);
-            // LivingEntity.causeFallDamage's sounds play on both sides.
-            assert!(w.player.events.iter().any(|e| matches!(
-                e,
-                MotionEvent::Fall(crate::landing::FallEvent::Sound {
-                    sound: crate::landing::SceneSound::BigFall,
-                    ..
-                })
-            )));
+            assert!(
+                w.player.events.iter().any(| e | matches!(e, MotionEvent::Fall(crate
+                ::landing::FallEvent::Sound { sound : crate
+                ::landing::SceneSound::BigFall, .. })))
+            );
             let hurt = w.player.health.health() < 20.0;
-            assert_eq!(hurt, !client_side);
-            assert_eq!(w.player.health.hurt_animation_time > 0, !client_side);
-            // The server's health then starts the client's hurt animation.
+            assert_eq!(hurt, ! client_side);
+            assert_eq!(w.player.health.hurt_animation_time > 0, ! client_side);
             if client_side {
                 w.player.health.flash_health_change(20.0);
                 assert_eq!(w.player.health.hurt_animation_time, 0);
                 assert_eq!(w.player.health.hurt.cooldown, 0);
                 w.player.health.flash_health_change(12.0);
                 assert_eq!(w.player.health.hurt_animation_time, 10);
-                // LocalPlayer.hurtTo's damageCooldownTime: the HUD's hearts blink.
                 assert_eq!(w.player.health.hurt.cooldown, 20);
                 w.player.health.flash_health_change(25.0);
                 assert_eq!(w.player.health.hurt.cooldown, 10);
@@ -4722,7 +4515,8 @@ mod tests {
         let resources = MotionResources::load(&root, &assets).unwrap();
         for slow_falling in [false, true] {
             let mut scene = World::test_scene(&assets, &render, 2).unwrap();
-            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 9.0, 20.5)).unwrap();
+            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 9.0, 20.5))
+                .unwrap();
             player.fall_distance = 30.0;
             player.status.slow_falling = slow_falling;
             let mut w = MotionWorld {
@@ -4762,7 +4556,8 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 2).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 10.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 10.0, 20.5))
+            .unwrap();
         player.auto_spin_attack_ticks = 2;
         player.auto_spin_attack_dmg = 8.0;
         let mut w = MotionWorld {
@@ -4775,18 +4570,17 @@ mod tests {
             health: &resources.health,
         };
         w.update_player_pose().unwrap();
-        assert_eq!(w.player.pose, crate::pose::Pose::SpinAttack);
+        assert_eq!(w.player.pose, crate ::pose::Pose::SpinAttack);
         w.player.count_down_server_spin();
         w.update_player_pose().unwrap();
-        assert_eq!(w.player.pose, crate::pose::Pose::SpinAttack);
+        assert_eq!(w.player.pose, crate ::pose::Pose::SpinAttack);
         assert_eq!(w.player.auto_spin_attack_dmg, 8.0);
         w.player.count_down_server_spin();
         assert_eq!(w.player.auto_spin_attack_ticks, 0);
         assert_eq!(w.player.auto_spin_attack_dmg, 0.0);
         w.update_player_pose().unwrap();
-        assert_eq!(w.player.pose, crate::pose::Pose::Standing);
+        assert_eq!(w.player.pose, crate ::pose::Pose::Standing);
         assert_eq!(w.player.dimensions.eye_height, 1.62);
-        // Nothing to count once the spin is over.
         w.player.count_down_server_spin();
         assert_eq!(w.player.auto_spin_attack_ticks, 0);
     }
@@ -4808,7 +4602,8 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 2).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 10.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 10.0, 20.5))
+            .unwrap();
         let mut w = MotionWorld {
             entities: &[],
             player: &mut player,
@@ -4821,22 +4616,14 @@ mod tests {
         w.server_player_pose_tick().unwrap();
         assert_eq!(w.player.dimensions.width, 0.6);
         assert_eq!(w.player.dimensions.height, 1.8);
-        // AttributeCommand's base set, as the server runs it.
         let key = w.player.attributes.key("minecraft:scale").unwrap();
-        let handle = w
-            .player
-            .attributes
-            .get_instance(Some(key))
-            .unwrap()
-            .unwrap();
+        let handle = w.player.attributes.get_instance(Some(key)).unwrap().unwrap();
         w.player
             .attributes
-            .edit(&handle, |value, observer| {
-                value.set_base_value(0.1, observer)
-            })
+            .edit(&handle, |value, observer| { value.set_base_value(0.1, observer) })
             .unwrap();
         w.server_player_pose_tick().unwrap();
-        assert_eq!(w.player.pose, crate::pose::Pose::Standing);
+        assert_eq!(w.player.pose, crate ::pose::Pose::Standing);
         assert_eq!(w.player.dimensions.width, 0.6 * 0.1);
         assert_eq!(w.player.dimensions.height, 1.8 * 0.1);
         assert_eq!(w.player.dimensions.eye_height, 1.62 * 0.1);
@@ -4857,7 +4644,8 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 2).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 10.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 10.0, 20.5))
+            .unwrap();
         player.sprinting = true;
         player.swimming = true;
         player.set_pose(crate::pose::Pose::Swimming).unwrap();
@@ -4872,8 +4660,8 @@ mod tests {
             health: &resources.health,
         };
         w.passenger_pose_tick().unwrap();
-        assert!(!w.player.swimming);
-        assert_eq!(w.player.pose, crate::pose::Pose::Standing);
+        assert!(! w.player.swimming);
+        assert_eq!(w.player.pose, crate ::pose::Pose::Standing);
         assert_eq!(w.player.dimensions.eye_height, 1.62);
     }
     /// #4509: a cushion seat clips the feet into the floor, so `can_fit_pose`
@@ -4891,9 +4679,8 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 2).unwrap();
-        // Feet inside the floor block, as on a cushion seat (y - 0.35): away
-        // from the pyramid the scene's floor tops out at y = 4.
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 3.65, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 3.65, 20.5))
+            .unwrap();
         player.swimming = true;
         player.set_pose(crate::pose::Pose::Swimming).unwrap();
         let mut w = MotionWorld {
@@ -4905,10 +4692,10 @@ mod tests {
             resources: &resources,
             health: &resources.health,
         };
-        assert!(!w.can_fit_pose(crate::pose::Pose::Standing).unwrap());
+        assert!(! w.can_fit_pose(crate ::pose::Pose::Standing).unwrap());
         w.passenger_pose_tick().unwrap();
-        assert!(!w.player.swimming);
-        assert_eq!(w.player.pose, crate::pose::Pose::Standing);
+        assert!(! w.player.swimming);
+        assert_eq!(w.player.pose, crate ::pose::Pose::Standing);
     }
     /// The movement prediction plays a tick again on a copy: what the copy
     /// does (sprinting edits the speed attribute) stays in the copy.
@@ -4922,23 +4709,17 @@ mod tests {
         }
         let assets = Assets::load(&root).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 10.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 10.0, 20.5))
+            .unwrap();
         let walking = player.attribute("minecraft:movement_speed").unwrap();
         let mut copy = player.clone();
         copy.set_sprinting(true).unwrap();
         copy.velocity = Vec3::new(0.2, 0.0, 0.0);
         let sprinting = copy.attribute("minecraft:movement_speed").unwrap();
-        assert!(
-            (sprinting - walking * 1.3).abs() < 1e-6,
-            "{walking} {sprinting}"
-        );
-        assert_eq!(
-            player.attribute("minecraft:movement_speed").unwrap(),
-            walking
-        );
-        assert!(!player.sprinting);
+        assert!((sprinting - walking * 1.3).abs() < 1e-6, "{walking} {sprinting}");
+        assert_eq!(player.attribute("minecraft:movement_speed").unwrap(), walking);
+        assert!(! player.sprinting);
         assert_eq!(player.velocity, Vec3::ZERO);
-        // The copy's attributes keep working after the original changes too.
         player.set_sprinting(true).unwrap();
         copy.set_sprinting(false).unwrap();
         assert_eq!(copy.attribute("minecraft:movement_speed").unwrap(), walking);
@@ -4951,10 +4732,8 @@ mod tests {
     /// sitting up. Getting out starts the swim again, so it cannot stick off.
     #[test]
     fn a_riding_guest_keeps_no_swim_in_the_fluid_phase() {
-        // The boxes the flag picks, before the prepared resources below: the
-        // swim's eye is the one at the waterline. Nothing here needs assets.
-        assert_eq!(crate::pose::Pose::Swimming.dimensions(1.0).eye_height, 0.4);
-        assert_eq!(crate::pose::Pose::Standing.dimensions(1.0).eye_height, 1.62);
+        assert_eq!(crate ::pose::Pose::Swimming.dimensions(1.0).eye_height, 0.4);
+        assert_eq!(crate ::pose::Pose::Standing.dimensions(1.0).eye_height, 1.62);
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../.local/horizon-client")
             .join(horizon_core::VANILLA_VERSION);
@@ -4970,7 +4749,8 @@ mod tests {
         for y in 4..=6 {
             scene.set(20, y, 20, water).unwrap();
         }
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+            .unwrap();
         let mut w = MotionWorld {
             entities: &[],
             player: &mut player,
@@ -4980,22 +4760,14 @@ mod tests {
             resources: &resources,
             health: &resources.health,
         };
-        // `fluid_base_tick` samples `was_eye_in_water` before it updates the
-        // fluids (`motion/fluids.rs:222`), so a fresh body needs one tick
-        // before `is_under_water` can answer: the first call records the eye,
-        // the second acts on it. Without that warm-up this test panicked as
-        // soon as `.local/` existed, so it never ran for the author or CI.
         w.player.sprinting = true;
         w.fluid_base_tick().unwrap();
         w.fluid_base_tick().unwrap();
         assert!(w.player.is_under_water());
         assert!(w.player.swimming);
-        // In the boat: `Entity.updateSwimming` keeps no swim for a passenger.
-        // This is the assertion that fails on main, where the term is missing.
         w.player.is_passenger = true;
         w.fluid_base_tick().unwrap();
-        assert!(!w.player.swimming);
-        // Out of the boat the swim starts again.
+        assert!(! w.player.swimming);
         w.player.is_passenger = false;
         w.fluid_base_tick().unwrap();
         assert!(w.player.swimming);
@@ -5015,7 +4787,8 @@ mod tests {
         let mut scene = World::test_scene(&assets, &render, 2).unwrap();
         let ahead = Aabb::new(Vec3::new(20.2, 9.0, 21.5), Vec3::new(20.8, 11.0, 22.1));
         for target in [None, Some(ahead)] {
-            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 10.0, 20.5)).unwrap();
+            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 10.0, 20.5))
+                .unwrap();
             player.auto_spin_attack_ticks = 20;
             player.auto_spin_attack_dmg = 8.0;
             player.velocity = Vec3::new(0.0, 0.0, 1.0);
@@ -5031,15 +4804,14 @@ mod tests {
             };
             w.simulation_tick([0.0, 0.0], false).unwrap();
             if target.is_some() {
-                // Touched: the hit, no more spin, bounced back at a fifth.
                 assert_eq!(w.player.spin_hit, Some(7));
                 assert_eq!(w.player.auto_spin_attack_ticks, 0);
                 assert!(w.player.velocity.z < 0.0, "{:?}", w.player.velocity);
-                assert_eq!(w.player.pose, crate::pose::Pose::Standing);
+                assert_eq!(w.player.pose, crate ::pose::Pose::Standing);
             } else {
                 assert_eq!(w.player.spin_hit, None);
                 assert_eq!(w.player.auto_spin_attack_ticks, 19);
-                assert_eq!(w.player.pose, crate::pose::Pose::SpinAttack);
+                assert_eq!(w.player.pose, crate ::pose::Pose::SpinAttack);
                 assert_eq!(w.player.dimensions.height, 0.6);
             }
         }
@@ -5057,7 +4829,8 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 2).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.2, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.2, 20.5))
+            .unwrap();
         let mut w = MotionWorld {
             entities: &[],
             player: &mut player,
@@ -5073,21 +4846,13 @@ mod tests {
         w.player.glider = true;
         w.player.fall_flying = true;
         w.player.velocity = Vec3::new(0.0, 0.0, 1.5);
-        // The landed glide's extra tick: the jump's sprint boost, no ground friction.
         w.player_movement_tick([0.0, 1.0], true).unwrap();
         assert!(w.player.fall_flying);
         assert!(w.player.velocity.y > 0.3, "jumped: {:?}", w.player.velocity);
-        assert!(
-            w.player.velocity.z > 1.5,
-            "kept its speed: {:?}",
-            w.player.velocity
-        );
-        // Then the predicted clear (an integrated server has no SetEntityData
-        // round trip: the client plays it a tick later).
+        assert!(w.player.velocity.z > 1.5, "kept its speed: {:?}", w.player.velocity);
         w.player_movement_tick([0.0, 1.0], true).unwrap();
-        assert!(!w.player.fall_flying);
+        assert!(! w.player.fall_flying);
     }
-
     /// #7616: on someone else's server the glide flag is `DATA_SHARED_FLAGS_ID`'s.
     /// `LivingEntity.updateFallFlying` clears it on the server only and
     /// `LocalPlayer` never ends a glide itself, so a client that predicts the
@@ -5106,7 +4871,8 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 2).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.2, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.2, 20.5))
+            .unwrap();
         let mut w = MotionWorld {
             entities: &[],
             player: &mut player,
@@ -5123,36 +4889,25 @@ mod tests {
         w.player.fall_flying = true;
         w.player.server_owns_glide = true;
         w.player.velocity = Vec3::new(0.0, 0.0, 1.5);
-        // The landing tick's jump, gliding: vy = (0.42 - 0.08 * 0.25) * 0.98.
         w.player_movement_tick([0.0, 1.0], true).unwrap();
         assert!(w.player.fall_flying);
         assert!(
-            (w.player.velocity.y - 0.392).abs() < 1e-6,
-            "jump: {:?}",
-            w.player.velocity
+            (w.player.velocity.y - 0.392).abs() < 1e-6, "jump: {:?}", w.player.velocity
         );
-        // The tick after it: the local `canGlide` failed on the landing tick,
-        // but no `SetEntityData` has arrived, so the glide goes on — vanilla's
-        // `LocalPlayer` glides here too. Its travel is the glide's
-        // (0.392 - 0.02) * 0.98, not the air's (0.392 - 0.08) * 0.98.
         w.player_movement_tick([0.0, 1.0], true).unwrap();
         assert!(w.player.fall_flying, "only the server's flag ends a glide");
         assert!(
-            (w.player.velocity.y - 0.36456).abs() < 1e-5,
-            "glide travel: {:?}",
-            w.player.velocity
+            (w.player.velocity.y - 0.36456).abs() < 1e-5, "glide travel: {:?}", w.player
+            .velocity
         );
-        // The server's cleared flag (0x80 gone), handled between ticks.
         w.player.fall_flying = false;
         w.player_movement_tick([0.0, 1.0], true).unwrap();
-        assert!(!w.player.fall_flying);
+        assert!(! w.player.fall_flying);
         assert!(
-            (w.player.velocity.y - 0.2788688).abs() < 1e-5,
-            "air travel: {:?}",
-            w.player.velocity
+            (w.player.velocity.y - 0.2788688).abs() < 1e-5, "air travel: {:?}", w.player
+            .velocity
         );
     }
-
     #[test]
     fn resident_water_and_lava_are_not_treated_as_air() {
         let root = std::env::var_os("HORIZON_TEST_RESOURCES")
@@ -5163,7 +4918,9 @@ mod tests {
                     .join(horizon_core::VANILLA_VERSION)
             });
         if !root.join("movement-properties.nbt").exists() {
-            eprintln!("skipping resident water/lava test: prepared resources unavailable");
+            eprintln!(
+                "skipping resident water/lava test: prepared resources unavailable"
+            );
             return;
         }
         let assets = Assets::load(&root).unwrap();
@@ -5171,7 +4928,8 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 3).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+            .unwrap();
         let water = assets.registry.default_state("minecraft:water").unwrap();
         for x in 19..=21 {
             for y in 3..=7 {
@@ -5191,18 +4949,17 @@ mod tests {
         };
         w.controlled_simulation_tick(Default::default()).unwrap();
         assert!(
-            MovementStatisticsWorld::in_water(&mut w).unwrap(),
+            MovementStatisticsWorld::in_water(& mut w).unwrap(),
             "resident water must reach the player movement adapter"
         );
-        assert!(MovementStatisticsWorld::eyes_in_water(&mut w).unwrap());
+        assert!(MovementStatisticsWorld::eyes_in_water(& mut w).unwrap());
         assert!(
-            !w.player.fluids.was_eye_in_water,
+            ! w.player.fluids.was_eye_in_water,
             "the first controlled tick must run only one fluid base phase"
         );
         assert!(
             (w.player.velocity.y + 0.005).abs() < 1e-5,
-            "water drag/gravity must replace air travel: {:?}",
-            w.player.velocity
+            "water drag/gravity must replace air travel: {:?}", w.player.velocity
         );
         let lava = assets.registry.default_state("minecraft:lava").unwrap();
         for x in 19..=21 {
@@ -5213,11 +4970,7 @@ mod tests {
             }
         }
         w.controlled_simulation_tick(Default::default()).unwrap();
-        assert!(
-            w.player.health.health() < 20.0,
-            "lava must damage a survival player"
-        );
-        // Water extinguishes, swimming is a real pose, and deep water consumes air.
+        assert!(w.player.health.health() < 20.0, "lava must damage a survival player");
         for x in 19..=21 {
             for y in 3..=7 {
                 for z in 19..=21 {
@@ -5242,25 +4995,21 @@ mod tests {
         w.player.invulnerable = false;
         w.player.air = 300;
         w.controlled_simulation_tick(crate::sprint::Keys {
-            forward: true,
-            sprint: true,
-            ..Default::default()
-        })
-        .unwrap();
+                forward: true,
+                sprint: true,
+                ..Default::default()
+            })
+            .unwrap();
         assert!(w.player.sprinting);
-        assert!(
-            !w.player.swimming,
-            "sprint input follows the swimming phase"
-        );
+        assert!(! w.player.swimming, "sprint input follows the swimming phase");
         w.controlled_simulation_tick(crate::sprint::Keys {
-            forward: true,
-            sprint: true,
-            ..Default::default()
-        })
-        .unwrap();
+                forward: true,
+                sprint: true,
+                ..Default::default()
+            })
+            .unwrap();
         assert!(w.player.swimming);
-        assert_eq!(w.player.pose, crate::pose::Pose::Swimming);
-        // Direct fire contact ignites; resistance prevents damage but does not hide flames.
+        assert_eq!(w.player.pose, crate ::pose::Pose::Swimming);
         let fire = assets.registry.default_state("minecraft:fire").unwrap();
         for x in 19..=21 {
             for y in 3..=7 {
@@ -5276,13 +5025,9 @@ mod tests {
         w.player.ticks_frozen = 140;
         let hp = w.player.health.health();
         w.controlled_simulation_tick(Default::default()).unwrap();
-        assert!(
-            w.player.fire_ticks < 0,
-            "direct fire hurts during the immunity delay"
-        );
+        assert!(w.player.fire_ticks < 0, "direct fire hurts during the immunity delay");
         assert_eq!(
-            w.player.ticks_frozen, 0,
-            "fire contact clears freeze during the delay"
+            w.player.ticks_frozen, 0, "fire contact clears freeze during the delay"
         );
         assert!(w.player.health.health() < hp);
         w.player.status.fire_resistance = true;
@@ -5296,24 +5041,19 @@ mod tests {
         w.controlled_simulation_tick(Default::default()).unwrap();
         assert_eq!(w.player.ticks_frozen, 0);
         assert_eq!(
-            w.player.fire_ticks, -19,
-            "creative preserves the fire-contact delay"
+            w.player.fire_ticks, - 19, "creative preserves the fire-contact delay"
         );
         for _ in 0..18 {
             w.apply_fire_contact().unwrap();
         }
-        assert_eq!(w.player.fire_ticks, -1);
+        assert_eq!(w.player.fire_ticks, - 1);
         w.apply_fire_contact().unwrap();
-        assert_eq!(
-            w.player.fire_ticks, 1,
-            "creative clamps only after ignition"
-        );
+        assert_eq!(w.player.fire_ticks, 1, "creative clamps only after ignition");
         w.player.ticks_frozen = 140;
         w.player.ignite_for_ticks(160).unwrap();
         assert_eq!(w.player.ticks_frozen, 0);
         assert_eq!(w.player.fire_ticks, 1);
         w.player.invulnerable = false;
-        // Sprint swimming must keep full input, not the dry crawl/sneak multiplier.
         for x in 19..=21 {
             for y in 2..=7 {
                 for z in 19..=30 {
@@ -5329,43 +5069,42 @@ mod tests {
         w.player.set_pose(crate::pose::Pose::Swimming).unwrap();
         for _ in 0..30 {
             w.controlled_simulation_tick(crate::sprint::Keys {
+                    forward: true,
+                    sprint: true,
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        assert!(
+            w.player.velocity.z > 0.165,
+            "native sprint swim speed must not receive crawl slowdown: {:?}", w.player
+            .velocity
+        );
+        assert!(! w.player.moving_slowly());
+        w.player.position = Vec3::new(20.5, 4.0, 20.5);
+        w.player.velocity = Vec3::ZERO;
+        w.player.pitch = 45.0;
+        w.controlled_simulation_tick(crate::sprint::Keys {
                 forward: true,
                 sprint: true,
                 ..Default::default()
             })
             .unwrap();
-        }
         assert!(
-            w.player.velocity.z > 0.165,
-            "native sprint swim speed must not receive crawl slowdown: {:?}",
-            w.player.velocity
-        );
-        assert!(!w.player.moving_slowly());
-        w.player.position = Vec3::new(20.5, 4.0, 20.5);
-        w.player.velocity = Vec3::ZERO;
-        w.player.pitch = 45.0;
-        w.controlled_simulation_tick(crate::sprint::Keys {
-            forward: true,
-            sprint: true,
-            ..Default::default()
-        })
-        .unwrap();
-        assert!(
-            w.player.velocity.y < -0.04,
+            w.player.velocity.y < - 0.04,
             "look down must steer a swimming player downward"
         );
         w.player.position = Vec3::new(20.5, 4.0, 20.5);
         w.player.velocity = Vec3::ZERO;
         w.player.pitch = -45.0;
         w.controlled_simulation_tick(crate::sprint::Keys {
-            forward: true,
-            sprint: true,
-            ..Default::default()
-        })
-        .unwrap();
+                forward: true,
+                sprint: true,
+                ..Default::default()
+            })
+            .unwrap();
         assert!(
-            w.player.velocity.y > 0.02,
-            "look up must steer a submerged swimmer upward"
+            w.player.velocity.y > 0.02, "look up must steer a submerged swimmer upward"
         );
         let extra = horizon_world::nbt::Tag::compound([
             ("Fire", horizon_world::nbt::Tag::Short(160)),
@@ -5380,42 +5119,27 @@ mod tests {
             ..Default::default()
         };
         let mut pending = true;
-        w.player
-            .load_saved_state_once(&mut pending, &level)
-            .unwrap();
+        w.player.load_saved_state_once(&mut pending, &level).unwrap();
         assert_eq!((w.player.fire_ticks, w.player.air), (160, 8));
         assert!(w.player.flying);
         assert_eq!(
-            (
-                w.player.health.health(),
-                w.player.health.food.food,
-                w.player.health.food.saturation
-            ),
-            (13.0, 11, 2.25)
+            (w.player.health.health(), w.player.health.food.food, w.player.health.food
+            .saturation), (13.0, 11, 2.25)
         );
-        let mut respawn = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+        let mut respawn = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+            .unwrap();
         respawn.load_saved_state_once(&mut pending, &level).unwrap();
-        assert_eq!((respawn.fire_ticks, respawn.air), (-20, 300));
-        assert!(!respawn.flying);
-        assert_eq!(
-            (respawn.health.health(), respawn.health.food.food),
-            (20.0, 20)
-        );
-        // Reopening another world restores its state, including a saved death.
+        assert_eq!((respawn.fire_ticks, respawn.air), (- 20, 300));
+        assert!(! respawn.flying);
+        assert_eq!((respawn.health.health(), respawn.health.food.food), (20.0, 20));
         pending = true;
         level.health = 0.0;
-        w.player
-            .load_saved_state_once(&mut pending, &level)
-            .unwrap();
+        w.player.load_saved_state_once(&mut pending, &level).unwrap();
         assert!(w.player.health.dead_or_dying());
-        assert!(!pending);
+        assert!(! pending);
         w.player.fluids.was_touching_water = false;
-        assert!(
-            w.player.moving_slowly(),
-            "dry crawling must still slow input"
-        );
+        assert!(w.player.moving_slowly(), "dry crawling must still slow input");
     }
-
     #[test]
     fn resident_swimming_uses_previous_eyes_and_requires_water_at_the_feet() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -5433,7 +5157,8 @@ mod tests {
         for y in 4..=6 {
             scene.set(20, y, 20, water).unwrap();
         }
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+            .unwrap();
         let mut w = MotionWorld {
             entities: &[],
             player: &mut player,
@@ -5451,17 +5176,14 @@ mod tests {
         };
         w.fluid_base_tick().unwrap();
         assert!(w.player.is_eye_in_fluid(WATER));
-        assert!(!w.player.is_under_water());
+        assert!(! w.player.is_under_water());
         w.player.sprint_input_tick(sprint).unwrap();
-        assert!(
-            !w.player.sprinting,
-            "new eye immersion cannot bypass crouching"
-        );
+        assert!(! w.player.sprinting, "new eye immersion cannot bypass crouching");
         w.fluid_base_tick().unwrap();
         assert!(w.player.is_under_water());
         w.player.sprint_input_tick(sprint).unwrap();
         assert!(w.player.sprinting);
-        assert!(!w.player.swimming, "sprint starts after the base tick");
+        assert!(! w.player.swimming, "sprint starts after the base tick");
         w.fluid_base_tick().unwrap();
         assert!(w.player.swimming);
         let air = assets.registry.default_state("minecraft:air").unwrap();
@@ -5469,29 +5191,19 @@ mod tests {
         w.player.swimming = false;
         w.fluid_base_tick().unwrap();
         assert!(w.player.is_under_water());
-        assert!(
-            !w.player.swimming,
-            "starting a swim requires water in the feet cell"
-        );
+        assert!(! w.player.swimming, "starting a swim requires water in the feet cell");
         w.player.swimming = true;
         w.fluid_base_tick().unwrap();
-        assert!(
-            w.player.swimming,
-            "an existing swim only requires touching water"
-        );
+        assert!(w.player.swimming, "an existing swim only requires touching water");
         w.player.flying = true;
         w.fluid_base_tick().unwrap();
-        assert!(!w.player.swimming);
+        assert!(! w.player.swimming);
         w.player.flying = false;
         w.player.spectator = true;
         w.scene.set(20, 4, 20, water).unwrap();
         w.fluid_base_tick().unwrap();
-        assert!(
-            w.player.swimming,
-            "spectator flight is applied later in aiStep"
-        );
+        assert!(w.player.swimming, "spectator flight is applied later in aiStep");
     }
-
     #[test]
     fn resident_fire_precedes_first_tick_lava_and_water_extinguishing() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -5508,7 +5220,8 @@ mod tests {
             let mut scene = World::test_scene(&assets, &render, 3).unwrap();
             let fluid = assets.registry.default_state(name).unwrap();
             scene.set(20, 4, 20, fluid).unwrap();
-            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+                .unwrap();
             player.fire_ticks = 160;
             player.fall_distance = 8.0;
             let mut w = MotionWorld {
@@ -5521,18 +5234,13 @@ mod tests {
                 health: &resources.health,
             };
             w.fluid_base_tick().unwrap();
-            assert_eq!(
-                w.player.health.health(),
-                19.0,
-                "base on-fire damage: {name}"
-            );
+            assert_eq!(w.player.health.health(), 19.0, "base on-fire damage: {name}");
             if name == "minecraft:lava" {
                 assert_eq!(w.player.fire_ticks, 159);
                 assert_eq!(w.player.fall_distance, 8.0, "first tick excludes lava");
                 w.fluid_base_tick().unwrap();
                 assert_eq!(
-                    w.player.fall_distance, 4.0,
-                    "later ticks halve exactly once"
+                    w.player.fall_distance, 4.0, "later ticks halve exactly once"
                 );
             } else {
                 assert_eq!(w.player.fire_ticks, 0, "water extinguishes after the hurt");
@@ -5540,13 +5248,11 @@ mod tests {
                 w.player.fire_ticks = -7;
                 w.fluid_base_tick().unwrap();
                 assert_eq!(
-                    w.player.fire_ticks, -7,
-                    "clearing fire retains negative delay"
+                    w.player.fire_ticks, - 7, "clearing fire retains negative delay"
                 );
             }
         }
     }
-
     #[test]
     fn resident_bubble_columns_and_nautilus_preserve_their_air_rules() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -5563,7 +5269,8 @@ mod tests {
         let water = assets.registry.default_state("minecraft:water").unwrap();
         scene.set(20, 4, 20, water).unwrap();
         scene.set(20, 5, 20, water).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+            .unwrap();
         let mut w = MotionWorld {
             entities: &[],
             player: &mut player,
@@ -5579,11 +5286,10 @@ mod tests {
             (Some("conduit_power"), -15),
         ] {
             let mut effects = crate::effects::PlayerEffects::default();
-            effects.add(crate::effects::EffectInstance::new(
-                "breath_of_the_nautilus",
-                200,
-                0,
-            ));
+            effects
+                .add(
+                    crate::effects::EffectInstance::new("breath_of_the_nautilus", 200, 0),
+                );
             if let Some(id) = extra_effect {
                 effects.add(crate::effects::EffectInstance::new(id, 200, 0));
             }
@@ -5608,7 +5314,7 @@ mod tests {
             w.player.air = -19;
             w.fluid_base_tick().unwrap();
             w.tick_environment_damage().unwrap();
-            assert_eq!(w.player.air, -15, "{name}, nautilus={nautilus}");
+            assert_eq!(w.player.air, - 15, "{name}, nautilus={nautilus}");
             assert_eq!(w.player.health.health(), 20.0);
         }
         w.scene.set(20, 5, 20, water).unwrap();
@@ -5619,7 +5325,6 @@ mod tests {
         assert_eq!(w.player.air, 0);
         assert_eq!(w.player.health.health(), 18.0);
     }
-
     #[test]
     fn resident_mixed_fluids_use_lava_height_for_ground_jumps() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -5644,11 +5349,10 @@ mod tests {
                     .unwrap()
                     .clone();
                 state.properties.insert("level".into(), level.to_string());
-                scene
-                    .set(x, 4, 20, assets.registry.id(&state).unwrap())
-                    .unwrap();
+                scene.set(x, 4, 20, assets.registry.id(&state).unwrap()).unwrap();
             }
-            let mut player = PlayerMotion::new(&resources, Vec3::new(21.0, 4.0, 20.5)).unwrap();
+            let mut player = PlayerMotion::new(&resources, Vec3::new(21.0, 4.0, 20.5))
+                .unwrap();
             player.ground.on_ground = true;
             let mut w = MotionWorld {
                 entities: &[],
@@ -5664,14 +5368,13 @@ mod tests {
             assert_eq!(w.player.fluid_height(LAVA) <= 0.4, ground_jump);
             assert_eq!(w.player.fluid_height(WATER) > 0.4, ground_jump);
             w.dry_tick(TickInput::PreparedLocal {
-                direction: [0.0; 2],
-                jumping: true,
-            })
-            .unwrap();
+                    direction: [0.0; 2],
+                    jumping: true,
+                })
+                .unwrap();
             assert_eq!(w.player.no_jump_delay == 10, ground_jump);
         }
     }
-
     #[test]
     fn footsteps_follow_the_walked_distance_not_the_tick() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -5685,8 +5388,13 @@ mod tests {
         let mut scene = World::test_scene(&assets, &render, 3).unwrap();
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
-        let mut steps = |player: &mut PlayerMotion, keys: crate::sprint::Keys, ticks: usize| {
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+            .unwrap();
+        let mut steps = |
+            player: &mut PlayerMotion,
+            keys: crate::sprint::Keys,
+            ticks: usize|
+        {
             let mut count = 0;
             for _ in 0..ticks {
                 MotionWorld {
@@ -5698,19 +5406,19 @@ mod tests {
                     resources: &resources,
                     health: &resources.health,
                 }
-                .controlled_simulation_tick(keys)
-                .unwrap();
-                count += std::mem::take(&mut player.events)
-                    .iter()
-                    .filter(|e| matches!(e, MotionEvent::Emission { .. }))
-                    .count();
+                    .controlled_simulation_tick(keys)
+                    .unwrap();
+                count
+                    += std::mem::take(&mut player.events)
+                        .iter()
+                        .filter(|e| matches!(e, MotionEvent::Emission { .. }))
+                        .count();
             }
             count
         };
-        // Settle onto the floor, then stand still.
         steps(&mut player, Default::default(), 20);
         assert!(player.ground.on_ground);
-        assert_eq!(steps(&mut player, Default::default(), 100), 0);
+        assert_eq!(steps(& mut player, Default::default(), 100), 0);
         let start = player.position;
         let forward = crate::sprint::Keys {
             forward: true,
@@ -5748,8 +5456,6 @@ mod tests {
             sprint: true,
             ..forward
         };
-        // The same swim with the sprint key held, and with the key released
-        // once the sprint has started: the speed must not change.
         let mut swims = Vec::new();
         for release in [false, true] {
             let mut scene = World::test_scene(&assets, &render, 3).unwrap();
@@ -5760,7 +5466,8 @@ mod tests {
                     }
                 }
             }
-            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+            let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+                .unwrap();
             let mut w = MotionWorld {
                 entities: &[],
                 player: &mut player,
@@ -5772,19 +5479,12 @@ mod tests {
             };
             let mut speed = Vec::new();
             for tick in 0..12 {
-                // The key comes up on the fourth tick, after the sprint has
-                // started and the player swims.
-                let keys = if release && tick >= 4 {
-                    forward
-                } else {
-                    sprinting
-                };
+                let keys = if release && tick >= 4 { forward } else { sprinting };
                 w.controlled_simulation_tick(keys).unwrap();
                 speed.push(w.player.velocity.z);
             }
             assert!(
-                w.player.sprinting,
-                "the sprint state survives the sprint key in water"
+                w.player.sprinting, "the sprint state survives the sprint key in water"
             );
             assert!(w.player.swimming, "a sprinting player in water swims");
             swims.push(speed);
@@ -5794,7 +5494,6 @@ mod tests {
             "the swim speed must not drop when the sprint key comes up"
         );
     }
-
     /// Vanilla: `LivingEntity.jumpFromGround` adds its 0.2 forward impulse
     /// while the sprint state holds, so a jump taken after the sprint key
     /// comes up is still a sprint jump.
@@ -5811,7 +5510,8 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 3).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+            .unwrap();
         let mut w = MotionWorld {
             entities: &[],
             player: &mut player,
@@ -5835,23 +5535,20 @@ mod tests {
         assert!(w.player.ground.on_ground, "the player settles on the floor");
         assert!(w.player.sprinting, "the sprint key starts the sprint");
         let running = w.player.velocity.z;
-        // The sprint key comes up and the player jumps.
         w.controlled_simulation_tick(crate::sprint::Keys {
-            jump: true,
-            ..forward
-        })
-        .unwrap();
+                jump: true,
+                ..forward
+            })
+            .unwrap();
         assert!(
-            w.player.sprinting,
-            "the sprint state survives the sprint key in the air"
+            w.player.sprinting, "the sprint state survives the sprint key in the air"
         );
         assert!(
             w.player.velocity.z > running + 0.05,
-            "the sprint jump keeps its forward impulse: {:?} vs {running}",
-            w.player.velocity
+            "the sprint jump keeps its forward impulse: {:?} vs {running}", w.player
+            .velocity
         );
     }
-
     /// Vanilla `LocalPlayer.aiStep`: an item in use whose `use_effects` do not
     /// allow sprinting (a raised shield) keeps the sprint key, and a
     /// double-tap of forward, from starting a sprint; an item that allows it
@@ -5869,7 +5566,8 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 3).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+            .unwrap();
         let mut w = MotionWorld {
             entities: &[],
             player: &mut player,
@@ -5892,19 +5590,16 @@ mod tests {
         for _ in 0..10 {
             w.controlled_simulation_tick(sprint_key).unwrap();
         }
-        assert!(!w.player.sprinting, "a raised shield stops the sprint key");
-        // Forward, off, forward again: the double-tap would sprint.
+        assert!(! w.player.sprinting, "a raised shield stops the sprint key");
         for keys in [forward, Default::default(), forward, forward] {
             w.controlled_simulation_tick(keys).unwrap();
         }
-        assert!(!w.player.sprinting, "a raised shield stops a double-tap");
-        // A spear's use_effects allow sprinting.
+        assert!(! w.player.sprinting, "a raised shield stops a double-tap");
         w.player.item_use_speed = Some(1.0);
         w.player.item_use_slows_sprint = false;
         w.controlled_simulation_tick(sprint_key).unwrap();
         assert!(w.player.sprinting, "an item that can_sprint lets it start");
     }
-
     /// Vanilla `LocalPlayer.isSprintingPossible`: blindness
     /// (`Player.isMobilityRestricted`) keeps the sprint key from starting a
     /// sprint and stops a running one (`shouldStopRunSprinting`).
@@ -5921,7 +5616,8 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 3).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5))
+            .unwrap();
         let mut w = MotionWorld {
             entities: &[],
             player: &mut player,
@@ -5940,19 +5636,17 @@ mod tests {
         assert!(w.player.sprinting);
         w.player.mobility_restricted = true;
         w.controlled_simulation_tick(sprint_key).unwrap();
-        assert!(!w.player.sprinting, "blindness stops a running sprint");
+        assert!(! w.player.sprinting, "blindness stops a running sprint");
         for _ in 0..10 {
             w.controlled_simulation_tick(sprint_key).unwrap();
         }
         assert!(
-            !w.player.sprinting,
-            "blindness keeps the sprint key from starting one"
+            ! w.player.sprinting, "blindness keeps the sprint key from starting one"
         );
         w.player.mobility_restricted = false;
         w.controlled_simulation_tick(sprint_key).unwrap();
         assert!(w.player.sprinting);
     }
-
     #[test]
     fn server_forced_flight_survives_without_permission_to_toggle_it() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -5981,33 +5675,28 @@ mod tests {
             resources: &resources,
             health: &resources.health,
         };
-        // Idle, movement in all directions, and repeated jump presses must
-        // neither cancel server-forced flight nor move a zero-speed flyer.
         for tick in 0..60 {
             w.controlled_simulation_tick(crate::sprint::Keys {
-                forward: tick % 4 == 0,
-                backward: tick % 4 == 1,
-                left: tick % 4 == 2,
-                right: tick % 4 == 3,
-                jump: tick % 2 == 0,
-                shift: tick % 3 == 0,
-                ..Default::default()
-            })
-            .unwrap();
+                    forward: tick % 4 == 0,
+                    backward: tick % 4 == 1,
+                    left: tick % 4 == 2,
+                    right: tick % 4 == 3,
+                    jump: tick % 2 == 0,
+                    shift: tick % 3 == 0,
+                    ..Default::default()
+                })
+                .unwrap();
             assert!(w.player.flying, "server-forced flight ended on tick {tick}");
             assert_eq!(w.player.position, start);
             assert_eq!(w.player.velocity, Vec3::ZERO);
         }
-        // A later abilities update from the server can still end flight.
         w.player.flying = false;
         for _ in 0..3 {
-            w.controlled_simulation_tick(crate::sprint::Keys::default())
-                .unwrap();
+            w.controlled_simulation_tick(crate::sprint::Keys::default()).unwrap();
         }
-        assert!(!w.player.flying);
+        assert!(! w.player.flying);
         assert!(w.player.position.y < start.y);
     }
-
     /// Vanilla `Player.getFlyingSpeed`: a flying player moves at the ability
     /// speed, doubled while the sprint state holds. The sprint key starts the
     /// state; releasing it does not change the speed.
@@ -6024,7 +5713,8 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 3).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 10.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 10.0, 20.5))
+            .unwrap();
         let mut w = MotionWorld {
             entities: &[],
             player: &mut player,
@@ -6045,27 +5735,21 @@ mod tests {
             ..forward
         };
         assert_eq!(
-            w.flying_speed().unwrap(),
-            0.05,
+            w.flying_speed().unwrap(), 0.05,
             "a flying player without a sprint moves at the ability speed"
         );
-        // The sprint key starts the sprint, and the state doubles the speed.
         w.controlled_simulation_tick(sprinting).unwrap();
         assert!(w.player.sprinting, "the sprint key starts the sprint");
         assert_eq!(
-            w.flying_speed().unwrap(),
-            0.1,
+            w.flying_speed().unwrap(), 0.1,
             "a sprinting player flies at twice the ability speed"
         );
-        // Releasing the sprint key keeps the state, so the speed stays.
         w.controlled_simulation_tick(forward).unwrap();
         assert!(
-            w.player.sprinting,
-            "the sprint state survives the sprint key in the air"
+            w.player.sprinting, "the sprint state survives the sprint key in the air"
         );
         assert_eq!(
-            w.flying_speed().unwrap(),
-            0.1,
+            w.flying_speed().unwrap(), 0.1,
             "the flight speed follows the sprint state, not the sprint key"
         );
     }
@@ -6085,7 +5769,8 @@ mod tests {
         let binding = crate::collisions::load(&root, assets.registry).unwrap();
         let resources = MotionResources::load(&root, &assets).unwrap();
         let mut scene = World::test_scene(&assets, &render, 2).unwrap();
-        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 100.0, 20.5)).unwrap();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 100.0, 20.5))
+            .unwrap();
         player.glider = true;
         player.fall_flying = true;
         let mut w = MotionWorld {
@@ -6103,10 +5788,7 @@ mod tests {
             assert_eq!(w.player.glider_wear, 0, "no wear by tick {tick}");
         }
         w.player_movement_tick([0.0, 0.0], false).unwrap();
-        assert_eq!(
-            w.player.glider_wear, 1,
-            "the 20th glide tick wears the glider"
-        );
+        assert_eq!(w.player.glider_wear, 1, "the 20th glide tick wears the glider");
         assert_eq!(w.player.fall_fly_ticks, 20);
     }
     /// #9817: `LivingEntity.travelInAir`: a client (`level.isClientSide()`) whose
@@ -6129,9 +5811,8 @@ mod tests {
             (false, -0.0784000015258789),
         ] {
             let mut scene = World::test_scene(&assets, &render, 2).unwrap();
-            // Far outside the test scene's chunks.
             let at = Vec3::new(10_000.5, 20.0, 10_000.5);
-            assert!(!scene.chunks.contains_key(&(10_000 >> 4, 10_000 >> 4)));
+            assert!(! scene.chunks.contains_key(& (10_000 >> 4, 10_000 >> 4)));
             let mut player = PlayerMotion::new(&resources, at).unwrap();
             player.client_side = client_side;
             MotionWorld {
@@ -6143,9 +5824,24 @@ mod tests {
                 resources: &resources,
                 health: &resources.health,
             }
-            .controlled_simulation_tick(Default::default())
-            .unwrap();
+                .controlled_simulation_tick(Default::default())
+                .unwrap();
             assert_eq!(player.velocity.y, want, "client_side={client_side}");
         }
+    }
+}
+pub mod freecam_gate {
+    pub static FREEZE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(
+        false,
+    );
+    /// The player stands still while the freecam asks (the game's tick writes
+    /// this every tick, so a lost exit clears itself within a tick).
+    pub fn set_freeze(on: bool) {
+        FREEZE.store(on, core::sync::atomic::Ordering::Relaxed);
+    }
+    /// Whether the motion tick should skip the player's simulation entirely:
+    /// no gravity, no momentum, no input drift.
+    pub fn frozen() -> bool {
+        FREEZE.load(core::sync::atomic::Ordering::Relaxed)
     }
 }

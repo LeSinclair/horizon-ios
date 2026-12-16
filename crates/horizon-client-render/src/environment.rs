@@ -4,7 +4,6 @@
 use crate::Result;
 use serde_json::Value;
 use std::{collections::HashMap, path::Path};
-
 #[derive(Clone, Copy, Debug)]
 enum Easing {
     Linear,
@@ -17,11 +16,16 @@ impl Easing {
             Self::Linear => x,
             Self::Constant => 0.0,
             Self::Bezier([x1, y1, x2, y2]) => {
-                let curve =
-                    |c1: f32, c2: f32| (3.0 * c1 - 3.0 * c2 + 1.0, -6.0 * c1 + 3.0 * c2, 3.0 * c1);
+                let curve = |c1: f32, c2: f32| (
+                    3.0 * c1 - 3.0 * c2 + 1.0,
+                    -6.0 * c1 + 3.0 * c2,
+                    3.0 * c1,
+                );
                 let (ax, bx, cx) = curve(x1, x2);
                 let (ay, by, cy) = curve(y1, y2);
-                let sample = |(a, b, c): (f32, f32, f32), t: f32| ((a * t + b) * t + c) * t;
+                let sample = |(a, b, c): (f32, f32, f32), t: f32| {
+                    ((a * t + b) * t + c) * t
+                };
                 let gradient = |t: f32| (3.0 * ax * t + 2.0 * bx) * t + cx;
                 let mut t = x;
                 let mut solved = false;
@@ -75,11 +79,13 @@ fn parse_value(v: &Value) -> Option<[f32; 4]> {
             let hex = s.trim_start_matches('#');
             let c = u32::from_str_radix(hex, 16).ok()?;
             let f = |shift: u32| (c >> shift & 255) as f32 / 255.0;
-            Some(if hex.len() == 8 {
-                [f(16), f(8), f(0), f(24)]
-            } else {
-                [f(16), f(8), f(0), 1.0]
-            })
+            Some(
+                if hex.len() == 8 {
+                    [f(16), f(8), f(0), f(24)]
+                } else {
+                    [f(16), f(8), f(0), 1.0]
+                },
+            )
         }
         _ => None,
     }
@@ -109,9 +115,7 @@ impl Track {
         if t >= to_t {
             return to;
         }
-        let alpha = self
-            .easing
-            .apply((t - from_t) as f32 / (to_t - from_t) as f32);
+        let alpha = self.easing.apply((t - from_t) as f32 / (to_t - from_t) as f32);
         std::array::from_fn(|i| from[i] + (to[i] - from[i]) * alpha)
     }
 }
@@ -149,11 +153,28 @@ impl Environment {
         Self::load_dimension(root, "overworld", true)
     }
     /// A dimension's base attributes, optionally driven by the day timeline.
-    pub fn load_dimension(root: &Path, dimension: &str, day_cycle: bool) -> Result<Self> {
+    pub fn load_dimension(
+        root: &Path,
+        dimension: &str,
+        day_cycle: bool,
+    ) -> Result<Self> {
+        {
+            fn load(root: &Path, dimension: &str) {
+                if !crate::mod_list::native_gate("custom_lightmaps") {
+                    return;
+                }
+                if dimension == "overworld" {
+                    crate::gfx::hz_lightmap::load(root);
+                }
+            }
+            load(root, dimension)
+        };
         let timeline: Value = if day_cycle {
-            horizon_world::json_file::read(&root.join("data/minecraft/timeline/day.json"))?
+            horizon_world::json_file::read(
+                &root.join("data/minecraft/timeline/day.json"),
+            )?
         } else {
-            serde_json::json!({"period_ticks": 24000, "tracks": {}})
+            serde_json::json!({ "period_ticks" : 24000, "tracks" : {} })
         };
         let dimension: Value = horizon_world::json_file::read(
             &root.join(format!("data/minecraft/dimension_type/{dimension}.json")),
@@ -162,12 +183,16 @@ impl Environment {
         for (name, track) in timeline["tracks"].as_object().ok_or("invalid timeline")? {
             let easing = match &track["ease"] {
                 Value::String(s) if s == "constant" => Easing::Constant,
-                Value::Object(o) => match o.get("cubic_bezier").and_then(Value::as_array) {
-                    Some(a) if a.len() == 4 => {
-                        Easing::Bezier(std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.0) as f32))
+                Value::Object(o) => {
+                    match o.get("cubic_bezier").and_then(Value::as_array) {
+                        Some(a) if a.len() == 4 => {
+                            Easing::Bezier(
+                                std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.0) as f32),
+                            )
+                        }
+                        _ => Easing::Linear,
                     }
-                    _ => Easing::Linear,
-                },
+                }
                 _ => Easing::Linear,
             };
             let keyframes: Vec<_> = track["keyframes"]
@@ -179,32 +204,29 @@ impl Environment {
             if keyframes.is_empty() {
                 continue;
             }
-            tracks.insert(
-                name.clone(),
-                Track {
-                    keyframes,
-                    easing,
-                    multiply: track["modifier"].as_str() == Some("multiply"),
-                },
-            );
+            tracks
+                .insert(
+                    name.clone(),
+                    Track {
+                        keyframes,
+                        easing,
+                        multiply: track["modifier"].as_str() == Some("multiply"),
+                    },
+                );
         }
         let mut base: HashMap<String, [f32; 4]> = [
             ("minecraft:visual/block_light_tint", "#ffd88c"),
             ("minecraft:visual/sky_light_color", "#ffffff"),
             ("minecraft:visual/ambient_light_color", "#000000"),
         ]
-        .into_iter()
-        .filter_map(|(k, v)| Some((k.to_owned(), parse_value(&Value::String(v.into()))?)))
-        .collect();
-        base.insert(
-            "minecraft:visual/sky_light_factor".into(),
-            [1.0, 0.0, 0.0, 0.0],
-        );
-        // Sky light level in light levels (the timeline multiplies it).
-        base.insert(
-            "minecraft:gameplay/sky_light_level".into(),
-            [15.0, 0.0, 0.0, 0.0],
-        );
+            .into_iter()
+            .filter_map(|(k, v)| Some((
+                k.to_owned(),
+                parse_value(&Value::String(v.into()))?,
+            )))
+            .collect();
+        base.insert("minecraft:visual/sky_light_factor".into(), [1.0, 0.0, 0.0, 0.0]);
+        base.insert("minecraft:gameplay/sky_light_level".into(), [15.0, 0.0, 0.0, 0.0]);
         for (k, v) in dimension["attributes"].as_object().into_iter().flatten() {
             if let Some(v) = parse_value(v) {
                 base.insert(k.clone(), v);
@@ -220,11 +242,7 @@ impl Environment {
         match self.tracks.get(name) {
             Some(track) => {
                 let v = track.sample(ticks, self.period);
-                if track.multiply {
-                    std::array::from_fn(|i| base[i] * v[i])
-                } else {
-                    v
-                }
+                if track.multiply { std::array::from_fn(|i| base[i] * v[i]) } else { v }
             }
             None => base,
         }
@@ -245,16 +263,39 @@ impl Environment {
         biome_sky: Option<[f32; 3]>,
         biome_fog: Option<[f32; 3]>,
     ) -> Sky {
+        if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+            fn sky_modifiers(
+                environment: &Environment,
+                ticks: i64,
+                biome_sky: Option<[f32; 3]>,
+                biome_fog: Option<[f32; 3]>,
+            ) -> std::ops::ControlFlow<Sky> {
+                if !crate::mod_list::native_gate("custom_lightmaps") {
+                    return ::core::ops::ControlFlow::Continue(());
+                }
+                use std::cell::Cell;
+                thread_local! {
+                    static INSIDE : Cell < bool > = const { Cell::new(false) };
+                }
+                if INSIDE.with(Cell::get) || !crate::gfx::hz_lightmap::has_modifiers() {
+                    return std::ops::ControlFlow::Continue(());
+                }
+                INSIDE.with(|i| i.set(true));
+                let mut sky = environment.sample(ticks, biome_sky, biome_fog);
+                INSIDE.with(|i| i.set(false));
+                crate::gfx::hz_lightmap::modify(&mut sky);
+                std::ops::ControlFlow::Break(sky)
+            }
+            sky_modifiers(&*self, ticks, biome_sky, biome_fog)
+        } {
+            return __horizon_mixins_return;
+        }
         let rgb = |c: [f32; 3]| [c[0], c[1], c[2], 1.0];
         let v = |name: &str, base: [f32; 4]| self.value(name, base, ticks);
         let three = |a: [f32; 4]| [a[0], a[1], a[2]];
         let scalar = |name: &str| {
             let b = self.base(name);
-            let b = if self.base.contains_key(name) {
-                b
-            } else {
-                [1.0, 0.0, 0.0, 0.0]
-            };
+            let b = if self.base.contains_key(name) { b } else { [1.0, 0.0, 0.0, 0.0] };
             let t = self.tracks.get(name);
             match t {
                 Some(t) if t.multiply => b[0] * t.sample(ticks, self.period)[0],
@@ -263,26 +304,34 @@ impl Environment {
             }
         };
         let angle = |name: &str| {
-            self.tracks
-                .get(name)
-                .map_or(0.0, |t| t.sample(ticks, self.period)[0])
+            self.tracks.get(name).map_or(0.0, |t| t.sample(ticks, self.period)[0])
         };
         Sky {
-            sky_color: three(v(
-                "minecraft:visual/sky_color",
-                biome_sky.map_or_else(|| self.base("minecraft:visual/sky_color"), rgb),
-            )),
-            fog_color: three(v(
-                "minecraft:visual/fog_color",
-                biome_fog.map_or_else(|| self.base("minecraft:visual/fog_color"), rgb),
-            )),
+            sky_color: three(
+                v(
+                    "minecraft:visual/sky_color",
+                    biome_sky
+                        .map_or_else(|| self.base("minecraft:visual/sky_color"), rgb),
+                ),
+            ),
+            fog_color: three(
+                v(
+                    "minecraft:visual/fog_color",
+                    biome_fog
+                        .map_or_else(|| self.base("minecraft:visual/fog_color"), rgb),
+                ),
+            ),
             sky_light_factor: scalar("minecraft:visual/sky_light_factor"),
-            sky_light_color: three(v(
-                "minecraft:visual/sky_light_color",
-                self.base("minecraft:visual/sky_light_color"),
-            )),
+            sky_light_color: three(
+                v(
+                    "minecraft:visual/sky_light_color",
+                    self.base("minecraft:visual/sky_light_color"),
+                ),
+            ),
             block_light_tint: three(self.base("minecraft:visual/block_light_tint")),
-            ambient_light_color: three(self.base("minecraft:visual/ambient_light_color")),
+            ambient_light_color: three(
+                self.base("minecraft:visual/ambient_light_color"),
+            ),
             sun_angle: angle("minecraft:visual/sun_angle"),
             moon_angle: angle("minecraft:visual/moon_angle"),
             star_angle: angle("minecraft:visual/star_angle"),
@@ -293,7 +342,8 @@ impl Environment {
                 .map_or([0.0; 4], |t| t.sample(ticks, self.period)),
             cloud_color: v(
                 "minecraft:visual/cloud_color",
-                self.base
+                self
+                    .base
                     .get("minecraft:visual/cloud_color")
                     .copied()
                     .unwrap_or([0.0; 4]),
@@ -329,10 +379,8 @@ pub fn apply_weather(sky: &mut Sky, rain: f32, thunder: f32) {
         std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
     };
     let lerp = |t: f32, a: f32, b: f32| a + (b - a) * t;
-    // Vanilla stores these colours as 8-bit ARGB (`ARGB.colorFromFloat` floors).
     let q = |v: f32| (v * 255.0).floor() / 255.0;
     let night = [q(0.48), q(0.48), 1.0];
-    // (level, sky gray (brightness, factor), fog multiplier, cloud gray, alpha, sunrise multiplier)
     let layers = [
         (
             rain - thunder,
@@ -368,7 +416,6 @@ pub fn apply_weather(sky: &mut Sky, rain: f32, thunder: f32) {
             sky.cloud_color,
             [c[0], c[1], c[2], sky.cloud_color[3]],
         );
-        // sky_light_level is a fraction of 15 here; the layer blends towards level 4.
         let target_level = lerp(alpha, sky.sky_light_level * 15.0, 4.0) / 15.0;
         sky.sky_light_level = lerp(level, sky.sky_light_level, target_level);
         sky.sky_light_color = lerp3(
@@ -386,27 +433,23 @@ pub fn apply_weather(sky: &mut Sky, rain: f32, thunder: f32) {
         sky.sunrise_color = lerp4(
             level,
             s,
-            [
-                s[0] * sunrise[0],
-                s[1] * sunrise[1],
-                s[2] * sunrise[2],
-                s[3],
-            ],
+            [s[0] * sunrise[0], s[1] * sunrise[1], s[2] * sunrise[2], s[3]],
         );
     }
 }
-
-pub fn sky_darken(environment: &Environment, day_time: i64, rain: f32, thunder: f32) -> i32 {
+pub fn sky_darken(
+    environment: &Environment,
+    day_time: i64,
+    rain: f32,
+    thunder: f32,
+) -> i32 {
     let mut sky = environment.sample(day_time, None, None);
     apply_weather(&mut sky, rain, thunder);
-    // Level.updateSkyBrightness: darkening from the sky light level.
     (15.0 - 15.0 * sky.sky_light_level).round() as i32
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
     fn overworld() -> Option<Environment> {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../.local/horizon-client/26.3");
@@ -414,17 +457,16 @@ mod tests {
             .exists()
             .then(|| Environment::load(&root).unwrap())
     }
-
     #[test]
     fn dark_outside_follows_time_and_weather_levels() {
         let Some(env) = overworld() else {
             return;
         };
         let dark = |time, rain, thunder| sky_darken(&env, time, rain, thunder) >= 4;
-        assert!(!dark(6000, 0.0, 0.0), "clear noon");
-        assert!(!dark(6000, 1.0, 0.0), "rainy noon");
+        assert!(! dark(6000, 0.0, 0.0), "clear noon");
+        assert!(! dark(6000, 1.0, 0.0), "rainy noon");
         assert!(dark(6000, 1.0, 1.0), "thunderstorm at noon");
         assert!(dark(18000, 0.0, 0.0), "clear midnight");
-        assert!(!dark(1000, 0.0, 0.0), "clear morning");
+        assert!(! dark(1000, 0.0, 0.0), "clear morning");
     }
 }

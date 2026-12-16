@@ -7,21 +7,16 @@
 //! Vanilla glyph metrics (ascent, oversampling, advances, bold/shadow
 //! offsets), styled drawing and StringSplitter-style line wrapping.
 use crate::{
-    hud::Rect,
-    text::{Span, Style, Text, legacy_format},
+    hud::Rect, text::{Span, Style, Text, legacy_format},
     zip::Zip,
 };
 use ab_glyph::{Font as _, ScaleFont as _};
 use std::{
-    cell::RefCell,
-    collections::HashMap,
-    path::{Path, PathBuf},
+    cell::RefCell, collections::HashMap, path::{Path, PathBuf},
     sync::Arc,
 };
-
 /// `FontDescription.DEFAULT`.
 pub const DEFAULT: &str = "minecraft:default";
-
 /// A glyph ready to draw: atlas UVs and its box relative to the pen
 /// position (GlyphBitmap left/top/right/bottom), in GUI pixels.
 #[derive(Clone, Copy, Debug, Default)]
@@ -66,7 +61,8 @@ impl Filter {
         }
     }
     fn passes(self, uniform: bool, japanese: bool) -> bool {
-        self.uniform.is_none_or(|v| v == uniform) && self.jp.is_none_or(|v| v == japanese)
+        self.uniform.is_none_or(|v| v == uniform)
+            && self.jp.is_none_or(|v| v == japanese)
     }
 }
 /// A bitmap glyph whose sheet is not in the atlas: the cell to copy.
@@ -159,8 +155,7 @@ fn parse_hex(text: &[u8], out: &mut HashMap<u32, HexGlyph>) {
         }
         let Some(codepoint) = code
             .iter()
-            .try_fold(0u32, |a, b| parse_hex_digit(*b).map(|d| a << 4 | d))
-        else {
+            .try_fold(0u32, |a, b| parse_hex_digit(*b).map(|d| a << 4 | d)) else {
             continue;
         };
         let digits_per_row = match data.len() {
@@ -190,7 +185,6 @@ fn parse_hex(text: &[u8], out: &mut HashMap<u32, HexGlyph>) {
         if !ok {
             continue;
         }
-        // LineData.calculateWidth.
         let (left, right) = if mask == 0 {
             (0, bit_width)
         } else {
@@ -220,7 +214,6 @@ fn providers(root: &Path, id: &str, depth: u32, out: &mut Vec<serde_json::Value>
             let mut nested = Vec::new();
             providers(root, p["id"].as_str().unwrap_or(""), depth + 1, &mut nested);
             for mut n in nested {
-                // A reference's filter applies to everything it includes.
                 if let Some(f) = p["filter"].as_object() {
                     let merged = n["filter"]
                         .as_object()
@@ -238,7 +231,6 @@ fn providers(root: &Path, id: &str, depth: u32, out: &mut Vec<serde_json::Value>
         }
     }
 }
-// FontTexture.add nudges UVs inside the glyph to avoid neighboring texels.
 fn glyph_rect(x: u32, y: u32, w: u32, h: u32, atlas: (u32, u32)) -> Rect {
     Rect {
         u0: (x as f32 + 0.01) / atlas.0 as f32,
@@ -250,15 +242,20 @@ fn glyph_rect(x: u32, y: u32, w: u32, h: u32, atlas: (u32, u32)) -> Rect {
     }
 }
 /// The unscaled pixel width of a bitmap cell (`BitmapProvider.getActualGlyphWidth`).
-fn used_width(pixels: &[u8], stride: u32, (cx, cy, cw, ch): (u32, u32, u32, u32)) -> u32 {
+fn used_width(
+    pixels: &[u8],
+    stride: u32,
+    (cx, cy, cw, ch): (u32, u32, u32, u32),
+) -> u32 {
     (0..cw)
         .rev()
         .find(|&x| {
-            (0..ch).any(|y| {
-                pixels
-                    .get((((cy + y) * stride + cx + x) * 4 + 3) as usize)
-                    .is_some_and(|a| *a != 0)
-            })
+            (0..ch)
+                .any(|y| {
+                    pixels
+                        .get((((cy + y) * stride + cx + x) * 4 + 3) as usize)
+                        .is_some_and(|a| *a != 0)
+                })
         })
         .map_or(0, |x| x + 1)
 }
@@ -287,25 +284,125 @@ fn load_bitmap(
     atlas: (u32, u32),
     metrics_only: bool,
 ) -> HashMap<char, BitmapGlyph> {
+    if let ::core::ops::ControlFlow::Break(__horizon_mixins_return) = {
+        fn sheet(
+            root: &Path,
+            p: &serde_json::Value,
+            sheets: &HashMap<String, Rect>,
+            pixels: &[u8],
+            atlas: (u32, u32),
+            metrics_only: bool,
+        ) -> std::ops::ControlFlow<HashMap<char, BitmapGlyph>> {
+            if !crate::mod_list::native_gate("hd_fonts") {
+                return ::core::ops::ControlFlow::Continue(());
+            }
+            use std::cell::Cell;
+            use std::ops::ControlFlow;
+            thread_local! {
+                #[doc = " Inside the call this hook makes itself."] static INSIDE : Cell
+                < bool > = const { Cell::new(false) };
+            }
+            if INSIDE.with(Cell::get) {
+                return ControlFlow::Continue(());
+            }
+            let file = p["file"].as_str().unwrap_or("");
+            let stem = match file.strip_prefix("minecraft:").unwrap_or(file) {
+                "font/ascii.png" => "ascii",
+                "font/ascii_sga.png" => "ascii_sga",
+                _ => return ControlFlow::Continue(()),
+            };
+            let folder = root.join("assets/minecraft/optifine/font");
+            let png = folder.join(format!("{stem}.png")).is_file();
+            let properties = std::fs::read_to_string(
+                    folder.join(format!("{stem}.properties")),
+                )
+                .map(|text| horizon_optifine::Properties::parse(&text))
+                .ok();
+            if !png && properties.is_none() {
+                return ControlFlow::Continue(());
+            }
+            let mut provider = p.clone();
+            if png {
+                provider["file"] = serde_json::Value::from(
+                    format!("minecraft:../optifine/font/{stem}.png"),
+                );
+            }
+            INSIDE.with(|i| i.set(true));
+            let mut glyphs = load_bitmap(
+                root,
+                &provider,
+                sheets,
+                pixels,
+                atlas,
+                metrics_only,
+            );
+            INSIDE.with(|i| i.set(false));
+            let Some(properties) = properties else {
+                return ControlFlow::Break(glyphs);
+            };
+            let cells: Vec<char> = p["chars"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|r| r.as_str())
+                .flat_map(str::chars)
+                .collect();
+            let bold = properties
+                .get("offsetBold")
+                .and_then(|v| v.trim().parse::<f32>().ok());
+            for glyph in glyphs.values_mut() {
+                let glyph = match glyph {
+                    BitmapGlyph::Atlas(g) => g,
+                    BitmapGlyph::Sheet(s) => &mut s.glyph,
+                };
+                if let Some(bold) = bold {
+                    glyph.offset = bold;
+                }
+            }
+            for (key, value) in properties.with_prefix("width.") {
+                let (Ok(index), Ok(width)) = (
+                    key.trim().parse::<usize>(),
+                    value.trim().parse::<f32>(),
+                ) else {
+                    continue;
+                };
+                let Some(c) = cells.get(index) else {
+                    continue;
+                };
+                if let Some(glyph) = glyphs.get_mut(c) {
+                    let glyph = match glyph {
+                        BitmapGlyph::Atlas(g) => g,
+                        BitmapGlyph::Sheet(s) => &mut s.glyph,
+                    };
+                    glyph.advance = width.clamp(0.0, 8.0);
+                }
+            }
+            ControlFlow::Break(glyphs)
+        }
+        sheet(root, p, sheets, pixels, atlas, metrics_only)
+    } {
+        return __horizon_mixins_return;
+    }
     let mut out = HashMap::new();
     let file = p["file"].as_str().unwrap_or("");
     let (ns, name) = file.split_once(':').unwrap_or(("minecraft", file));
     let in_atlas = (ns == "minecraft")
         .then(|| sheets.get(name.trim_end_matches(".png")).copied())
         .flatten();
-    // The sheet: its size, and its pixels when they are not in the atlas.
     let (sw, sh, sheet) = match in_atlas {
         Some(rect) => {
             let (w, h) = rect.texels(atlas);
             (w, h, None)
         }
-        None => match crate::hud::decode(&root.join(resource_path(file, "textures", ""))) {
-            Ok((w, h, rgba)) => (w, h, Some(Arc::new((w, rgba)))),
-            Err(_) => {
-                log::warn!("font sheet {file} could not be read");
-                return out;
+        None => {
+            match crate::hud::decode(&root.join(resource_path(file, "textures", ""))) {
+                Ok((w, h, rgba)) => (w, h, Some(Arc::new((w, rgba)))),
+                Err(_) => {
+                    log::warn!("font sheet {file} could not be read");
+                    return out;
+                }
             }
-        },
+        }
     };
     let rows: Vec<Vec<char>> = p["chars"]
         .as_array()
@@ -321,12 +418,16 @@ fn load_bitmap(
     let height = p["height"].as_f64().unwrap_or(8.0) as f32;
     let ascent = p["ascent"].as_f64().unwrap_or(7.0) as f32;
     let scale = height / cell_h as f32;
-    let origin = in_atlas.map_or((0, 0), |rect| {
-        (
-            (rect.u0 * atlas.0 as f32).round() as u32,
-            (rect.v0 * atlas.1 as f32).round() as u32,
-        )
-    });
+    let origin = in_atlas
+        .map_or(
+            (0, 0),
+            |rect| {
+                (
+                    (rect.u0 * atlas.0 as f32).round() as u32,
+                    (rect.v0 * atlas.1 as f32).round() as u32,
+                )
+            },
+        );
     for (r, row) in rows.iter().enumerate() {
         for (c, ch) in row.iter().enumerate() {
             if *ch == '\0' || out.contains_key(ch) {
@@ -335,11 +436,13 @@ fn load_bitmap(
             let (x, y) = (c as u32 * cell_w, r as u32 * cell_h);
             let used = match &sheet {
                 Some(s) => used_width(&s.1, s.0, (x, y, cell_w, cell_h)),
-                None => used_width(
-                    pixels,
-                    atlas.0,
-                    (origin.0 + x, origin.1 + y, cell_w, cell_h),
-                ),
+                None => {
+                    used_width(
+                        pixels,
+                        atlas.0,
+                        (origin.0 + x, origin.1 + y, cell_w, cell_h),
+                    )
+                }
             };
             let top = 7.0 - ascent;
             let glyph = Glyph {
@@ -356,24 +459,24 @@ fn load_bitmap(
                 continue;
             }
             let glyph = match &sheet {
-                None => BitmapGlyph::Atlas(Glyph {
-                    rect: Some(glyph_rect(
-                        origin.0 + x,
-                        origin.1 + y,
-                        cell_w,
-                        cell_h,
-                        atlas,
-                    )),
-                    ..glyph
-                }),
-                Some(s) => BitmapGlyph::Sheet(SheetCell {
-                    sheet: s.clone(),
-                    x,
-                    y,
-                    w: cell_w,
-                    h: cell_h,
-                    glyph,
-                }),
+                None => {
+                    BitmapGlyph::Atlas(Glyph {
+                        rect: Some(
+                            glyph_rect(origin.0 + x, origin.1 + y, cell_w, cell_h, atlas),
+                        ),
+                        ..glyph
+                    })
+                }
+                Some(s) => {
+                    BitmapGlyph::Sheet(SheetCell {
+                        sheet: s.clone(),
+                        x,
+                        y,
+                        w: cell_w,
+                        h: cell_h,
+                        glyph,
+                    })
+                }
             };
             out.insert(*ch, glyph);
         }
@@ -387,7 +490,6 @@ fn load_true_type(root: &Path, p: &serde_json::Value) -> Option<TrueType> {
     let data = std::fs::read(root.join(resource_path(file, "font", "")))
         .map_err(|e| log::warn!("font file {file}: {e}"))
         .ok()?;
-    // FT_Get_Font_Format must say TrueType: CFF outlines ("OTTO") are refused.
     if data.starts_with(b"OTTO") {
         log::warn!("font file {file} is not in TTF format");
         return None;
@@ -397,17 +499,22 @@ fn load_true_type(root: &Path, p: &serde_json::Value) -> Option<TrueType> {
         .ok()?;
     let size = p["size"].as_f64().unwrap_or(11.0) as f32;
     let oversample = p["oversample"].as_f64().unwrap_or(1.0) as f32;
-    let shift = p["shift"].as_array().map_or((0.0, 0.0), |s| {
-        let f = |i: usize| s.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-        (f(0), f(1))
-    });
+    let shift = p["shift"]
+        .as_array()
+        .map_or(
+            (0.0, 0.0),
+            |s| {
+                let f = |i: usize| {
+                    s.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32
+                };
+                (f(0), f(1))
+            },
+        );
     let skip: Vec<char> = match &p["skip"] {
         serde_json::Value::String(s) => s.chars().collect(),
-        serde_json::Value::Array(a) => a
-            .iter()
-            .filter_map(|v| v.as_str())
-            .flat_map(str::chars)
-            .collect(),
+        serde_json::Value::Array(a) => {
+            a.iter().filter_map(|v| v.as_str()).flat_map(str::chars).collect()
+        }
         _ => Vec::new(),
     };
     let ids = font
@@ -416,7 +523,6 @@ fn load_true_type(root: &Path, p: &serde_json::Value) -> Option<TrueType> {
         .map(|(id, c)| (c, id))
         .collect();
     let pixels_per_em = (size * oversample).round();
-    // ab_glyph scales by the font's height; FreeType by its em.
     let units = font.units_per_em().unwrap_or(1000.0);
     let scale = ab_glyph::PxScale::from(pixels_per_em * font.height_unscaled() / units);
     Some(TrueType {
@@ -437,8 +543,11 @@ impl TrueType {
     /// (`text_intensity`), below 0.1 cut (its discard).
     fn glyph(&self, id: ab_glyph::GlyphId) -> (Glyph, Option<(u32, u32, Vec<u8>)>) {
         let advance = self.advance(id);
-        let glyph =
-            id.with_scale_and_position(self.scale, ab_glyph::point(self.shift.0, self.shift.1));
+        let glyph = id
+            .with_scale_and_position(
+                self.scale,
+                ab_glyph::point(self.shift.0, self.shift.1),
+            );
         let empty = Glyph {
             rect: None,
             left: 0.0,
@@ -457,20 +566,19 @@ impl TrueType {
             return (empty, None);
         }
         let mut rgba = vec![0u8; (w * h * 4) as usize];
-        outline.draw(|x, y, coverage| {
-            let v = if coverage < 0.1 {
-                0
-            } else {
-                (coverage.min(1.0) * 255.0).round() as u8
-            };
-            let i = ((y * w + x) * 4) as usize;
-            if let Some(px) = rgba.get_mut(i..i + 4) {
-                px.copy_from_slice(&[v; 4]);
-            }
-        });
+        outline
+            .draw(|x, y, coverage| {
+                let v = if coverage < 0.1 {
+                    0
+                } else {
+                    (coverage.min(1.0) * 255.0).round() as u8
+                };
+                let i = ((y * w + x) * 4) as usize;
+                if let Some(px) = rgba.get_mut(i..i + 4) {
+                    px.copy_from_slice(&[v; 4]);
+                }
+            });
         let os = self.oversample;
-        // GlyphBitmap: bitmap_left / bitmap_top over the oversampling, and
-        // top = 7 - bearingTop.
         let (left, top) = (bounds.min.x / os, 7.0 + bounds.min.y / os);
         (
             Glyph {
@@ -507,9 +615,7 @@ fn load_hex(root: &Path, p: &serde_json::Value) -> HashMap<u32, HexGlyph> {
     }
     for o in p["size_overrides"].as_array().into_iter().flatten() {
         let bound = |k: &str| {
-            o[k].as_str()
-                .and_then(|s| s.chars().next())
-                .map_or(0, u32::from)
+            o[k].as_str().and_then(|s| s.chars().next()).map_or(0, u32::from)
         };
         let (left, right) = (
             o["left"].as_u64().unwrap_or(0) as u32,
@@ -538,17 +644,9 @@ fn font_ids(root: &Path) -> Vec<String> {
         }
     }
     let mut ids = Vec::new();
-    for ns in std::fs::read_dir(root.join("assets"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
+    for ns in std::fs::read_dir(root.join("assets")).into_iter().flatten().flatten() {
         let ns = ns.file_name().to_string_lossy().into_owned();
-        walk(
-            &root.join("assets").join(&ns).join("font"),
-            &format!("{ns}:"),
-            &mut ids,
-        );
+        walk(&root.join("assets").join(&ns).join("font"), &format!("{ns}:"), &mut ids);
     }
     ids.sort();
     ids
@@ -575,13 +673,14 @@ impl Region {
             return None;
         }
         let (ax, ay) = (x, region.0 + y);
-        self.pending.push(Patch {
-            x: ax,
-            y: ay,
-            width: w,
-            height: h,
-            rgba,
-        });
+        self.pending
+            .push(Patch {
+                x: ax,
+                y: ay,
+                width: w,
+                height: h,
+                rgba,
+            });
         self.cursor = (x + w + 1, y);
         self.row = self.row.max(h);
         Some((ax, ay))
@@ -666,7 +765,6 @@ impl Font {
             uniform: false,
             japanese: false,
         };
-        // FontManager.prepare: every font definition of the resources.
         let mut ids = font_ids(root);
         ids.sort_by_key(|id| id != DEFAULT);
         let sets = ids
@@ -686,30 +784,45 @@ impl Font {
         let providers = all
             .iter()
             .filter_map(|p| match p["type"].as_str()? {
-                "space" => Some(Provider::Space(
-                    p["advances"]
-                        .as_object()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|(k, v)| Some((k.chars().next()?, v.as_f64()? as f32)))
-                        .collect(),
-                )),
-                "bitmap" => Some(Provider::Bitmap(
-                    Filter::of(p),
-                    load_bitmap(
-                        &self.root,
-                        p,
-                        &self.sheets,
-                        pixels,
-                        self.atlas,
-                        self.metrics_only,
-                    ),
-                )),
+                "space" => {
+                    Some(
+                        Provider::Space(
+                            p["advances"]
+                                .as_object()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|(k, v)| Some((
+                                    k.chars().next()?,
+                                    v.as_f64()? as f32,
+                                )))
+                                .collect(),
+                        ),
+                    )
+                }
+                "bitmap" => {
+                    Some(
+                        Provider::Bitmap(
+                            Filter::of(p),
+                            load_bitmap(
+                                &self.root,
+                                p,
+                                &self.sheets,
+                                pixels,
+                                self.atlas,
+                                self.metrics_only,
+                            ),
+                        ),
+                    )
+                }
                 "unihex" => Some(Provider::Unihex(Filter::of(p), p.clone(), None)),
-                "ttf" => Some(Provider::TrueType(
-                    Filter::of(p),
-                    Box::new(load_true_type(&self.root, p)?),
-                )),
+                "ttf" => {
+                    Some(
+                        Provider::TrueType(
+                            Filter::of(p),
+                            Box::new(load_true_type(&self.root, p)?),
+                        ),
+                    )
+                }
                 _ => None,
             })
             .collect();
@@ -747,7 +860,8 @@ impl Font {
     /// cache reset (glyphs move in the atlas) or other font options. Text laid
     /// out under one epoch can be kept until it changes.
     pub fn epoch(&self) -> u64 {
-        self.generation.get() << 2 | u64::from(self.uniform) << 1 | u64::from(self.japanese)
+        self.generation.get() << 2 | u64::from(self.uniform) << 1
+            | u64::from(self.japanese)
     }
     /// The glyph for a character in the default font (FontSet.getGlyph).
     pub fn glyph(&self, c: char) -> Glyph {
@@ -770,8 +884,6 @@ impl Font {
     fn glyph_of(&self, id: &str, c: char) -> Glyph {
         let mut cache = self.cache.borrow_mut();
         let Cache { sets, region, .. } = &mut *cache;
-        // FontManager.getFontSetRaw: a font that doesn't exist draws every
-        // character as the missing glyph.
         let Some((_, set)) = sets.iter_mut().find(|(k, _)| k == id) else {
             return self.missing;
         };
@@ -780,8 +892,6 @@ impl Font {
         }
         let was_full = std::mem::replace(&mut region.full, false);
         let found = self.resolve(set, region, c, false);
-        // No room: the missing glyph for now, not remembered, so the
-        // character is tried again once `begin_frame` cleared the region.
         let overflowed = std::mem::replace(&mut region.full, was_full);
         region.full |= overflowed;
         if overflowed {
@@ -845,20 +955,26 @@ impl Font {
                 }
                 Provider::Bitmap(filter, glyphs) if filter.passes(uniform, japanese) => {
                     match glyphs.get(&c) {
-                        Some(BitmapGlyph::Atlas(g)) if !(non_fishy && fishy_advance(g.advance)) => {
+                        Some(
+                            BitmapGlyph::Atlas(g),
+                        ) if !(non_fishy && fishy_advance(g.advance)) => {
                             return Some(*g);
                         }
-                        Some(BitmapGlyph::Sheet(cell))
-                            if !(non_fishy && fishy_advance(cell.glyph.advance)) =>
-                        {
+                        Some(
+                            BitmapGlyph::Sheet(cell),
+                        ) if !(non_fishy && fishy_advance(cell.glyph.advance)) => {
                             let (stride, pixels) = (&cell.sheet.0, &cell.sheet.1);
-                            let mut rgba = Vec::with_capacity((cell.w * cell.h * 4) as usize);
+                            let mut rgba = Vec::with_capacity(
+                                (cell.w * cell.h * 4) as usize,
+                            );
                             for y in cell.y..cell.y + cell.h {
                                 let at = ((y * stride + cell.x) * 4) as usize;
-                                rgba.extend_from_slice(&pixels[at..at + (cell.w * 4) as usize]);
+                                rgba.extend_from_slice(
+                                    &pixels[at..at + (cell.w * 4) as usize],
+                                );
                             }
-                            let (x, y) =
-                                region.place(cell.w, cell.h, rgba, self.atlas, self.region)?;
+                            let (x, y) = region
+                                .place(cell.w, cell.h, rgba, self.atlas, self.region)?;
                             return Some(Glyph {
                                 rect: Some(glyph_rect(x, y, cell.w, cell.h, self.atlas)),
                                 ..cell.glyph
@@ -867,7 +983,11 @@ impl Font {
                         _ => {}
                     }
                 }
-                Provider::Unihex(filter, def, glyphs) if filter.passes(uniform, japanese) => {
+                Provider::Unihex(
+                    filter,
+                    def,
+                    glyphs,
+                ) if filter.passes(uniform, japanese) => {
                     let glyphs = glyphs.get_or_insert_with(|| load_hex(&self.root, def));
                     if let Some(h) = glyphs.get(&u32::from(c)).copied()
                         && !(non_fishy && fishy_advance(hex_advance(&h)))
@@ -890,7 +1010,8 @@ impl Font {
                         let (glyph, bitmap) = ttf.glyph(*id);
                         return match bitmap {
                             Some((w, h, rgba)) => {
-                                let (x, y) = region.place(w, h, rgba, self.atlas, self.region)?;
+                                let (x, y) = region
+                                    .place(w, h, rgba, self.atlas, self.region)?;
                                 Some(Glyph {
                                     rect: Some(glyph_rect(x, y, w, h, self.atlas)),
                                     ..glyph
@@ -992,7 +1113,6 @@ impl Font {
             }
         }
         if !in_atlas {
-            // Nothing in the atlas: the glyphs below U+0250, rasterized as used.
             chars.extend((0..0x250u32).filter_map(char::from_u32));
         }
         let mut out: HashMap<i32, Vec<char>> = HashMap::new();
@@ -1025,7 +1145,11 @@ impl Font {
                         _ => {}
                     }
                 }
-                Provider::Unihex(filter, def, glyphs) if filter.passes(uniform, japanese) => {
+                Provider::Unihex(
+                    filter,
+                    def,
+                    glyphs,
+                ) if filter.passes(uniform, japanese) => {
                     let glyphs = glyphs.get_or_insert_with(|| load_hex(&self.root, def));
                     if let Some(h) = glyphs.get(&u32::from(c)) {
                         return Some(hex_advance(h));
@@ -1094,7 +1218,6 @@ impl Font {
         let mut out = Vec::new();
         let (mut start, mut wrapped, mut force_new_line) = (0, false, false);
         loop {
-            // LineBreakFinder over what is left.
             let (mut width, mut had_visible, mut last_space) = (0.0f32, false, None);
             let mut split = None;
             for (i, &(c, style)) in chars.iter().enumerate().skip(start) {
@@ -1141,10 +1264,12 @@ impl Font {
             .filter(|s| !s.text.is_empty())
             .map(|s| (s.text.chars().collect(), s.style.clone()))
             .collect();
-        let mut flat: Vec<char> = parts.iter().flat_map(|p| p.0.iter().copied()).collect();
+        let mut flat: Vec<char> = parts
+            .iter()
+            .flat_map(|p| p.0.iter().copied())
+            .collect();
         let mut out = Vec::new();
         let mut force_new_line = false;
-        // One LineBreakFinder per line, over the parts left.
         while let Some((at, split_style)) = self.line_break(&parts, max_width) {
             let tail = flat[at];
             let new_line = tail == '\n';
@@ -1170,7 +1295,11 @@ impl Font {
     }
     /// `StringSplitter.LineBreakFinder` fed by `StringDecomposer.iterateFormatted`:
     /// where the parts break (a character index) and the style there.
-    fn line_break(&self, parts: &[(Vec<char>, Style)], max_width: f32) -> Option<(usize, Style)> {
+    fn line_break(
+        &self,
+        parts: &[(Vec<char>, Style)],
+        max_width: f32,
+    ) -> Option<(usize, Style)> {
         let (mut width, mut had_visible, mut last_space) = (0.0f32, false, None);
         let mut offset = 0;
         for (contents, part_style) in parts {
@@ -1179,7 +1308,6 @@ impl Font {
             while i < contents.len() {
                 let c = contents[i];
                 if c == '§' {
-                    // A `§` that ends its part ends only that part.
                     let Some(&code) = contents.get(i + 1) else {
                         break;
                     };
@@ -1213,18 +1341,10 @@ impl Font {
             .split_lines(t, max_width as f32)
             .into_iter()
             .map(|(line, wrapped)| {
-                if wrapped {
-                    Text::literal(" ").append(line)
-                } else {
-                    line
-                }
+                if wrapped { Text::literal(" ").append(line) } else { line }
             })
             .collect();
-        if lines.is_empty() {
-            vec![Text::empty()]
-        } else {
-            lines
-        }
+        if lines.is_empty() { vec![Text::empty()] } else { lines }
     }
     /// StringSplitter.splitLines: wrap at the last space that fits (or
     /// mid-word when none does); `\n` always breaks. Styles are kept.
@@ -1298,18 +1418,22 @@ impl Font {
         self.white
     }
 }
-
 /// `StringSplitter.FlatComponents.splitAt`: the parts before `at` as a line,
 /// `skip` characters dropped, and the part it ends in restyled as `style`.
-fn split_at(parts: &mut Vec<(Vec<char>, Style)>, at: usize, skip: usize, style: &Style) -> Text {
+fn split_at(
+    parts: &mut Vec<(Vec<char>, Style)>,
+    at: usize,
+    skip: usize,
+    style: &Style,
+) -> Text {
     let mut line = Text::default();
     let mut push = |text: &[char], style: &Style| {
-        line.spans.push(Span {
-            text: text.iter().collect(),
-            style: style.clone(),
-        })
+        line.spans
+            .push(Span {
+                text: text.iter().collect(),
+                style: style.clone(),
+            })
     };
-    // Each part done is removed, so the one at hand is always the first.
     let (mut position, mut in_skip) = (at, false);
     while let Some((text, part_style)) = parts.first() {
         let size = text.len();
@@ -1339,14 +1463,12 @@ fn split_at(parts: &mut Vec<(Vec<char>, Style)>, at: usize, skip: usize, style: 
     }
     line
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn unihex_rows_and_widths() {
         let mut out = HashMap::new();
-        // 'A' from unifont (8 wide) and a 16-wide glyph with an empty left column.
         let wide = format!("4E00:{}7FFE{}\n", "0000".repeat(4), "0000".repeat(11));
         parse_hex(b"0041:0000000018242442427E424242420000\n", &mut out);
         parse_hex(wide.as_bytes(), &mut out);
@@ -1355,11 +1477,9 @@ mod tests {
         assert_eq!(a.rows[4], 0x18 << 24);
         let yi = out[&0x4E00];
         assert_eq!((yi.left, yi.right), (1, 14));
-        // Unparseable lines are skipped.
         parse_hex(b"zz:00\n", &mut out);
         assert_eq!(out.len(), 2);
     }
-
     #[test]
     fn glyph_uvs_have_the_native_texel_inset() {
         for (x, y, w, h) in [(120, 48, 8, 8), (0, 0, 1, 16), (4000, 2000, 32, 16)] {
@@ -1371,10 +1491,10 @@ mod tests {
             assert_eq!(r.v1, ((y + h) as f32 - 0.01) / 4096.0);
         }
     }
-
     /// A resource root with these font definitions and files.
     fn root(name: &str, files: &[(&str, &[u8])]) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("horizon-font-{name}-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .join(format!("horizon-font-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for (path, bytes) in files {
             let path = root.join(path);
@@ -1394,14 +1514,7 @@ mod tests {
         }
     }
     fn load(root: &Path) -> Font {
-        Font::load(
-            root,
-            &HashMap::new(),
-            &[],
-            (4096, 1024),
-            (512, 512),
-            white(),
-        )
+        Font::load(root, &HashMap::new(), &[], (4096, 1024), (512, 512), white())
     }
     fn png(width: u32, height: u32, opaque: impl Fn(u32, u32) -> bool) -> Vec<u8> {
         let mut pixels = Vec::new();
@@ -1414,14 +1527,9 @@ mod tests {
         let mut encoder = png::Encoder::new(&mut out, width, height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
-        encoder
-            .write_header()
-            .unwrap()
-            .write_image_data(&pixels)
-            .unwrap();
+        encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
         out
     }
-
     #[test]
     fn server_metrics_preserve_bitmap_true_type_and_unihex_advances() {
         let sheet = png(16, 8, |x, _| x < 2 || (8..14).contains(&x));
@@ -1432,10 +1540,7 @@ mod tests {
             &[
                 ("assets/minecraft/font/default.json", def),
                 ("assets/minecraft/font/alt.json", ttf),
-                (
-                    "assets/minecraft/font/mono.ttf",
-                    horizon_theme::fonts::GEIST_MONO,
-                ),
+                ("assets/minecraft/font/mono.ttf", horizon_theme::fonts::GEIST_MONO),
                 ("assets/minecraft/textures/font/a.png", &sheet),
             ],
         );
@@ -1445,8 +1550,7 @@ mod tests {
         assert_eq!(metrics.width("§lab"), 12.0);
         let text = Text::literal("ab ab");
         assert_eq!(
-            metrics.split_formatted(&text, 10.0),
-            rendered.split_formatted(&text, 10.0)
+            metrics.split_formatted(& text, 10.0), rendered.split_formatted(& text, 10.0)
         );
         let alt = Style {
             font: Some("minecraft:alt".into()),
@@ -1454,8 +1558,8 @@ mod tests {
             ..Style::default()
         };
         for c in ['A', 'i', ' ', '\u{fffd}'] {
-            assert_eq!(metrics.advance(c, &alt), rendered.advance(c, &alt));
-            assert!(metrics.glyph_styled(c, &alt).rect.is_none());
+            assert_eq!(metrics.advance(c, & alt), rendered.advance(c, & alt));
+            assert!(metrics.glyph_styled(c, & alt).rect.is_none());
         }
         let mut hex = HashMap::new();
         parse_hex(b"0041:0000000018242442427E424242420000\n", &mut hex);
@@ -1467,10 +1571,9 @@ mod tests {
         assert_eq!(glyph.offset, 0.5);
         assert!(glyph.rect.is_none());
         assert!(metrics.take_patches().is_empty());
-        assert!(!rendered.take_patches().is_empty());
+        assert!(! rendered.take_patches().is_empty());
         let _ = std::fs::remove_dir_all(root);
     }
-
     #[test]
     fn true_type_glyphs_are_rasterized_at_the_provider_size() {
         let def = br#"{"providers":[{"type":"ttf","file":"minecraft:mono.ttf","size":11,"oversample":2,"shift":[0.5,1],"skip":["B"]}]}"#;
@@ -1478,40 +1581,30 @@ mod tests {
             "ttf",
             &[
                 ("assets/minecraft/font/default.json", def),
-                (
-                    "assets/minecraft/font/mono.ttf",
-                    horizon_theme::fonts::GEIST_MONO,
-                ),
+                ("assets/minecraft/font/mono.ttf", horizon_theme::fonts::GEIST_MONO),
             ],
         );
         let font = load(&root);
         let _ = std::fs::remove_dir_all(&root);
         let a = font.glyph('A');
         let rect = a.rect.expect("A is drawn");
-        // Oversampled 2x: the bitmap is twice the glyph's GUI size.
         assert_eq!(rect.w as f32 / 2.0, a.right - a.left);
         assert_eq!(rect.h as f32 / 2.0, a.bottom - a.top);
-        // A monospaced font: every advance is the same, in half pixels.
         assert_eq!(a.advance, font.glyph('i').advance);
         assert_eq!((a.advance * 2.0).fract(), 0.0);
         assert!(a.advance > 4.0 && a.advance < 9.0, "{}", a.advance);
-        // Capitals sit on the baseline at y = 7, shifted down a pixel.
         assert!((a.bottom - 8.0).abs() <= 0.5, "{}", a.bottom);
         assert_eq!(a.offset, 1.0);
-        // The space has an advance and nothing to draw.
         let space = font.glyph(' ');
         assert!(space.rect.is_none() && space.advance > 0.0);
-        // Skipped characters fall through to the missing glyph.
         assert_eq!(font.glyph('B').advance, 6.0);
-        // Coverage as `rrrr` texels, faint coverage cut.
         let patches = font.take_patches();
         assert_eq!(patches.len(), 2);
         let texels: Vec<&[u8]> = patches.iter().flat_map(|p| p.rgba.chunks(4)).collect();
-        assert!(texels.iter().all(|t| t.iter().all(|v| *v == t[0])));
-        assert!(texels.iter().all(|t| t[0] == 0 || t[0] >= 25));
-        assert!(texels.iter().any(|t| t[0] == 255));
+        assert!(texels.iter().all(| t | t.iter().all(| v | * v == t[0])));
+        assert!(texels.iter().all(| t | t[0] == 0 || t[0] >= 25));
+        assert!(texels.iter().any(| t | t[0] == 255));
     }
-
     #[test]
     fn styles_pick_their_font_and_unknown_fonts_draw_missing_glyphs() {
         let sheet = png(16, 8, |x, _| x < 2 || (8..14).contains(&x));
@@ -1527,37 +1620,32 @@ mod tests {
         );
         let font = load(&root);
         let _ = std::fs::remove_dir_all(&root);
-        // The sheet is not in this atlas: glyphs are copied in when first drawn.
         assert_eq!(font.glyph('a').advance, 3.0);
         assert_eq!(font.glyph('b').advance, 7.0);
         let alt = Style {
             font: Some("minecraft:alt".into()),
             ..Style::default()
         };
-        assert_eq!(font.glyph_styled('a', &alt).advance, 7.0);
+        assert_eq!(font.glyph_styled('a', & alt).advance, 7.0);
         assert_eq!(font.glyph_in("alt", 'b').advance, 3.0);
-        assert!(font.glyph_styled('a', &alt).rect.is_some());
-        // Not in alt (no space provider there), or no such font at all.
-        assert_eq!(font.glyph_styled(' ', &alt).advance, 6.0);
+        assert!(font.glyph_styled('a', & alt).rect.is_some());
+        assert_eq!(font.glyph_styled(' ', & alt).advance, 6.0);
         let missing = Style {
             font: Some("minecraft:nope".into()),
             ..Style::default()
         };
-        assert_eq!(font.glyph_styled(' ', &missing).advance, 6.0);
-        assert_eq!(font.advance('a', &alt), 7.0);
+        assert_eq!(font.glyph_styled(' ', & missing).advance, 6.0);
+        assert_eq!(font.advance('a', & alt), 7.0);
         let text = Text::literal("ab").with_style(&alt);
-        assert_eq!(font.width_text(&text), 10.0);
-        assert_eq!(font.random_glyph(&alt, 7.0).advance, 7.0);
-        assert!(!font.take_patches().is_empty());
+        assert_eq!(font.width_text(& text), 10.0);
+        assert_eq!(font.random_glyph(& alt, 7.0).advance, 7.0);
+        assert!(! font.take_patches().is_empty());
     }
-
     /// `FontSet.computeGlyphInfo`: `SelectedGlyphs.any` is the first provider's glyph, fishy
     /// advance or not, and is what is drawn and measured; `nonFishy`, what obfuscated text draws,
     /// is the first provider whose advance is within 0..32, else the missing glyph.
     #[test]
     fn a_fishy_glyph_is_drawn_and_only_obfuscated_text_falls_through() {
-        // 64 opaque columns: the first provider's 'a' advances 65, past the 32 vanilla
-        // calls fishy, and the narrow provider's 'a' advances 3.
         let wide = png(64, 8, |_, _| true);
         let narrow = png(16, 8, |x, _| x < 2);
         let def = br#"{"providers":[{"type":"bitmap","file":"minecraft:font/wide.png","ascent":7,"chars":["a"]},{"type":"bitmap","file":"minecraft:font/narrow.png","ascent":7,"chars":["a"]}]}"#;
@@ -1574,14 +1662,10 @@ mod tests {
         let drawn = font.glyph('a');
         assert_eq!(drawn.advance, 65.0, "the first provider's glyph is drawn");
         assert!(drawn.rect.is_some());
-        assert_eq!(font.advance('a', &Style::default()), 65.0);
-        // The by-width table files 'a' under its first glyph's 65; the glyph it then draws is
-        // the narrow provider's (`nonFishy`).
-        assert_eq!(font.random_glyph(&Style::default(), 65.0).advance, 3.0);
-        // Nothing else is 3 wide in the table, and the missing glyph is 6.
-        assert_eq!(font.random_glyph(&Style::default(), 3.0).advance, 6.0);
+        assert_eq!(font.advance('a', & Style::default()), 65.0);
+        assert_eq!(font.random_glyph(& Style::default(), 65.0).advance, 3.0);
+        assert_eq!(font.random_glyph(& Style::default(), 3.0).advance, 6.0);
     }
-
     /// A `space` provider's shift glyphs (kerning in server packs: -512 to 512) are drawn and
     /// measured as they are, and `nonFishy` has nothing else to draw for them.
     #[test]
@@ -1596,8 +1680,8 @@ mod tests {
             .map(|(i, a)| format!("\"\\ue{:03x}\": {a}", i))
             .collect();
         let def = format!(
-            r#"{{"providers":[{{"type":"space","advances":{{{}}}}}]}}"#,
-            advances.join(",")
+            r#"{{"providers":[{{"type":"space","advances":{{{}}}}}]}}"#, advances
+            .join(",")
         );
         let root = root(
             "space-shifts",
@@ -1607,20 +1691,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         for (i, a) in shifts.iter().enumerate() {
             let c = char::from_u32(0xe000 + i as u32).unwrap();
-            assert_eq!(font.glyph(c).advance, *a as f32, "{c:?}");
-            assert_eq!(font.advance(c, &Style::default()), *a as f32);
+            assert_eq!(font.glyph(c).advance, * a as f32, "{c:?}");
+            assert_eq!(font.advance(c, & Style::default()), * a as f32);
         }
-        // Obfuscated text asks for a glyph of a given width: a fishy space has none to give.
         let c = char::from_u32(0xe000 + 19).unwrap();
         assert_eq!(font.glyph(c).advance, 512.0);
-        assert_eq!(
-            font.glyph_non_fishy(DEFAULT, c).advance,
-            6.0,
-            "the missing glyph"
-        );
-        assert_eq!(font.random_glyph(&Style::default(), 512.0).advance, 6.0);
+        assert_eq!(font.glyph_non_fishy(DEFAULT, c).advance, 6.0, "the missing glyph");
+        assert_eq!(font.random_glyph(& Style::default(), 512.0).advance, 6.0);
     }
-
     /// Nexo's GUI glyphs: a bitmap `height` of 287 with no advance, so every glyph wider than 31
     /// pixels has a fishy advance, and is still drawn.
     #[test]
@@ -1641,12 +1719,10 @@ mod tests {
         assert!(g.rect.is_some(), "drawn, not the missing glyph");
         assert!(fishy_advance(g.advance));
         assert_eq!(
-            font.glyph_non_fishy(DEFAULT, 'a').advance,
-            6.0,
+            font.glyph_non_fishy(DEFAULT, 'a').advance, 6.0,
             "excluded from what obfuscated text draws"
         );
     }
-
     /// StringDecomposer.iterateFormatted: a `§` that ends a part stops that
     /// part only; the next part is still measured and can break.
     #[test]
@@ -1669,7 +1745,6 @@ mod tests {
                 style: Style::default(),
             })
             .into();
-        // 3 + 3 + 4 + 3 is past 12: the line breaks at the space.
         let lines: Vec<String> = font
             .split_formatted(&text, 12.0)
             .iter()
@@ -1677,7 +1752,6 @@ mod tests {
             .collect();
         assert_eq!(lines, ["a§a", "a"]);
     }
-
     /// A renderer rebuilt over the same font (the loading screen's handoff)
     /// makes its atlas texture from the textures alone, so the glyphs it had
     /// rasterized into the previous texture must be placed into the new one.
@@ -1697,12 +1771,10 @@ mod tests {
         let first = font.glyph('a');
         assert_eq!(font.take_patches().len(), 1);
         font.reset_cache();
-        // Nothing is left over: drawing the character again places its pixels.
         assert!(font.take_patches().is_empty());
         assert_eq!(font.glyph('a').advance, first.advance);
         assert_eq!(font.take_patches().len(), 1);
     }
-
     #[test]
     fn provider_filters_follow_the_font_options() {
         let sheet = png(8, 8, |x, _| x < 4);
@@ -1723,10 +1795,8 @@ mod tests {
         font.reset_cache();
         assert_eq!(font.glyph('a').advance, 2.0);
     }
-
     #[test]
     fn a_full_glyph_region_recovers_at_the_next_frame() {
-        // Two 8x8 glyphs from a sheet outside the atlas; the region holds one row.
         let sheet = png(16, 8, |x, _| x % 8 < 4);
         let default = br#"{"providers":[{"type":"bitmap","file":"pack:font/s.png","ascent":7,"chars":["ab"]}]}"#;
         let root = root(
@@ -1736,13 +1806,11 @@ mod tests {
                 ("assets/pack/textures/font/s.png", &sheet),
             ],
         );
-        // A 10 wide atlas fits one 8 pixel glyph per row; the region two rows.
         let font = Font::load(&root, &HashMap::new(), &[], (10, 64), (0, 8), white());
         let _ = std::fs::remove_dir_all(&root);
         let epoch = font.epoch();
         let a = font.glyph('a');
         assert!(a.rect.is_some());
-        // No room for 'b': missing for now, and asked again next time.
         assert!(font.glyph('b').rect.is_none());
         assert!(font.glyph('b').rect.is_none());
         assert_eq!(font.epoch(), epoch);
@@ -1751,12 +1819,10 @@ mod tests {
         let b = font.glyph('b');
         assert!(b.rect.is_some());
         assert_eq!(b.advance, a.advance);
-        // Nothing overflowed since: the next frame keeps the glyphs.
         let epoch = font.epoch();
         font.begin_frame();
         assert_eq!(font.epoch(), epoch);
     }
-
     #[test]
     fn a_character_without_a_provider_does_not_reset_the_region() {
         let sheet = png(8, 8, |x, _| x < 4);

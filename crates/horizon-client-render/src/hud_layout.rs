@@ -7,18 +7,15 @@
 use crate::{font::Font, text::Text};
 use horizon_core::random::{LegacyRandom, RandomSource};
 use std::borrow::Cow;
-
 /// A `Matrix3x2fStack` operation applied to a copy of the current pose.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PoseOp {
     Translate(f32, f32),
     Scale(f32, f32),
 }
-
 /// A JOML `Matrix3x2f` as `[m00, m01, m10, m11, m20, m21]`.
 pub type Pose = [f32; 6];
 pub const IDENTITY: Pose = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-
 /// Applies `op` like JOML's `translate` / `scale` (same float order).
 pub fn pose_apply(m: &mut Pose, op: PoseOp) {
     match op {
@@ -34,7 +31,6 @@ pub fn pose_apply(m: &mut Pose, op: PoseOp) {
         }
     }
 }
-
 /// The render pipeline of a texture blit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Blend {
@@ -57,7 +53,6 @@ impl Blend {
         }
     }
 }
-
 /// One `GuiGraphicsExtractor` call.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GuiDraw {
@@ -98,39 +93,18 @@ pub enum GuiDraw {
         color: u32,
     },
     /// `fill(x0, y0, x1, y1, color)` with the corners sorted.
-    Fill {
-        x0: i32,
-        y0: i32,
-        x1: i32,
-        y1: i32,
-        color: u32,
-    },
+    Fill { x0: i32, y0: i32, x1: i32, y1: i32, color: u32 },
     /// `text(font, text, x, y, argb, dropShadow)`.
-    Text {
-        text: Text,
-        x: i32,
-        y: i32,
-        color: u32,
-        shadow: bool,
-    },
+    Text { text: Text, x: i32, y: i32, color: u32, shadow: bool },
     /// `item(owner, stack, x, y, seed)` for a hotbar slot (0-8, 40 = off hand)
     /// under the pose's x/y scale about (cx, cy) (the pop squeeze).
-    Item {
-        slot: u32,
-        x: i32,
-        y: i32,
-        seed: i32,
-        scale: [f32; 2],
-        pivot: [f32; 2],
-    },
+    Item { slot: u32, x: i32, y: i32, seed: i32, scale: [f32; 2], pivot: [f32; 2] },
     /// `pose().pushMatrix()` followed by `ops`.
     Push(Vec<PoseOp>),
     /// `pose().popMatrix()`.
     Pop,
 }
-
 pub const WHITE: u32 = 0xFFFF_FFFF;
-
 fn sprite(sprite: &'static str, x: i32, y: i32, w: i32, h: i32) -> GuiDraw {
     GuiDraw::Sprite {
         sprite: Cow::Borrowed(sprite),
@@ -196,7 +170,6 @@ pub fn background_color(chat_only: bool, opacity: f64, default: f32) -> u32 {
     let a = if chat_only { default } else { opacity as f32 };
     color_from_float(a, 0.0, 0.0, 0.0)
 }
-
 /// `Mth.floor`.
 pub fn floor(x: f32) -> i32 {
     let i = x as i32;
@@ -260,7 +233,6 @@ pub fn hsv_to_argb(hue: f32, saturation: f32, value: f32, alpha: u32) -> u32 {
 pub fn width(font: &Font, t: &Text) -> i32 {
     font.width_text(t) as i32
 }
-
 /// `Hud.extractItemHotbar` inputs.
 pub struct HotbarInputs {
     pub selected: i32,
@@ -274,47 +246,34 @@ pub struct HotbarInputs {
     /// `getAttackStrengthScale(0)` when the attack indicator is in HOTBAR mode.
     pub attack: Option<f32>,
 }
-
 /// `Hud.extractItemHotbar`.
 pub fn hotbar(w: i32, h: i32, i: &HotbarInputs) -> Vec<GuiDraw> {
     let mut out = Vec::new();
     let center = w / 2;
     out.push(sprite("hud/hotbar", center - 91, h - 22, 182, 22));
-    out.push(sprite(
-        "hud/hotbar_selection",
-        center - 91 - 1 + i.selected * 20,
-        h - 22 - 1,
-        24,
-        23,
-    ));
-    // The off hand is opposite the main arm.
+    out.push(
+        sprite(
+            "hud/hotbar_selection",
+            center - 91 - 1 + i.selected * 20,
+            h - 22 - 1,
+            24,
+            23,
+        ),
+    );
     let offhand_left = i.right_handed;
     if i.offhand {
         if offhand_left {
-            out.push(sprite(
-                "hud/hotbar_offhand_left",
-                center - 91 - 29,
-                h - 23,
-                29,
-                24,
-            ));
+            out.push(
+                sprite("hud/hotbar_offhand_left", center - 91 - 29, h - 23, 29, 24),
+            );
         } else {
-            out.push(sprite(
-                "hud/hotbar_offhand_right",
-                center + 91,
-                h - 23,
-                29,
-                24,
-            ));
+            out.push(sprite("hud/hotbar_offhand_right", center + 91, h - 23, 29, 24));
         }
     }
     let slot = |slot: u32, x: i32, y: i32, seed: i32, pop: f32, out: &mut Vec<GuiDraw>| {
         let (scale, pivot) = if pop > 0.0 {
             let squeeze = 1.0 + pop / 5.0;
-            (
-                [1.0 / squeeze, (squeeze + 1.0) / 2.0],
-                [(x + 8) as f32, (y + 12) as f32],
-            )
+            ([1.0 / squeeze, (squeeze + 1.0) / 2.0], [(x + 8) as f32, (y + 12) as f32])
         } else {
             ([1.0, 1.0], [0.0, 0.0])
         };
@@ -342,42 +301,35 @@ pub fn hotbar(w: i32, h: i32, i: &HotbarInputs) -> Vec<GuiDraw> {
         seed += 1;
     }
     if i.offhand {
-        let x = if offhand_left {
-            center - 91 - 26
-        } else {
-            center + 91 + 10
-        };
+        let x = if offhand_left { center - 91 - 26 } else { center + 91 + 10 };
         slot(40, x, h - 16 - 3, seed, i.offhand_pop, &mut out);
     }
-    if let Some(scale) = i.attack
-        && scale < 1.0
-    {
+    if let Some(scale) = i.attack && scale < 1.0 {
         let y = h - 20;
-        let x = if offhand_left {
-            center + 91 + 6
-        } else {
-            center - 91 - 22
-        };
+        let x = if offhand_left { center + 91 + 6 } else { center - 91 - 22 };
         let progress = (scale * 19.0) as i32;
-        out.push(sprite(
-            "hud/hotbar_attack_indicator_background",
-            x,
-            y,
-            18,
-            18,
-        ));
-        out.push(region(
-            "hud/hotbar_attack_indicator_progress",
-            [18, 18],
-            [0, 18 - progress],
-            [x, y + 18 - progress],
-            18,
-            progress,
-        ));
+        out.push(sprite("hud/hotbar_attack_indicator_background", x, y, 18, 18));
+        out.push(
+            region(
+                "hud/hotbar_attack_indicator_progress",
+                [18, 18],
+                [0, 18 - progress],
+                [x, y + 18 - progress],
+                18,
+                progress,
+            ),
+        );
     }
-    out
+    ({
+        fn hotbar(value: Vec<GuiDraw>) -> Vec<GuiDraw> {
+            if !crate::mod_list::native_gate("animated_menus") {
+                return value;
+            }
+            crate::hud::hz_motion::hotbar(value)
+        }
+        hotbar
+    })(out)
 }
-
 /// `Hud.extractCrosshair`'s full attack indicator: at full strength on a
 /// living, alive `crosshairPickEntity` (`target`) with a weapon slower than
 /// `MIN_CROSSHAIR_ATTACK_SPEED` (`delay` is
@@ -385,16 +337,12 @@ pub fn hotbar(w: i32, h: i32, i: &HotbarInputs) -> Vec<GuiDraw> {
 pub fn full_attack_indicator(scale: f32, delay: f32, target: Option<bool>) -> bool {
     scale >= 1.0 && delay > 5.0 && target == Some(true)
 }
-
 /// `Hud.extractCrosshair` (first person, not hidden for spectators), every
 /// sprite through the inverting `CROSSHAIR` pipeline: `attack` is
 /// `getAttackStrengthScale(0)` in CROSSHAIR indicator mode and `full`
 /// whether the full indicator shows ([`full_attack_indicator`]).
 pub fn crosshair(w: i32, h: i32, attack: Option<f32>, full: bool) -> Vec<GuiDraw> {
-    crosshair_draws(w, h, attack, full)
-        .into_iter()
-        .map(crosshair_blend)
-        .collect()
+    crosshair_draws(w, h, attack, full).into_iter().map(crosshair_blend).collect()
 }
 fn crosshair_draws(w: i32, h: i32, attack: Option<f32>, full: bool) -> Vec<GuiDraw> {
     let mut out = vec![sprite("hud/crosshair", (w - 15) / 2, (h - 15) / 2, 15, 15)];
@@ -404,26 +352,21 @@ fn crosshair_draws(w: i32, h: i32, attack: Option<f32>, full: bool) -> Vec<GuiDr
             out.push(sprite("hud/crosshair_attack_indicator_full", x, y, 16, 16));
         } else if scale < 1.0 {
             let progress = (scale * 17.0) as i32;
-            out.push(sprite(
-                "hud/crosshair_attack_indicator_background",
-                x,
-                y,
-                16,
-                4,
-            ));
-            out.push(region(
-                "hud/crosshair_attack_indicator_progress",
-                [16, 4],
-                [0, 0],
-                [x, y],
-                progress,
-                4,
-            ));
+            out.push(sprite("hud/crosshair_attack_indicator_background", x, y, 16, 4));
+            out.push(
+                region(
+                    "hud/crosshair_attack_indicator_progress",
+                    [16, 4],
+                    [0, 0],
+                    [x, y],
+                    progress,
+                    4,
+                ),
+            );
         }
     }
     out
 }
-
 /// `ExperienceBar.extractBackground` and `ContextualBar.extractExperienceLevel`;
 /// `width` measures text with the font.
 pub fn experience(
@@ -440,14 +383,16 @@ pub fn experience(
         let filled = (progress * 183.0) as i32;
         out.push(sprite("hud/experience_bar_background", left, top, 182, 5));
         if filled > 0 {
-            out.push(region(
-                "hud/experience_bar_progress",
-                [182, 5],
-                [0, 0],
-                [left, top],
-                filled,
-                5,
-            ));
+            out.push(
+                region(
+                    "hud/experience_bar_progress",
+                    [182, 5],
+                    [0, 0],
+                    [left, top],
+                    filled,
+                    5,
+                ),
+            );
         }
     }
     if level > 0 {
@@ -466,9 +411,16 @@ pub fn experience(
         }
         self::text(&mut out, Text::literal(text), x, y, 0xFF80_FF20, false);
     }
-    out
+    ({
+        fn experience(value: Vec<GuiDraw>, progress: f32) -> Vec<GuiDraw> {
+            if !crate::mod_list::native_gate("animated_menus") {
+                return value;
+            }
+            crate::hud::hz_motion::experience(value, progress)
+        }
+        experience
+    })(out, progress)
 }
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HeartKind {
     Normal,
@@ -476,7 +428,6 @@ pub enum HeartKind {
     Withered,
     Frozen,
 }
-
 /// State kept between frames (`Hud.lastHealth`, `displayHealth`, ...).
 #[derive(Clone, Debug, Default)]
 pub struct HealthHud {
@@ -491,7 +442,6 @@ pub struct HealthHud {
     /// asked for this frame; the caller plays it and clears it.
     pub bubble_pop_sound: Option<(f32, f32)>,
 }
-
 pub struct HealthInputs {
     /// `Hud.tickCount`.
     pub tick: i32,
@@ -516,12 +466,10 @@ pub struct HealthInputs {
     /// `getVehicleMaxHearts` of the ridden living vehicle (0 = none).
     pub vehicle_hearts: i32,
 }
-
 /// `Hud.getVehicleMaxHearts` for a vehicle that shows its health.
 pub fn vehicle_max_hearts(max_health: f32) -> i32 {
     (((max_health + 0.5) as i32) / 2).min(30)
 }
-
 /// `Hud.extractVehicleHealth`.
 pub fn vehicle_health(w: i32, h: i32, hearts: i32, health: f32) -> Vec<GuiDraw> {
     let mut out = Vec::new();
@@ -548,7 +496,6 @@ pub fn vehicle_health(w: i32, h: i32, hearts: i32, health: f32) -> Vec<GuiDraw> 
     }
     out
 }
-
 fn heart(
     kind: Option<HeartKind>,
     absorbing: bool,
@@ -556,79 +503,90 @@ fn heart(
     half: bool,
     blink: bool,
 ) -> &'static str {
-    // Hud.HeartType sprites: [full, full_blinking, half, half_blinking] x [normal, hardcore].
     let table: [&'static str; 8] = match (kind, absorbing) {
-        (None, _) => [
-            "hud/heart/container",
-            "hud/heart/container_blinking",
-            "hud/heart/container",
-            "hud/heart/container_blinking",
-            "hud/heart/container_hardcore",
-            "hud/heart/container_hardcore_blinking",
-            "hud/heart/container_hardcore",
-            "hud/heart/container_hardcore_blinking",
-        ],
-        (_, true) => [
-            "hud/heart/absorbing_full",
-            "hud/heart/absorbing_full_blinking",
-            "hud/heart/absorbing_half",
-            "hud/heart/absorbing_half_blinking",
-            "hud/heart/absorbing_hardcore_full",
-            "hud/heart/absorbing_hardcore_full_blinking",
-            "hud/heart/absorbing_hardcore_half",
-            "hud/heart/absorbing_hardcore_half_blinking",
-        ],
-        (Some(HeartKind::Normal), _) => [
-            "hud/heart/full",
-            "hud/heart/full_blinking",
-            "hud/heart/half",
-            "hud/heart/half_blinking",
-            "hud/heart/hardcore_full",
-            "hud/heart/hardcore_full_blinking",
-            "hud/heart/hardcore_half",
-            "hud/heart/hardcore_half_blinking",
-        ],
-        (Some(HeartKind::Poisoned), _) => [
-            "hud/heart/poisoned_full",
-            "hud/heart/poisoned_full_blinking",
-            "hud/heart/poisoned_half",
-            "hud/heart/poisoned_half_blinking",
-            "hud/heart/poisoned_hardcore_full",
-            "hud/heart/poisoned_hardcore_full_blinking",
-            "hud/heart/poisoned_hardcore_half",
-            "hud/heart/poisoned_hardcore_half_blinking",
-        ],
-        (Some(HeartKind::Withered), _) => [
-            "hud/heart/withered_full",
-            "hud/heart/withered_full_blinking",
-            "hud/heart/withered_half",
-            "hud/heart/withered_half_blinking",
-            "hud/heart/withered_hardcore_full",
-            "hud/heart/withered_hardcore_full_blinking",
-            "hud/heart/withered_hardcore_half",
-            "hud/heart/withered_hardcore_half_blinking",
-        ],
-        (Some(HeartKind::Frozen), _) => [
-            "hud/heart/frozen_full",
-            "hud/heart/frozen_full_blinking",
-            "hud/heart/frozen_half",
-            "hud/heart/frozen_half_blinking",
-            "hud/heart/frozen_hardcore_full",
-            "hud/heart/frozen_hardcore_full_blinking",
-            "hud/heart/frozen_hardcore_half",
-            "hud/heart/frozen_hardcore_half_blinking",
-        ],
+        (None, _) => {
+            [
+                "hud/heart/container",
+                "hud/heart/container_blinking",
+                "hud/heart/container",
+                "hud/heart/container_blinking",
+                "hud/heart/container_hardcore",
+                "hud/heart/container_hardcore_blinking",
+                "hud/heart/container_hardcore",
+                "hud/heart/container_hardcore_blinking",
+            ]
+        }
+        (_, true) => {
+            [
+                "hud/heart/absorbing_full",
+                "hud/heart/absorbing_full_blinking",
+                "hud/heart/absorbing_half",
+                "hud/heart/absorbing_half_blinking",
+                "hud/heart/absorbing_hardcore_full",
+                "hud/heart/absorbing_hardcore_full_blinking",
+                "hud/heart/absorbing_hardcore_half",
+                "hud/heart/absorbing_hardcore_half_blinking",
+            ]
+        }
+        (Some(HeartKind::Normal), _) => {
+            [
+                "hud/heart/full",
+                "hud/heart/full_blinking",
+                "hud/heart/half",
+                "hud/heart/half_blinking",
+                "hud/heart/hardcore_full",
+                "hud/heart/hardcore_full_blinking",
+                "hud/heart/hardcore_half",
+                "hud/heart/hardcore_half_blinking",
+            ]
+        }
+        (Some(HeartKind::Poisoned), _) => {
+            [
+                "hud/heart/poisoned_full",
+                "hud/heart/poisoned_full_blinking",
+                "hud/heart/poisoned_half",
+                "hud/heart/poisoned_half_blinking",
+                "hud/heart/poisoned_hardcore_full",
+                "hud/heart/poisoned_hardcore_full_blinking",
+                "hud/heart/poisoned_hardcore_half",
+                "hud/heart/poisoned_hardcore_half_blinking",
+            ]
+        }
+        (Some(HeartKind::Withered), _) => {
+            [
+                "hud/heart/withered_full",
+                "hud/heart/withered_full_blinking",
+                "hud/heart/withered_half",
+                "hud/heart/withered_half_blinking",
+                "hud/heart/withered_hardcore_full",
+                "hud/heart/withered_hardcore_full_blinking",
+                "hud/heart/withered_hardcore_half",
+                "hud/heart/withered_hardcore_half_blinking",
+            ]
+        }
+        (Some(HeartKind::Frozen), _) => {
+            [
+                "hud/heart/frozen_full",
+                "hud/heart/frozen_full_blinking",
+                "hud/heart/frozen_half",
+                "hud/heart/frozen_half_blinking",
+                "hud/heart/frozen_hardcore_full",
+                "hud/heart/frozen_hardcore_full_blinking",
+                "hud/heart/frozen_hardcore_half",
+                "hud/heart/frozen_hardcore_half_blinking",
+            ]
+        }
     };
     table[usize::from(hardcore) * 4 + usize::from(half) * 2 + usize::from(blink)]
 }
-
 impl HealthHud {
     /// `Hud.extractPlayerHealth` for a screen of `w` x `h` GUI pixels.
     pub fn layout(&mut self, i: &HealthInputs, w: i32, h: i32) -> Vec<GuiDraw> {
         let mut out = Vec::new();
         let tick = i64::from(i.tick);
         let current = ceil(i.health);
-        let blink = self.health_blink_time > tick && (self.health_blink_time - tick) / 3 % 2 == 1;
+        let blink = self.health_blink_time > tick
+            && (self.health_blink_time - tick) / 3 % 2 == 1;
         if current < self.last_health && i.damage_cooldown {
             self.last_health_time = i.millis;
             self.health_blink_time = tick + 20;
@@ -682,13 +640,7 @@ impl HealthHud {
             if c < containers && c == offset_index {
                 y -= 2;
             }
-            out.push(sprite(
-                heart(None, false, i.hardcore, false, blink),
-                x,
-                y,
-                9,
-                9,
-            ));
+            out.push(sprite(heart(None, false, i.hardcore, false, blink), x, y, 9, 9));
             let halves = c * 2;
             if c >= containers {
                 let ah = halves - containers * 2;
@@ -705,7 +657,13 @@ impl HealthHud {
                 }
             }
             if blink && halves < old {
-                let name = heart(Some(i.kind), false, i.hardcore, halves + 1 == old, true);
+                let name = heart(
+                    Some(i.kind),
+                    false,
+                    i.hardcore,
+                    halves + 1 == old,
+                    true,
+                );
                 out.push(sprite(name, x, y, 9, 9));
             }
             if halves < current {
@@ -721,11 +679,7 @@ impl HealthHud {
         }
         if i.vehicle_hearts == 0 {
             let (empty, half, full) = if i.hunger {
-                (
-                    "hud/food_empty_hunger",
-                    "hud/food_half_hunger",
-                    "hud/food_full_hunger",
-                )
+                ("hud/food_empty_hunger", "hud/food_half_hunger", "hud/food_full_hunger")
             } else {
                 ("hud/food_empty", "hud/food_half", "hud/food_full")
             };
@@ -745,13 +699,14 @@ impl HealthHud {
             }
             y_air -= 10;
         }
-        // Hud.extractAirBubbles.
         let max_air = i.max_air.max(1);
         let air = i.air.clamp(0, max_air);
         if i.under_water || air < max_air {
             let rows = (f64::from(i.vehicle_hearts) / 10.0).ceil() as i32;
             let y = y_air - (rows - 1) * 10;
-            let bubble = |offset: i32| ceil(((air + offset) * 10) as f32 / max_air as f32);
+            let bubble = |offset: i32| ceil(
+                ((air + offset) * 10) as f32 / max_air as f32,
+            );
             let full = bubble(-2);
             let popping = bubble(0);
             let delay = i32::from(air != 0 && i.under_water);
@@ -765,7 +720,6 @@ impl HealthHud {
                     out.push(sprite("hud/air", x, y, 9, 9));
                 } else if full != popping && b == popping && i.under_water {
                     out.push(sprite("hud/air_bursting", x, y, 9, 9));
-                    // Hud.playAirBubblePoppedSound.
                     if self.last_bubble_pop_sound != b {
                         let volume = 0.5 + 0.1 * (empty - 3 + 1).max(0) as f32;
                         let pitch = 1.0 + 0.1 * (empty - 5 + 1).max(0) as f32;
@@ -782,34 +736,32 @@ impl HealthHud {
                 }
             }
         }
-        out
+        ({
+            fn health(value: Vec<GuiDraw>) -> Vec<GuiDraw> {
+                if !crate::mod_list::native_gate("animated_menus") {
+                    return value;
+                }
+                crate::hud::hz_motion::health(value)
+            }
+            health
+        })(out)
     }
 }
-
 /// Draws the calls with the HUD batch under their poses; items are left to
 /// the caller (they need the item renderer) and so are the vignette and
 /// nausea blits (their blending needs the screen-effect pipeline).
-pub fn paint(batch: &mut crate::hud::HudBatch, atlas: &crate::hud::HudAtlas, draws: &[GuiDraw]) {
+pub fn paint(
+    batch: &mut crate::hud::HudBatch,
+    atlas: &crate::hud::HudAtlas,
+    draws: &[GuiDraw],
+) {
     let mut stack = vec![IDENTITY];
-    // One buffer for the sprite keys, instead of a string per drawn sprite.
     let mut name = String::new();
     for d in draws {
         let start = batch.vertices.len();
         let pose = *stack.last().unwrap_or(&IDENTITY);
         match d {
-            GuiDraw::Sprite {
-                sprite,
-                x,
-                y,
-                w,
-                h,
-                region,
-                color,
-                blend,
-            } => {
-                // Effect sprites belong to the mob_effect atlas directory (a
-                // content mod's under its namespace); the other blitSprite
-                // ids refer to GUI sprites.
+            GuiDraw::Sprite { sprite, x, y, w, h, region, color, blend } => {
                 name.clear();
                 let effect = sprite.starts_with("mob_effect/")
                     || sprite
@@ -823,8 +775,7 @@ pub fn paint(batch: &mut crate::hud::HudBatch, atlas: &crate::hud::HudAtlas, dra
                     true => atlas.sprite_or_missing(&name),
                     false => atlas.sprites.get(name.as_str()).copied(),
                 };
-                if region.is_none()
-                    && !effect
+                if region.is_none() && !effect
                     && crate::ui_style::widget(
                         batch,
                         atlas,
@@ -847,28 +798,30 @@ pub fn paint(batch: &mut crate::hud::HudBatch, atlas: &crate::hud::HudAtlas, dra
                     r.u0 = u0;
                     r.v0 = v0;
                 }
-                batch.rect_uv(*x as f32, *y as f32, *w as f32, *h as f32, r, abgr(*color));
+                batch
+                    .rect_uv(
+                        *x as f32,
+                        *y as f32,
+                        *w as f32,
+                        *h as f32,
+                        r,
+                        abgr(*color),
+                    );
                 if *blend == Blend::Crosshair {
                     batch.invert_since(start);
                 }
             }
-            GuiDraw::AtlasSprite {
-                sprite,
-                x,
-                y,
-                w,
-                h,
-                color,
-            } => {
-                batch.sprite_scaled(
-                    atlas,
-                    sprite,
-                    *x as f32,
-                    *y as f32,
-                    *w as f32,
-                    *h as f32,
-                    abgr(*color),
-                );
+            GuiDraw::AtlasSprite { sprite, x, y, w, h, color } => {
+                batch
+                    .sprite_scaled(
+                        atlas,
+                        sprite,
+                        *x as f32,
+                        *y as f32,
+                        *w as f32,
+                        *h as f32,
+                        abgr(*color),
+                    );
             }
             GuiDraw::Blit {
                 texture,
@@ -892,33 +845,38 @@ pub fn paint(batch: &mut crate::hud::HudBatch, atlas: &crate::hud::HudAtlas, dra
                 r.v1 = r.v0 + dv * (uv[1] + src[1] as f32) / tex[1] as f32;
                 r.u0 = u0;
                 r.v0 = v0;
-                batch.rect_uv(*x as f32, *y as f32, *w as f32, *h as f32, r, abgr(*color));
+                batch
+                    .rect_uv(
+                        *x as f32,
+                        *y as f32,
+                        *w as f32,
+                        *h as f32,
+                        r,
+                        abgr(*color),
+                    );
             }
             GuiDraw::Blit { .. } | GuiDraw::Item { .. } => {}
-            GuiDraw::Fill {
-                x0,
-                y0,
-                x1,
-                y1,
-                color,
-            } => {
-                batch.fill(
-                    atlas,
-                    *x0 as f32,
-                    *y0 as f32,
-                    (x1 - x0) as f32,
-                    (y1 - y0) as f32,
-                    abgr(*color),
-                );
+            GuiDraw::Fill { x0, y0, x1, y1, color } => {
+                batch
+                    .fill(
+                        atlas,
+                        *x0 as f32,
+                        *y0 as f32,
+                        (x1 - x0) as f32,
+                        (y1 - y0) as f32,
+                        abgr(*color),
+                    );
             }
-            GuiDraw::Text {
-                text,
-                x,
-                y,
-                color,
-                shadow,
-            } => {
-                batch.text_styled(atlas, text, *x as f32, *y as f32, abgr(*color), *shadow);
+            GuiDraw::Text { text, x, y, color, shadow } => {
+                batch
+                    .text_styled(
+                        atlas,
+                        text,
+                        *x as f32,
+                        *y as f32,
+                        abgr(*color),
+                        *shadow,
+                    );
             }
             GuiDraw::Push(ops) => {
                 let mut m = pose;
@@ -944,7 +902,6 @@ pub fn paint(batch: &mut crate::hud::HudBatch, atlas: &crate::hud::HudAtlas, dra
         }
     }
 }
-
 /// An ARGB colour as the HUD batch's packed RGBA.
 pub fn abgr(color: u32) -> u32 {
     let [a, r, g, b] = color.to_be_bytes();
