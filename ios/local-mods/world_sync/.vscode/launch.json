@@ -1,0 +1,18 @@
+{
+  // written by dev.py (check rewrites it; delete this line to keep your own changes)
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "▶ Build & run world_sync",
+      "preLaunchTask": "dev.py run world_sync",
+      "type": "node", "request": "launch", "runtimeExecutable": "/usr/bin/node", "runtimeArgs": ["-e", ""],
+      "console": "internalConsole", "internalConsoleOptions": "neverOpen"
+    },
+    {
+      "name": "✓ Check world_sync (no build)",
+      "preLaunchTask": "dev.py check world_sync",
+      "type": "node", "request": "launch", "runtimeExecutable": "/usr/bin/node", "runtimeArgs": ["-e", ""],
+      "console": "internalConsole", "internalConsoleOptions": "neverOpen"
+    }
+  ]
+}

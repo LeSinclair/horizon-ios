@@ -332,5 +332,6 @@
   "url": "https://github.com/horizon-rust/horizon-mods/releases/download/zoom-2.0.0/zoom-2.0.0.hnmod",
   "sha256": "49fa2d7d635225c53304fbf1477606c0677eb23d94dac75b730f6c3ba065f127",
   "size": 5886
- }
+ },
+ {"id": "world_sync", "name": "World Sync", "version": "0.1.0", "path": "ios/local-mods/world_sync"}
 ]

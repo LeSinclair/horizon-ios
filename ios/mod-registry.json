@@ -509,5 +509,15 @@
   "source": "",
   "summary": "MoreMcmeta packs: animated GUI, mob and item textures, day-synced animations and glowing overlays.",
   "description": "Reads a pack's .png.moremcmeta files: animation (also daytimeSync: one cycle per Minecraft day), texture blur/clamp, and emissive overlays on blocks and mobs.\n\nNot yet: overlays that don't glow. Written from the MoreMcmeta wiki, not its source."
+ },
+ "world_sync": {
+  "name": "World Sync",
+  "authors": [
+   "LeSinclair"
+  ],
+  "license": "MIT",
+  "source": "",
+  "summary": "Play the same single-player world on iPhone, PC Horizon and Prism through your own Nextcloud. Only the parts of the world you walk into download.",
+  "description": "Write config/world_sync.json in the Horizon folder (Files app): {\"server\": \"https://your.nextcloud\", \"device\": \"iPhone\", \"worlds\": {\"Main\": \"Main\"}} (folder in saves \u2192 world name on Nextcloud). Tapping Play opens the Nextcloud login once. A synced world that isn't on the phone yet appears in the world list by itself.\n\nOpening a world takes its lock and brings the small files up to date; region files download the first time the game reads them (plus the 8 around), so a big world costs only what you visit. Leaving uploads only the changed 1 MB blocks while \"Saving world\" shows. Another device playing it: tap Play again within a minute to take it over (their session is kept as a separate copy). Only world data syncs: no mods, no Distant Horizons/Voxy data.\n\nThe PC side is the World Sync Fabric mod for Prism (Linux and Windows)."
  }
 }

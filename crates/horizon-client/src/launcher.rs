@@ -109,7 +109,7 @@ fn native_category(id: &str) -> &'static str {
         "inventory_profiles" | "itemnew" | "jei" | "recipes" | "mousetricks" | "shulker_peek"
         | "enchantmenthints" | "eatinganimation" => "Inventory & items",
         "astral_cruiser" | "biomecompass" | "carryblock" | "distant_horizons" | "light_overlay"
-        | "rightharvest" | "treefall" | "veinminer" | "worldedit" | "xtoxray" => "World & gameplay",
+        | "rightharvest" | "treefall" | "veinminer" | "worldedit" | "xtoxray" | "world_sync" => "World & gameplay",
         "chatheads" | "serverify" => "Chat & multiplayer",
         "athena" | "natural_textures" | "custom_guis" | "hd_fonts" | "custom_lightmaps" | "animatica"
         | "more_mcmeta" => "Pack support",

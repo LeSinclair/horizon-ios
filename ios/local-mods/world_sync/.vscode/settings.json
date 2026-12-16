@@ -1,0 +1,10 @@
+{
+  "rust-analyzer.linkedProjects": [
+    "/home/lesinclair/.cache/horizon-patched-mods-dev/stages/3589989ee4/Cargo.toml"
+  ],
+  "rust-analyzer.vfs.extraIncludes": [
+    "/home/lesinclair/nextcloud/Demian/VSCode/Projects/Rust/horizon-patched-mods/mods"
+  ],
+  "rust-analyzer.files.watcher": "server",
+  "debug.onTaskErrors": "abort"
+}

@@ -1,0 +1,63 @@
+# World Sync: plays the same world on every device (PC Prism, Windows, Horizon PC, iPhone) through Nextcloud.
+# Protocol + Fabric/Python twins: ~/Claude/projects/world-sync (README). engine.rs is a copy of horizon/engine.rs there.
+# Only world data syncs (no mods, no Distant Horizons / Voxy caches). Region files download when the game first
+# opens them (+ the 8 around), so a phone only fetches the part of the world you walk into.
+# Config: <game dir>/config/world_sync.json {"server": "...", "device": "iPhone", "worlds": {"Main": "Main"}};
+# no password yet = tapping Play opens the Nextcloud login in the browser.
+
+[mod]
+id = "world_sync"
+version = "0.1.0"
+
+[compatibility]
+horizon_revision = "fdc87aecdbd116bf1e08adcd062fcbaea8c2e2ca"
+
+[[module]]
+id = "engine"
+file = "crates/horizon-client/src/client_lib.rs"
+name = "hz_world_sync"
+source = "engine.rs"
+visibility = "pub"
+
+# The game is about to read or write a region file (region/entities/poi): download it first if needed.
+[[injection]]
+id = "region"
+kind = "HEAD"
+target = "horizon_client_lib::save::region_path"
+helper = "region.rs"
+bindings = [
+  { name = "root", ty = "&std::path::Path", value = "root" },
+  { name = "folder", ty = "&str", value = "folder" },
+  { name = "rx", ty = "i32", value = "rx" },
+  { name = "rz", ty = "i32", value = "rz" },
+]
+
+# Play on a synced world: lock + update it first; on a problem, an error screen instead of the world.
+[[injection]]
+id = "open"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::Game<'_>::open_world"
+helper = "open.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "folder", ty = "&str", value = "folder" },
+  { name = "create", ty = "Option<&horizon_client::title::WorldOptions>", value = "create" },
+]
+
+# The single-player server stopped after its final save (every close path: Save and Quit, control socket...):
+# upload the session (while "Saving world" shows, so it finishes before an app quit).
+[[injection]]
+id = "close"
+kind = "HEAD"
+target = "horizon_client::game::native_lifecycle::Game<'_>::native_lifecycle_world_closed"
+helper = "close.rs"
+bindings = []
+
+# The title screen: synced worlds that aren't on this device yet appear in the world list.
+[[injection]]
+id = "title"
+kind = "HEAD"
+target = "horizon_client_lib::title::Title::new"
+helper = "title.rs"
+bindings = []

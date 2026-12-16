@@ -1,0 +1,19 @@
+{
+  // written by dev.py (check rewrites it; delete this line to keep your own changes)
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "dev.py run world_sync",
+      "type": "process", "command": "/usr/bin/python3", "args": ["/home/lesinclair/nextcloud/Demian/VSCode/Projects/Rust/horizon-patched-mods/dev.py", "run", "world_sync"],
+      "options": {"cwd": "/home/lesinclair/nextcloud/Demian/VSCode/Projects/Rust/horizon-patched-mods"}, "problemMatcher": [],
+      "presentation": {"reveal": "always", "focus": false, "clear": true}
+    },
+    {
+      "label": "dev.py check world_sync",
+      "type": "process", "command": "/usr/bin/python3", "args": ["/home/lesinclair/nextcloud/Demian/VSCode/Projects/Rust/horizon-patched-mods/dev.py", "check", "world_sync"],
+      "options": {"cwd": "/home/lesinclair/nextcloud/Demian/VSCode/Projects/Rust/horizon-patched-mods"}, "problemMatcher": [],
+      "presentation": {"reveal": "always", "focus": false, "clear": true},
+      "group": "build"
+    }
+  ]
+}
